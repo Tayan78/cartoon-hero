@@ -1020,6 +1020,7 @@ function showGroupPanel(panel) {
   groupPanel = panel;
   for (const b of document.querySelectorAll("#g-tabs .chip")) b.classList.toggle("on", b.dataset.panel === panel);
   for (const id of ["send", "review", "ready", "exported"]) $(`g-panel-${id}`).hidden = id !== panel;
+  if (panel === "exported") renderExportFiles();
 }
 for (const b of document.querySelectorAll("#g-tabs .chip")) b.addEventListener("click", () => showGroupPanel(b.dataset.panel));
 
@@ -1554,7 +1555,7 @@ $("g-export").addEventListener("click", async () => {
     if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
     exportFile = new File([data.csv], data.name, { type: "text/csv" });
     $("g-export-hint").textContent = adsDb()
-      ? `✓ ${data.count} ${data.count === 1 ? "annons" : "annonser"} i ${data.name}. Spara eller dela filen och importera den i ProLister.`
+      ? `✓ ${data.count} ${data.count === 1 ? "annons" : "annonser"} i ${data.name}. Spara eller dela filen och importera den i ProLister.${data.export_id ? " Filen finns också kvar under Utlagda → Senaste exportfiler." : ""}`
       : `✓ ${data.count} ${data.count === 1 ? "annons" : "annonser"} i ${data.name}. Filen ligger i Drive under Loppisskannern/Export – importera den i ProLister.`;
     $("g-export-links").hidden = false;
     $("g-export-drive").hidden = !data.url;
@@ -1574,17 +1575,56 @@ function showSkipped(skipped = []) {
 }
 
 // Dela-menyn på iPhone: spara i Filer, AirDrop till datorn, mejla …
-$("g-export-save").addEventListener("click", async () => {
-  if (!exportFile) return;
+async function shareFile(file) {
   try {
-    if (navigator.canShare?.({ files: [exportFile] })) return await navigator.share({ files: [exportFile] });
+    if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
   } catch (err) {
     if (err.name === "AbortError") return;
   }
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(exportFile), download: exportFile.name });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: file.name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-});
+}
+$("g-export-save").addEventListener("click", () => exportFile && shareFile(exportFile));
+
+// Senaste exportfilerna (sparas i databasen) – hämta en igen om den inte sparades.
+// Två tryck: först hämtas filen, sedan öppnas dela-menyn (iPhone kräver ett eget tryck).
+const fileStamp = (iso) => new Date(iso).toLocaleString("sv-SE", { timeZone: "Europe/Stockholm", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+async function renderExportFiles() {
+  const list = $("g-files");
+  try {
+    const { exports = [] } = await listingsApi({ action: "exports" });
+    if (!exports.length) $("g-files-hint").textContent = "Inga sparade exportfiler än – nästa export sparas här.";
+    list.replaceChildren(...exports.map(exportFileRow));
+  } catch (err) {
+    $("g-files-hint").textContent = `⚠️ Exportfilerna kunde inte hämtas: ${err.message}`;
+  }
+}
+function exportFileRow(x) {
+  const li = document.createElement("li");
+  li.className = "file-row";
+  const label = Object.assign(document.createElement("span"), { className: "file-name" });
+  label.append(x.name, Object.assign(document.createElement("small"), { textContent: `${x.count} ${x.count === 1 ? "annons" : "annonser"} · ${fileStamp(x.created_at)}` }));
+  const btn = Object.assign(document.createElement("button"), { type: "button", className: "secondary", textContent: "Hämta" });
+  let file = null;
+  btn.addEventListener("click", async () => {
+    if (file) return shareFile(file);
+    btn.disabled = true;
+    btn.textContent = "Hämtar…";
+    try {
+      const { export: e } = await listingsApi({ action: "export_file", export_id: x.id });
+      file = new File([e.csv], e.name, { type: "text/csv" });
+      btn.textContent = "💾 Spara / dela";
+    } catch (err) {
+      btn.textContent = "Hämta";
+      $("g-files-hint").textContent = `⚠️ ${err.message}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  li.append(label, btn);
+  return li;
+}
 
 // Kopiera rubrik och text (t.ex. till Vinted, som saknar import).
 $("v-copy").addEventListener("click", async () => {

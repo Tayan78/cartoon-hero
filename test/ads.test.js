@@ -88,6 +88,23 @@ test("Export: bara godkända Tradera-annonser, bildlänkar direkt till R2, marke
   assert.equal(out.count, 1);
   assert.match(out.csv, /https:\/\/pub-x\.r2\.dev\/ads\/G5\/1\.jpg/);
   assert.equal((await call({ op: "list" })).listings[0].status, "Exporterad");
+  // Filen sparas och kan hämtas igen.
+  const { exports } = await call({ op: "exports" });
+  assert.deepEqual(exports.map((x) => [x.name, x.count]), [[out.name, 1]]);
+  assert.equal(out.export_id, exports[0].id);
+  const { export: again } = await call({ op: "export_get", export_id: exports[0].id });
+  assert.equal(again.csv, out.csv);
+});
+
+test("Exportfiler: de 30 senaste sparas, äldre tas bort, för stora avvisas", async () => {
+  const e = env();
+  for (let i = 1; i <= 32; i++) await ads(e, { op: "export_save", name: `f${i}.csv`, csv: `rad ${i}`, ids: [`G${i}`] });
+  const { exports } = await ads(e, { op: "exports" });
+  assert.equal(exports.length, 30);
+  assert.deepEqual([exports[0].name, exports.at(-1).name], ["f32.csv", "f3.csv"]);
+  assert.equal(exports[0].count, 1);
+  await assert.rejects(ads(e, { op: "export_get", export_id: 1 }), /finns inte/);
+  await assert.rejects(ads(e, { op: "export_save", name: "x.csv", csv: "" }), /saknas/);
 });
 
 test("Kopiering från Google Sheet: annonserna och bilderna, avbrutna blir Fel, körs inte dubbelt", async () => {

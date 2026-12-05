@@ -10,6 +10,8 @@
 //   { action: "delete", id }                   ta bort annonsen och dess bilder
 //   { action: "export", include_exported }     CSV till ProLister av godkända Tradera-annonser;
 //       sparas i Drive (Loppisskannern/Export) och annonserna markeras Exporterad
+//   { action: "exports" }                      de 30 senaste exporterna (sparas i databasen)
+//   { action: "export_file", export_id }       en sparad export, för att ladda ner den igen
 // Själva berikningen sker i kön (Apps Script → /api/listing-process), så appen
 // kan stängas efter uppladdningen.
 import { waitUntil } from "@vercel/functions";
@@ -38,7 +40,7 @@ export async function POST(request) {
     return json({ ok: false, error: "Ogiltig förfrågan" }, 400);
   }
   // Annonserna i databasen (inställningen "Annonser i databasen" i appen).
-  if (body.backend === "db" || body.action === "ads_import" || body.action === "storage") {
+  if (body.backend === "db" || body.action === "ads_import" || body.action === "storage" || body.action === "exports" || body.action === "export_file") {
     if (!dbConfigured()) return json({ ok: false, error: "APP_TOKEN saknas på servern" }, 400);
     try {
       return json({ ok: true, ...(await dbAction(body, request)) });
@@ -139,7 +141,7 @@ const selfCall = (request, body) =>
 
 async function dbAction(body, request) {
   const id = cleanId(body.id);
-  if (!["list", "approve", "export", "ads_import", "storage"].includes(body.action) && !id) throw new Error("id saknas");
+  if (!["list", "approve", "export", "ads_import", "storage", "exports", "export_file"].includes(body.action) && !id) throw new Error("id saknas");
   switch (body.action) {
     case "submit": {
       const r = await adsCall({ op: "create", id, note: String(body.note ?? "").trim().slice(0, 300), settings: body.settings ?? {}, purchase_id: body.purchase_id ?? null });
@@ -191,6 +193,10 @@ async function dbAction(body, request) {
       if (!res.ok) throw Object.assign(new Error(res.error), { skipped: res.skipped });
       return res;
     }
+    case "exports": // Senaste exporterna (utan själva filen).
+      return adsCall({ op: "exports" });
+    case "export_file": // En sparad export, för att ladda ner den igen.
+      return adsCall({ op: "export_get", export_id: Number(body.export_id) || 0 });
     case "storage": {
       const [storage, run] = await Promise.all([adsCall({ op: "storage" }), dbLatestRun("kopiering").catch(() => null)]);
       return { ...storage, import_run: run };
@@ -235,7 +241,9 @@ async function exportProLister(includeExported, settings, origin) {
   // Rubrikerna till inköpens objekt – så kopplas försäljningarna till partiet.
   await purchasesCall({ op: "titles", items: wanted.filter((l) => included.includes(l.id)).map((l) => ({ id: l.id, title: l.title })) }).catch(() => {});
   if (!saved.ok) return saved;
-  return { ok: true, name, csv, url: saved.url ?? "", count: included.length, skipped };
+  // Även i databasen (om den finns), så att filen syns under Senaste exporter.
+  const db = dbConfigured() ? await adsCall({ op: "export_save", name, csv, ids: included, count: included.length }).catch(() => null) : null;
+  return { ok: true, name, csv, url: saved.url ?? "", count: included.length, skipped, export_id: db?.export_id ?? null };
 }
 
 // Testläge utan Sheet: annonserna ligger i minnet och berikas direkt.

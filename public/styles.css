@@ -531,3 +531,9 @@ button:disabled { opacity: .4; }
 .c-acc { display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
 .c-acc[hidden] { display: none; }
 .c-acc .hint { margin: 0; }
+
+/* Senaste exportfiler */
+.file-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.file-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.file-name small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.file-row button { flex: none; white-space: nowrap; padding: 10px 14px; }
