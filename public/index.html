@@ -116,11 +116,8 @@
     </section>
 
     <!-- Annonsläge: fota en artikel i taget (max 3 bilder, första = huvudbild) -->
-    <section id="view-capture" class="view" hidden>
-      <div class="hist-head">
-        <h2 id="c-title">Fota annonser</h2>
-        <span id="c-count" class="muted small"></span>
-      </div>
+    <section id="view-capture" class="view capture" hidden>
+      <h2 id="c-title" hidden>Ändra annons</h2>
       <div id="c-kind" class="chips seg" role="tablist" aria-label="Vad fotar du">
         <button type="button" class="chip on" data-kind="figure">Figur (AI)</button>
         <button type="button" class="chip" data-kind="accessory">Tillbehör</button>
@@ -128,17 +125,24 @@
       <div class="cam">
         <video id="c-video" playsinline muted autoplay></video>
         <p id="c-cam-msg" class="cam-msg" hidden></p>
+        <span id="c-count" class="cam-badge"></span>
+        <div id="c-flash" class="cam-flash" aria-hidden="true"></div>
+        <p id="c-toast" class="cam-toast" role="status" hidden></p>
       </div>
+      <div id="c-photos" class="c-strip"></div>
       <div class="cam-row">
-        <label class="cam-side" aria-label="Välj från bilder">
-          <input id="c-gallery" type="file" accept="image/*" multiple hidden>🖼
-        </label>
+        <div class="cam-left">
+          <label class="cam-side" aria-label="Välj från bilder">
+            <input id="c-gallery" type="file" accept="image/*" multiple hidden>🖼
+          </label>
+          <label class="cam-side" aria-label="Telefonens kamera">
+            <input id="c-native" type="file" accept="image/*" capture="environment" hidden>📷
+          </label>
+        </div>
         <button id="c-shutter" type="button" class="shutter" aria-label="Ta bild"></button>
-        <label class="cam-side" aria-label="Telefonens kamera">
-          <input id="c-native" type="file" accept="image/*" capture="environment" hidden>📷
-        </label>
+        <button id="c-next" type="button" class="primary next-btn" disabled>Nästa →</button>
       </div>
-      <div id="c-photos" class="c-photos eight"></div>
+      <p id="c-hint" class="hint"></p>
       <label class="field">
         <span>Från inköp</span>
         <select id="c-purchase"></select>
@@ -155,8 +159,6 @@
         <span>Anteckning (valfritt)</span>
         <textarea id="c-note" rows="2" maxlength="300" placeholder="Skick, märke, något som saknas …"></textarea>
       </label>
-      <button id="c-next" class="primary big" disabled>Nästa annons →</button>
-      <p id="c-hint" class="hint"></p>
       <p id="c-upload" class="hint"></p>
       <button id="c-list" class="secondary big">Visa lista</button>
     </section>

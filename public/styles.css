@@ -537,3 +537,36 @@ button:disabled { opacity: .4; }
 .file-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .file-name small { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .file-row button { flex: none; white-space: nowrap; padding: 10px 14px; }
+
+/* Fotovyn: allt för att fota och gå vidare i första vyn */
+.capture { gap: 12px; }
+.capture #c-title { margin: 0; }
+.cam-badge { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.cam-badge:empty { display: none; }
+.cam-badge.bump { animation: cap-bump .3s ease; }
+.cam-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.cam-flash.on { animation: cap-flash .35s ease-out; }
+.cam-toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); margin: 0; background: var(--green); color: #fff; font-weight: 600; font-size: 15px; padding: 8px 16px; border-radius: 999px; white-space: nowrap; pointer-events: none; }
+.cam-toast.show { animation: cap-toast 2s ease forwards; }
+.c-strip { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.c-strip .c-slot { border-radius: 8px; font-size: 12px; }
+.c-strip .c-slot.main { border-color: var(--accent); }
+.c-strip .c-slot.main:not(:has(img)) { color: var(--accent); }
+.c-strip .c-slot .star { position: absolute; left: 3px; top: 1px; font-size: 11px; color: #fff; text-shadow: 0 0 3px #000; }
+.c-strip .c-slot .x { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(220, 53, 69, .75); color: #fff; font-size: 24px; font-weight: 700; }
+.c-strip .c-slot.armed .x { display: flex; }
+.c-strip .c-slot.pop img { animation: cap-pop .35s .28s both cubic-bezier(.3,1.5,.5,1); }
+.capture .cam-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; padding: 0; }
+.cam-left { display: flex; gap: 8px; }
+.capture .cam-side { width: 46px; height: 46px; font-size: 22px; }
+.next-btn { justify-self: end; padding: 14px 18px; border-radius: 999px; font-weight: 700; white-space: nowrap; }
+.next-btn:disabled { opacity: .35; }
+.shutter.snap { animation: cap-snap .25s ease; }
+.shutter:disabled { opacity: .4; }
+.c-fly { position: fixed; z-index: 50; object-fit: cover; transform-origin: 0 0; pointer-events: none; border-radius: var(--radius); }
+@keyframes cap-flash { from { opacity: .85; } to { opacity: 0; } }
+@keyframes cap-bump { 50% { transform: scale(1.18); } }
+@keyframes cap-pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cap-snap { 40% { transform: scale(.86); } }
+@keyframes cap-toast { 0% { opacity: 0; transform: translate(-50%, 8px); } 12%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cam-flash.on, .c-strip .c-slot.pop img, .shutter.snap, .cam-badge.bump { animation-duration: .01s; } }
