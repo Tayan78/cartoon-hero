@@ -51,6 +51,11 @@ await page.waitForTimeout(300);
 await page.click("#g-sent .open", { timeout: 3000 }).catch((e) => fail(`annonsen går inte att klicka: ${e.message}`));
 await page.waitForTimeout(400);
 if (!(await page.isVisible("#view-review"))) fail("annonsen öppnas inte i Granska");
+// Exporterade → Senaste exportfiler.
+await page.click('[data-tab="groups"]');
+await page.click('#g-tabs [data-panel="exported"]').catch((e) => fail(`Exporterade går inte att öppna: ${e.message}`));
+await page.waitForTimeout(300);
+if (!(await page.isVisible("#g-files-hint"))) fail("Senaste exportfiler syns inte");
 await page.click('[data-tab="home"]');
 await page.waitForTimeout(300);
 const homeVisible = await page.isVisible("#view-home");

@@ -6,6 +6,8 @@ export const R2_MAX_BYTES = 8 * 1024 ** 3; // stoppa vid 8 GB (10 GB ingår)
 export const R2_DAILY_PUTS = 3000; // ~90 000 per månad (1 miljon ingår)
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGES = 8;
+export const KEEP_EXPORTS = 30;
+const MAX_EXPORT_CHARS = 1_500_000; // D1 tar max 2 MB per rad
 
 const now = () => new Date().toISOString();
 const json = (v) => (v == null ? null : typeof v === "string" ? v : JSON.stringify(v));
@@ -243,6 +245,27 @@ export async function ads(env, body = {}) {
       images.sort((x, y) => Number(/\/(\d+)\.jpg$/.exec(x)?.[1] ?? 0) - Number(/\/(\d+)\.jpg$/.exec(y)?.[1] ?? 0));
       await db.prepare("UPDATE ads SET images = ?2 WHERE id = ?1").bind(id, JSON.stringify(images)).run();
       return { image_url: `${base}/${key}` };
+    }
+    case "export_save": {
+      // Sparar en ProLister-export så att den kan laddas ner igen (de 30 senaste behålls).
+      const csv = String(body.csv ?? "");
+      if (!csv || csv.length > MAX_EXPORT_CHARS) throw new Error("Exportfilen saknas eller är för stor");
+      const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 2000);
+      const { results } = await db
+        .prepare("INSERT INTO exports (name, created_at, count, ids, csv) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id")
+        .bind(String(body.name ?? "prolister.csv").slice(0, 80), now(), Number(body.count) || ids.length, JSON.stringify(ids), csv)
+        .all();
+      await db.prepare(`DELETE FROM exports WHERE id NOT IN (SELECT id FROM exports ORDER BY id DESC LIMIT ${KEEP_EXPORTS})`).run();
+      return { export_id: results[0]?.id ?? null };
+    }
+    case "exports": {
+      const { results } = await db.prepare("SELECT id, name, created_at, count FROM exports ORDER BY id DESC LIMIT ?1").bind(KEEP_EXPORTS).all();
+      return { exports: results };
+    }
+    case "export_get": {
+      const { results } = await db.prepare("SELECT id, name, created_at, count, csv FROM exports WHERE id = ?1").bind(Number(body.export_id) || 0).all();
+      if (!results[0]) throw new Error("Exporten finns inte längre");
+      return { export: results[0] };
     }
     case "storage":
       return { r2: await r2Stats(db), puts_today: await putsToday(db), max_bytes: Number(env.R2_MAX_BYTES) || R2_MAX_BYTES, daily_puts: Number(env.R2_DAILY_PUTS) || R2_DAILY_PUTS };
