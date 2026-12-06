@@ -813,41 +813,98 @@ function stopCamera() {
   $("c-video").srcObject = null;
 }
 
+// Fotovyn: kameran, en rad med miniatyrer och Nästa bredvid avtryckaren – allt
+// i första vyn. En miniatyr tas bort med två tryck (första visar ×).
+let newPhotoIndex = -1; // senast tillagda bilden poppar in i raden
 async function renderCapture() {
   const n = groupPhotos.length;
   $("c-photos").replaceChildren(
     ...Array.from({ length: GROUP_PHOTOS }, (_, i) => {
-      const slot = Object.assign(document.createElement("div"), { className: "c-slot" });
+      const slot = Object.assign(document.createElement("div"), { className: `c-slot${i === 0 ? " main" : ""}` });
       if (i < n) {
-        const del = Object.assign(document.createElement("button"), { type: "button", textContent: "×", ariaLabel: "Ta bort bild" });
-        del.addEventListener("click", () => {
+        slot.append(Object.assign(document.createElement("img"), { src: groupPhotos[i], alt: i === 0 ? "Huvudbild" : `Bild ${i + 1}` }));
+        if (i === 0) slot.append(Object.assign(document.createElement("span"), { className: "star", textContent: "★" }));
+        slot.append(Object.assign(document.createElement("span"), { className: "x", textContent: "×" }));
+        if (i === newPhotoIndex) slot.classList.add("pop");
+        slot.setAttribute("role", "button");
+        slot.ariaLabel = `Ta bort bild ${i + 1}`;
+        slot.addEventListener("click", () => {
+          if (!slot.classList.contains("armed")) {
+            for (const o of $("c-photos").querySelectorAll(".armed")) o.classList.remove("armed");
+            slot.classList.add("armed");
+            setTimeout(() => slot.classList.remove("armed"), 3000);
+            return;
+          }
           groupPhotos.splice(i, 1);
+          newPhotoIndex = -1;
           renderCapture();
         });
-        slot.append(Object.assign(document.createElement("img"), { src: groupPhotos[i], alt: "" }), del);
-        if (i === 0) slot.append(Object.assign(document.createElement("span"), { className: "tag", textContent: "Huvudbild" }));
       } else {
-        slot.textContent = i === 0 ? "Huvudbild" : `Bild ${i + 1}`;
+        slot.textContent = i === 0 ? "★" : String(i + 1);
       }
       return slot;
     }),
   );
+  newPhotoIndex = -1;
   const full = n >= GROUP_PHOTOS;
   $("c-shutter").disabled = full;
   $("c-next").disabled = n === 0;
-  $("c-next").textContent = editingGroup ? "Spara ändringar" : "Nästa annons →";
-  $("c-title").textContent = editingGroup ? "Ändra annons" : "Fota annonser";
+  $("c-next").textContent = editingGroup ? "Spara ✓" : "Nästa →";
+  $("c-title").hidden = !editingGroup;
   const count = (await allGroups().catch(() => [])).length;
   const number = editingGroup ? editingGroup.number : count + 1;
-  $("c-count").textContent = `Annons ${number} · ${n}/${GROUP_PHOTOS} bilder`;
+  $("c-count").textContent = `Annons ${number} · ${n}/${GROUP_PHOTOS}`;
   $("c-list").textContent = count ? `Visa lista (${count})` : "Visa lista";
 }
 
-function addGroupPhoto(dataUrl) {
+function addGroupPhoto(dataUrl, { camera = false } = {}) {
   if (groupPhotos.length >= GROUP_PHOTOS) return;
   groupPhotos.push(dataUrl);
+  newPhotoIndex = groupPhotos.length - 1;
   $("c-hint").textContent = "";
   renderCapture();
+  photoFeedback(dataUrl, camera);
+}
+
+// Synlig bekräftelse på varje bild: blixt i sökaren, bilden flyger ner till sin
+// plats i raden och räknaren hoppar till.
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function restartAnimation(el, cls) {
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+function photoFeedback(dataUrl, camera) {
+  restartAnimation($("c-count"), "bump");
+  navigator.vibrate?.(12);
+  if (!camera) return;
+  restartAnimation($("c-flash"), "on");
+  restartAnimation($("c-shutter"), "snap");
+  const slot = $("c-photos").children[groupPhotos.length - 1];
+  if (!slot || reducedMotion()) return;
+  const from = document.querySelector("#view-capture .cam").getBoundingClientRect();
+  const to = slot.getBoundingClientRect();
+  const img = Object.assign(document.createElement("img"), { src: dataUrl, className: "c-fly", alt: "" });
+  Object.assign(img.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+  document.body.append(img);
+  const s = to.width / from.width;
+  img
+    .animate(
+      [{ transform: "none", opacity: 1 }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${s})`, opacity: 0.6 }],
+      { duration: 380, easing: "cubic-bezier(.3,.7,.4,1)" },
+    )
+    .finished.finally(() => img.remove());
+}
+
+// Kort kvitto i sökaren när en annons sparats.
+let toastTimer = 0;
+function captureToast(text) {
+  const t = $("c-toast");
+  t.textContent = text;
+  t.hidden = false;
+  restartAnimation(t, "show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 2000);
 }
 
 let captureFrom = "home"; // vart tillbaka-pilen leder från fotovyn
@@ -866,8 +923,11 @@ async function openCapture(group = null, from = currentView === "groups" ? "grou
 
 $("c-shutter").addEventListener("click", () => {
   const video = $("c-video");
-  if (!stream || !video.videoWidth) return;
-  addGroupPhoto(toJpeg(video, video.videoWidth, video.videoHeight));
+  if (!stream || !video.videoWidth) {
+    $("c-hint").textContent = "Kameran är inte igång än – vänta en sekund eller använd 📷.";
+    return;
+  }
+  addGroupPhoto(toJpeg(video, video.videoWidth, video.videoHeight), { camera: true });
 });
 
 for (const id of ["c-gallery", "c-native"]) {
@@ -967,8 +1027,8 @@ $("c-next").addEventListener("click", async () => {
   if (captureKind === "accessory") renderAccPreview();
   const saved = (await allGroups().catch(() => [])).length;
   await renderCapture();
-  $("c-hint").textContent =
-    captureKind === "accessory" ? "✓ Tillbehör sparat – klart att granska. Fota nästa." : autoSend() ? `✓ Annons skickad till AI – fota nästa.` : `✓ Annons ${saved} sparad – fota nästa.`;
+  $("c-hint").textContent = "";
+  captureToast(captureKind === "accessory" ? `✓ Tillbehör ${saved} klart att granska` : autoSend() ? `✓ Annons ${saved} skickad till AI` : `✓ Annons ${saved} sparad`);
 });
 
 // Skicka till AI direkt vid "Nästa annons" (på från början): annonsen laddas upp
