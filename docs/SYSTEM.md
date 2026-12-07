@@ -30,7 +30,7 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
 | Service worker | `public/sw.js` cachar appen; `VERSION` höjs vid varje ändring så att telefonen hämtar ny version |
 | Lokal lagring | `localStorage`: inloggningstoken, inställningar, valt läge (t.ex. `ads_db`, `capture_kind`, `acc_type`) |
 | Inloggning | En gemensam app-token (`APP_TOKEN`) som skickas med varje API-anrop |
-| Flikar | Hem, Annonser (Ny/Granska/Klar), Fota (Figur (AI) / Tillbehör), Analytics, Drift (+ Inställningar) |
+| Flikar | Hem, Annonser (Ny/Granska/Klar), Fota (Figur (AI) / Tillbehör / Reservdel), Analytics, Drift (+ Inställningar) |
 
 ## 2. Vercel (server-API)
 
@@ -109,7 +109,26 @@ Worker `loppis-bevakning` (`worker/`, konfig i `worker/wrangler.toml`).
 | **Telegram** / **ntfy.sh** | Push-notiser från bevakningen | Gratis |
 | **ProLister** | Tar emot CSV-exporten och lägger upp på Tradera (manuell import) | Eget abonnemang |
 
-Läget **Tillbehör** i Fota anropar ingen av de betalda tjänsterna.
+Läget **Tillbehör** i Fota anropar ingen av de betalda tjänsterna. Det gör inte **Reservdel** heller (se nedan).
+
+### Reservdelar (Fota → Reservdel)
+
+Fotot jämförs med bilderna ur Schleichs byggbeskrivningar (2 871 delar) med en bildmodell
+(DINOv2-small, int8, ONNX) som körs i Vercel-funktionen (`lib/partmatch.js`, beskärning i
+`lib/partcrop.js`). Ingen kostnad per anrop. Modell, index och dellista ligger publikt i R2-bucketen
+**`schleich-delar`** (`https://pub-7607bf54ec084c489b00232d97f280fd.r2.dev`): `parts/<artikelnummer>.png`
+(bilderna som visas i Granska) och `partmatch/` (`current.json` pekar ut versionen av `model-<v>.onnx`,
+`index-<v>.bin/.json` och `parts.json`). Allt byggs i Schleich-databasen (`C:\Schleich\export`,
+`scripts/build_part_index.py`).
+
+- Granska visar de fem närmaste delarna med bild, artikelnummer och set. **Godkänn är spärrat tills du valt
+  del** (eller skrivit artikelnummer/setnummer/namn i sökrutan → `part_lookup`). Valet fyller i rubrik och text.
+- Ditt val sparas som `confirmed` på annonsen. `scripts/sync_part_photos.py --publish` i Schleich-databasen
+  gör godkända reservdelsannonser till nya referensbilder (`part_photo`) och lägger ut ett nytt index; appen
+  läser `current.json` vid nästa kallstart.
+- Träffsäkerhet i första testet (14 foton av 7 delar): rätt del först i 7 av 10, bland de fem i 8 av 10.
+  Fota snett uppifrån på ljust, enfärgat underlag.
+- Valfria miljövariabler: `PARTS_BASE` (annan adress till filerna), `PARTS_VERSION` (lås en version).
 
 ## 6. GitHub
 

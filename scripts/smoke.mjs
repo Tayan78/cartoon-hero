@@ -3,9 +3,10 @@
 // och inställningarna går att öppna. Körs i GitHub Actions på varje PR.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const ROOT = new URL("../public/", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("../public/", import.meta.url)); // fungerar även på Windows
 const fail = (msg) => {
   console.error(`✗ ${msg}`);
   process.exitCode = 1;
@@ -21,7 +22,17 @@ await page.route("**/*", async (route) => {
     const body = JSON.parse(route.request().postData() || "{}");
     // En klar annons att granska, så att Granska och annonsvyn testas.
     if (url.pathname === "/api/listings" && body.action === "list") {
-      return route.fulfill({ json: { ok: true, listings: [{ id: "G1", status: "Klar", title: "Schleich Tinker sto 13773", price: 89, channel: "Tradera", image_urls: [], listing: { price: 89, list_basis: "sålt median", article: { number: "13773" }, market: { number: "13773", sold: 3, median: 89, active: 1, recent: [] } } }] } });
+      return route.fulfill({ json: { ok: true, listings: [
+        { id: "G1", status: "Klar", title: "Schleich Tinker sto 13773", price: 89, channel: "Tradera", image_urls: [], listing: { price: 89, list_basis: "sålt median", article: { number: "13773" }, market: { number: "13773", sold: 3, median: 89, active: 1, recent: [] } } },
+        // En reservdel (Fota → Reservdel): förslag med bilder ur byggbeskrivningarna.
+        { id: "G2", status: "Klar", title: "Schleich reservdel", price: 29, channel: "Tradera", image_urls: [], listing: { kind: "part", price: 29, title: "Schleich reservdel", article: { number: "" }, flags: [], part_candidates: [
+          { part_id: "10117303", name: "Äpplen, gröna", type: "foder", sets: ["42104", "42368"], set_names: [], image: "/icons/icon-192.png", score: 0.85 },
+          { part_id: "10106079", name: "Morötter", type: "foder", sets: ["42368"], set_names: [], image: "/icons/icon-192.png", score: 0.7 },
+        ] } },
+      ] } });
+    }
+    if (url.pathname === "/api/listings" && body.action === "part_lookup") {
+      return route.fulfill({ json: { ok: true, parts: [{ part_id: "10161209", name: "Ryktborste, svart", type: "hästvård", sets: ["42591"], set_names: [], image: "/icons/icon-192.png" }] } });
     }
     return route.fulfill({ json: { ok: true, listings: [], sellers: [], purchases: [] } });
   }
@@ -42,6 +53,10 @@ await page.click('#c-kind [data-kind="accessory"]', { timeout: 3000 }).catch((e)
 await page.waitForTimeout(200);
 if (!(await page.isVisible("#c-acc"))) fail("Tillbehörspanelen syns inte");
 else if (!/sadel/i.test(await page.textContent("#c-acc-preview"))) fail("förhandsrubriken för tillbehör saknas");
+await page.click('#c-kind [data-kind="part"]', { timeout: 3000 }).catch((e) => fail(`Reservdel går inte att välja: ${e.message}`));
+await page.waitForTimeout(200);
+if (!(await page.isVisible("#c-part-info"))) fail("Reservdelsinfon syns inte");
+if (await page.isVisible("#c-acc")) fail("Tillbehörspanelen syns i läget Reservdel");
 await page.click('#c-kind [data-kind="figure"]').catch(() => {});
 // Analytics → Modeller.
 await page.click('[data-tab="analytics"]');
@@ -59,6 +74,25 @@ await page.waitForTimeout(300);
 await page.click("#g-sent .open", { timeout: 3000 }).catch((e) => fail(`annonsen går inte att klicka: ${e.message}`));
 await page.waitForTimeout(400);
 if (!(await page.isVisible("#view-review"))) fail("annonsen öppnas inte i Granska");
+// Reservdel: bildkort, Godkänn spärrat tills en del valts, valet fyller i rubriken.
+await page.click('[data-tab="groups"]');
+await page.click('#g-tabs [data-panel="review"]').catch(() => {});
+await page.waitForTimeout(300);
+await page.locator("#g-sent .open").nth(1).click({ timeout: 3000 }).catch((e) => fail(`reservdelen går inte att öppna: ${e.message}`));
+await page.waitForTimeout(400);
+if ((await page.locator("#v-candidates .part-card").count()) !== 2) fail("reservdelens förslag (bildkort) syns inte");
+await page.click("#v-approve").catch(() => {});
+await page.waitForTimeout(200);
+if (!/välj rätt del/i.test(await page.textContent("#v-hint"))) fail("Godkänn är inte spärrat för reservdel utan vald del");
+if (process.env.SMOKE_SHOT) await page.screenshot({ path: process.env.SMOKE_SHOT, fullPage: true });
+await page.locator("#v-candidates .part-card").nth(1).click().catch((e) => fail(`förslaget går inte att välja: ${e.message}`));
+await page.waitForTimeout(200);
+if ((await page.inputValue("#v-title")) !== "Schleich reservdel Morötter 10106079") fail(`rubriken fylldes inte i: ${await page.inputValue("#v-title")}`);
+await page.fill("#v-other", "10161209");
+await page.click("#v-other-use");
+await page.waitForTimeout(300);
+if (!/Ryktborste/.test(await page.inputValue("#v-title"))) fail("sök på artikelnummer valde inte delen");
+if (process.env.SMOKE_SHOT) await page.screenshot({ path: process.env.SMOKE_SHOT.replace(".png", "-vald.png"), fullPage: true });
 // Exporterade → Senaste exportfiler.
 await page.click('[data-tab="groups"]');
 await page.click('#g-tabs [data-panel="exported"]').catch((e) => fail(`Exporterade går inte att öppna: ${e.message}`));

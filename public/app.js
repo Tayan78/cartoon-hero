@@ -963,7 +963,10 @@ const ACCESSORIES = {
   halter: { label: "Grimma", title: "Schleich grimma", price: 25 },
   other: { label: "Annat tillbehör", title: "Schleich tillbehör", price: 39 },
 };
-let captureKind = store.get("capture_kind", "figure") === "accessory" ? "accessory" : "figure";
+// Reservdel: appen jämför fotot med bilderna ur byggbeskrivningarna (ingen AI-kostnad)
+// och föreslår de fem närmaste delarna. Du väljer rätt del när du granskar.
+const CAPTURE_KINDS = ["figure", "accessory", "part"];
+let captureKind = CAPTURE_KINDS.includes(store.get("capture_kind", "figure")) ? store.get("capture_kind", "figure") : "figure";
 
 function accessoryListing({ type, color = "", price }, note = "") {
   const a = ACCESSORIES[type] ?? ACCESSORIES.other;
@@ -976,6 +979,7 @@ function accessoryListing({ type, color = "", price }, note = "") {
 function renderCaptureKind() {
   for (const b of document.querySelectorAll("#c-kind .chip")) b.classList.toggle("on", b.dataset.kind === captureKind);
   $("c-acc").hidden = captureKind !== "accessory";
+  $("c-part-info").hidden = captureKind !== "part";
   if (captureKind === "accessory") renderAccPreview();
 }
 function renderAccPreview() {
@@ -993,7 +997,7 @@ $("c-acc-type").addEventListener("change", () => {
 for (const id of ["c-acc-color", "c-acc-price"]) $(id).addEventListener("input", renderAccPreview);
 for (const b of document.querySelectorAll("#c-kind .chip")) {
   b.addEventListener("click", () => {
-    captureKind = b.dataset.kind === "accessory" ? "accessory" : "figure";
+    captureKind = CAPTURE_KINDS.includes(b.dataset.kind) ? b.dataset.kind : "figure";
     store.set("capture_kind", captureKind);
     renderCaptureKind();
   });
@@ -1008,10 +1012,12 @@ $("c-next").addEventListener("click", async () => {
     ? { ...editingGroup, photos: groupPhotos, note: $("c-note").value.trim(), purchase_id, upload: "ny", version: (editingGroup.version ?? 0) + 1 }
     : {
         id: `G${Date.now()}`, ts: Date.now(), photos: groupPhotos, note: $("c-note").value.trim(), purchase_id, selected: true, upload: "ny", version: 1,
-        // Tillbehör kostar ingen AI – skickas alltid direkt.
+        // Tillbehör och reservdelar kostar ingen AI – skickas alltid direkt.
         ...(captureKind === "accessory"
           ? { send: true, accessory: { type: $("c-acc-type").value, color: $("c-acc-color").value.trim(), price: Number($("c-acc-price").value) || undefined } }
-          : autoSend() ? { send: true } : {}),
+          : captureKind === "part"
+            ? { send: true, part: true }
+            : autoSend() ? { send: true } : {}),
       };
   delete group.number;
   try {
@@ -1030,7 +1036,11 @@ $("c-next").addEventListener("click", async () => {
   const saved = (await allGroups().catch(() => [])).length;
   await renderCapture();
   $("c-hint").textContent = "";
-  captureToast(captureKind === "accessory" ? `✓ Tillbehör ${saved} klart att granska` : autoSend() ? `✓ Annons ${saved} skickad till AI` : `✓ Annons ${saved} sparad`);
+  captureToast(
+    captureKind === "accessory" ? `✓ Tillbehör ${saved} klart att granska`
+      : captureKind === "part" ? `✓ Reservdel ${saved} skickad – välj rätt del när du granskar`
+        : autoSend() ? `✓ Annons ${saved} skickad till AI` : `✓ Annons ${saved} sparad`,
+  );
 });
 
 // Skicka till AI direkt vid "Nästa annons" (på från början): annonsen laddas upp
@@ -1227,7 +1237,9 @@ function uploadText(g) {
 
 async function uploadGroup(g) {
   // En bild per anrop, så att även 8 bilder ryms.
-  await withRetry(() => listingsApi({ action: "submit", id: g.id, note: g.note, settings: getSettings(), ...("purchase_id" in g ? { purchase_id: g.purchase_id } : {}) }));
+  // capture: "part" styr servern till reservdelsjämförelsen i stället för Lens/Gemini.
+  const settings = g.part ? { ...getSettings(), capture: "part" } : getSettings();
+  await withRetry(() => listingsApi({ action: "submit", id: g.id, note: g.note, settings, ...("purchase_id" in g ? { purchase_id: g.purchase_id } : {}) }));
   for (const image of g.photos) await withRetry(() => listingsApi({ action: "image", id: g.id, image }));
   // Ändrades annonsen under tiden laddas den upp igen i nästa varv.
   const now = await getGroup(g.id);
@@ -1419,7 +1431,11 @@ $("g-approve-none").addEventListener("click", () => setAllMarked(false));
 // Godkänner med det modellnummer du bekräftat, annars det AI:n valt.
 // Rätta de annonser som har fel modell först (öppna dem och tryck på rätt nummer).
 $("g-approve").addEventListener("click", async () => {
-  const items = markedListings().map((l) => ({ id: l.id, confirmed: l.confirmed || l.listing?.article?.number || "" }));
+  // Reservdelar godkänns bara med en del du själv valt – de utan val hoppas över.
+  const marked = markedListings();
+  const unchosen = marked.filter((l) => isPartListing(l) && !l.confirmed);
+  const items = marked.filter((l) => !unchosen.includes(l)).map((l) => ({ id: l.id, confirmed: l.confirmed || l.listing?.article?.number || "" }));
+  if (unchosen.length) $("g-approve-hint").textContent = `${unchosen.length} reservdel${unchosen.length === 1 ? "" : "ar"} utan vald del hoppas över – öppna och välj rätt del.`;
   if (!items.length) return;
   if (!confirm(`Godkänn ${items.length} ${items.length === 1 ? "annons" : "annonser"}? Modellnumret AI:n valt räknas som bekräftat – öppna och rätta dem som är fel först.`)) return;
   const btn = $("g-approve");
@@ -1436,12 +1452,92 @@ $("g-approve").addEventListener("click", async () => {
         await listingsApi({ action: "update", id: item.id, fields: { status: "Godkänd", confirmed: item.confirmed } });
       }
     }
-    $("g-approve-hint").textContent = `✓ ${items.length} godkända och tillagda i Lager.`;
+    $("g-approve-hint").textContent = `✓ ${items.length} godkända och tillagda i Lager.${unchosen.length ? ` ${unchosen.length} reservdel${unchosen.length === 1 ? "" : "ar"} utan vald del hoppades över.` : ""}`;
   } catch (err) {
     $("g-approve-hint").textContent = `⚠️ ${err.message} – försök igen.`;
   }
   renderSent();
 });
+
+// ---------- Reservdelar i granskningen ----------
+const isPartListing = (l) => l?.listing?.kind === "part";
+let partExtra = []; // delar du lagt till via artikelnummer (utöver förslagen)
+
+// Rubrik och text för vald del – samma regler som partListingText i lib/partmatch.js.
+function partListingText(part, note = "") {
+  const name = part.name || "reservdel";
+  const sets = (part.sets ?? []).slice(0, 6);
+  const title = `Schleich reservdel ${name} ${part.part_id}`.replace(/\s+/g, " ").slice(0, 80);
+  const description = [
+    [
+      `Originaldel från Schleich: ${name} (artikelnummer ${part.part_id}).`,
+      sets.length ? `Ingår i set ${sets.join(", ")}${(part.sets ?? []).length > sets.length ? " m.fl." : ""}.` : "",
+      "Begagnad, i bra skick enligt bild.",
+      String(note ?? "").trim(),
+    ].filter(Boolean).join(" "),
+    getSettings().listing?.closing ?? "",
+  ].filter(Boolean).join("\n\n");
+  return { title, description };
+}
+
+function partCandidates() {
+  const list = [...(reviewing.listing?.part_candidates ?? [])];
+  for (const p of partExtra) if (!list.some((c) => c.part_id === p.part_id)) list.unshift(p);
+  return list;
+}
+
+function renderPartCandidates() {
+  const list = partCandidates();
+  $("v-candidates").className = "part-cands";
+  $("v-candidates").replaceChildren(
+    ...list.map((c, i) => {
+      const on = c.part_id === reviewConfirmed;
+      const card = Object.assign(document.createElement("button"), { type: "button", className: `part-card${on ? " on" : ""}` });
+      card.append(
+        Object.assign(document.createElement("img"), { src: c.image, alt: c.name || c.part_id, loading: "lazy" }),
+        Object.assign(document.createElement("strong"), { textContent: `${on ? "✓ " : ""}${c.name || "Namnlös del"}` }),
+        Object.assign(document.createElement("small"), { textContent: `${c.part_id}${c.sets?.length ? ` · set ${c.sets.slice(0, 3).join(", ")}${c.sets.length > 3 ? " …" : ""}` : ""}` }),
+      );
+      if (i === 0 && c.score !== undefined && !partExtra.includes(c)) card.append(Object.assign(document.createElement("span"), { className: "tag", textContent: "Bäst" }));
+      card.addEventListener("click", () => selectPart(c));
+      return card;
+    }),
+  );
+  $("v-cand-hint").textContent = !list.length
+    ? "Ingen del hittades – skriv artikelnumret (står i byggbeskrivningen)."
+    : reviewConfirmed
+      ? `Vald del: ${reviewConfirmed}. Rubrik och text är ifyllda – kontrollera och godkänn.`
+      : "Jämför med ditt foto och tryck på rätt del. Godkänn går inte förrän du valt.";
+}
+
+function selectPart(part) {
+  reviewConfirmed = part.part_id;
+  const { title, description } = partListingText(part, reviewing.note);
+  $("v-title").value = title;
+  $("v-desc").value = description;
+  $("v-title-count").textContent = `${title.length}/80`;
+  $("v-hint").textContent = "";
+  renderPartCandidates();
+}
+
+// Artikelnummer eller namn → slå upp delen (dellistan ligger på servern).
+async function choosePartNumber(q) {
+  const query = String(q ?? "").trim();
+  if (!query) return;
+  $("v-cand-hint").textContent = "Söker…";
+  try {
+    const { parts } = await listingsApi({ action: "part_lookup", q: query });
+    if (!parts?.length) {
+      $("v-cand-hint").textContent = `Hittade ingen del för "${query}".`;
+      return;
+    }
+    partExtra = [...parts.slice(0, 6), ...partExtra.filter((p) => !parts.some((x) => x.part_id === p.part_id))];
+    if (parts.length === 1) selectPart(parts[0]);
+    else renderPartCandidates();
+  } catch (err) {
+    $("v-cand-hint").textContent = `⚠️ ${err.message}`;
+  }
+}
 
 let reviewing = null; // annonsen som granskas
 let reviewChannel = "Tradera";
@@ -1463,6 +1559,8 @@ function openReview(id) {
   );
   $("v-note").textContent = l.note ? `Din anteckning: ${l.note}` : "";
   reviewConfirmed = l.confirmed || "";
+  partExtra = [];
+  $("v-candidates").className = "chips wrap";
   renderCandidates();
   $("v-title").value = l.title || "";
   $("v-desc").value = l.description || "";
@@ -1504,6 +1602,9 @@ function openReview(id) {
 // Modellnummer: inget räknas som bekräftat förrän du trycker.
 function renderCandidates() {
   const data = reviewing.listing ?? {};
+  $("v-cand-label").textContent = isPartListing(reviewing) ? "Reservdel – tryck på rätt del" : "Modellnummer – tryck på rätt";
+  $("v-other").placeholder = isPartListing(reviewing) ? "Annat artikelnummer (101…)" : "Annat nummer";
+  if (isPartListing(reviewing)) return renderPartCandidates();
   const used = data.article?.number ?? "";
   const list = [...(data.candidates ?? [])];
   if (reviewConfirmed && !list.some((c) => c.number === reviewConfirmed)) list.unshift({ number: reviewConfirmed, source: "ditt val" });
@@ -1523,6 +1624,7 @@ function renderCandidates() {
 }
 
 async function chooseNumber(number) {
+  if (isPartListing(reviewing)) return choosePartNumber(number);
   const used = reviewing.listing?.article?.number ?? "";
   if (number === used || number === reviewConfirmed) {
     reviewConfirmed = number;
@@ -1552,6 +1654,12 @@ $("v-channel").addEventListener("click", (e) => {
 });
 
 async function saveReview(status) {
+  // Reservdel: Godkänn är spärrat tills du valt rätt del (bilden ur byggbeskrivningen).
+  if (status === "Godkänd" && isPartListing(reviewing) && !reviewConfirmed) {
+    $("v-hint").textContent = "Välj rätt del först – tryck på bilden som stämmer, eller skriv artikelnumret.";
+    $("v-candidates").scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
   const hasCandidates = (reviewing.listing?.candidates ?? []).length > 0;
   // Tillbehör och partier har inget modellnummer: fråga, men tvinga inte.
   if (status === "Godkänd" && hasCandidates && !reviewConfirmed && !confirm("Godkänn utan modellnummer? (T.ex. tillbehör eller parti.)")) {

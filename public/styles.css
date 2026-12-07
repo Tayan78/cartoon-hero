@@ -600,3 +600,11 @@ button:disabled { opacity: .4; }
 .m-details { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; padding: 0 12px 12px; font-size: 13px; }
 .m-details dt { color: var(--muted); }
 .m-details dd { margin: 0; overflow-wrap: anywhere; }
+/* Reservdel: förslag med bilden ur byggbeskrivningen */
+.part-cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.part-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; text-align: left; border-radius: 10px; border: 2px solid var(--line); background: var(--surface); color: inherit; }
+.part-card img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 6px; }
+.part-card strong { font-size: 13px; line-height: 1.25; }
+.part-card small { font-size: 11px; color: var(--muted); }
+.part-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.part-card .tag { position: absolute; top: 10px; left: 10px; background: var(--accent); color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 6px; }
