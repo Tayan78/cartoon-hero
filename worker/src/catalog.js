@@ -1,13 +1,11 @@
 // Modellkatalogen: din Schleich-databas (D1 "schleich", bara läsning) som grund,
 // med försäljningsdata från marknadsdatabasen (loppis) per modellnummer.
 // Varianter (16302-a, 16302-b) räknas ihop under grundnumret (16302).
-import { summarizeModel } from "./model.js";
+import { OTHER_BRAND, SCHLEICH, summarizeModel } from "./model.js";
+export { OTHER_BRAND, SCHLEICH };
 
 const SEX_SV = { mare: "sto", stallion: "hingst", foal: "föl", gelding: "valack", male: "hane", female: "hona", young: "unge", calf: "kalv", piglet: "kulting", puppy: "valp", kitten: "kattunge", lamb: "lamm", kid: "killing" };
 const CACHE_KEY = "https://catalog.cache/models-v2";
-// Bara Schleich: andra märken nämner också femsiffriga nummer (Bruder 62501, Playmobil 70227 …).
-export const SCHLEICH = /schleich|bayala|eldrador|smurf|smölf/i;
-export const OTHER_BRAND = /\b(bruder|playmobil|brio|lego|duplo|papo|collecta|safari ltd|mojo|britains|siku|bullyland|plastoy|hasbro|mattel|sylvanian|littlest pet shop|my little pony|ty beanie|breyer|corgi|matchbox|hot wheels)\b/i;
 export const isSchleichRow = (r) => {
   const t = String(r.title ?? "");
   if (OTHER_BRAND.test(t) && !SCHLEICH.test(t)) return false;

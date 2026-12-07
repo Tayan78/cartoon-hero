@@ -110,3 +110,13 @@ test("Fota: namn och årtal från katalogen, varning för nummer som inte finns"
   assert.ok(miss.flags.some((f) => /finns inte i din Schleich-katalog/.test(f)));
   assert.equal(miss.title, "Schleich Pinto ettåring häst 13695 (2010-14)", "AI:ns namn när katalogen saknar numret");
 });
+
+test("Modellstatistiken (prissättningen i Fota) räknar inte andra märken med samma nummer", async () => {
+  const { summarizeModel } = await import("../worker/src/model.js");
+  const rows = [
+    { title: "Schleich Tinker sto 13773", status: "Såld", price: 90, end_at: "2026-11-20" },
+    { title: "Bruder 13773 traktor", status: "Såld", price: 400, end_at: "2026-11-21" },
+  ];
+  const s = summarizeModel(rows, { now: Date.parse("2026-12-01") });
+  assert.deepEqual([s.sold, s.median], [1, 90]);
+});
