@@ -7,6 +7,7 @@ on:
     paths:
       - scripts/bi-preview.mjs
       - scripts/drift-status.mjs
+      - scripts/schleich-inspect.mjs
       - .github/workflows/bi-preview.yml
 
 permissions:
@@ -23,6 +24,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: node scripts/schleich-inspect.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - run: node scripts/drift-status.mjs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

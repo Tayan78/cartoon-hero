@@ -424,6 +424,7 @@
         <button type="button" class="chip" data-a="bi">Marknad</button>
         <button type="button" class="chip" data-a="lots">Fynd</button>
         <button type="button" class="chip" data-a="seller">Konkurrenter</button>
+        <button type="button" class="chip" data-a="models">Modeller</button>
       </div>
       <div class="inline-field">
         <label class="field"><span>Konkurrent</span><select id="k-pick"><option value="">Välj säljare…</option></select></label>
@@ -563,6 +564,7 @@
         <button type="button" class="chip" data-a="bi">Marknad</button>
         <button type="button" class="chip" data-a="lots">Fynd</button>
         <button type="button" class="chip" data-a="seller">Konkurrenter</button>
+        <button type="button" class="chip" data-a="models">Modeller</button>
       </div>
       <div id="bi-period" class="chips" role="group" aria-label="Period">
         <button type="button" class="chip" data-days="7">7 dagar</button>
@@ -649,6 +651,7 @@
         <button type="button" class="chip" data-a="bi">Marknad</button>
         <button type="button" class="chip" data-a="lots">Fynd</button>
         <button type="button" class="chip" data-a="seller">Konkurrenter</button>
+        <button type="button" class="chip" data-a="models">Modeller</button>
       </div>
       <div class="hist-head">
         <div id="f-niche" class="chips" role="group" aria-label="Nisch">
@@ -674,6 +677,58 @@
         </div>
         <p id="f-check-out" class="hint"></p>
       </details>
+    </section>
+
+    <!-- Modellkatalogen: din Schleich-katalog med försäljningsdata -->
+    <section id="view-models" class="view" hidden>
+      <div class="chips seg a-tabs" role="tablist" aria-label="Analytics">
+        <button type="button" class="chip" data-a="bi">Marknad</button>
+        <button type="button" class="chip" data-a="lots">Fynd</button>
+        <button type="button" class="chip" data-a="seller">Konkurrenter</button>
+        <button type="button" class="chip on" data-a="models">Modeller</button>
+      </div>
+      <p id="m-status" class="hint"></p>
+      <div id="m-metrics" class="metrics" hidden>
+        <div class="metric"><span class="metric-label">I katalogen</span><span id="m-k-catalog" class="metric-value big-number">–</span><span id="m-k-types" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Har sålts</span><span id="m-k-sold" class="metric-value big-number">–</span><span id="m-k-sold-note" class="metric-note"></span></div>
+      </div>
+
+      <label class="field"><span>Sök nummer, namn eller ras</span><input id="m-q" type="search" placeholder="t.ex. 13773, tinker, sto" autocapitalize="off"></label>
+      <div class="p-grid">
+        <label class="field"><span>Djurgrupp</span><select id="m-group"><option value="">Alla</option></select></label>
+        <label class="field"><span>Typ</span><select id="m-type">
+          <option value="">Alla</option><option value="figure">Figurer</option><option value="accessory">Tillbehör</option><option value="set">Set</option>
+        </select></label>
+        <label class="field"><span>Status</span><select id="m-life">
+          <option value="">Alla</option><option value="current">I produktion</option><option value="retired">Utgångna</option>
+        </select></label>
+        <label class="field"><span>Försäljning</span><select id="m-sales">
+          <option value="">Alla</option><option value="sold">Har sålts</option><option value="never">Aldrig sålda</option><option value="active">Till salu nu</option><option value="own">Du har sålt</option><option value="unknown">Inte i katalogen</option>
+        </select></label>
+      </div>
+      <label class="field"><span>Sortera</span><select id="m-sort">
+        <option value="sold_any">Mest sålda</option>
+        <option value="sold_90">Mest sålda senaste 90 dagarna</option>
+        <option value="median">Högst medianpris</option>
+        <option value="median_asc">Lägst medianpris</option>
+        <option value="sell_through">Högst andel såld</option>
+        <option value="active">Flest till salu nu</option>
+        <option value="last_sold">Senast såld</option>
+        <option value="own_sold">Du sålt flest</option>
+        <option value="released">Nyast släppt</option>
+        <option value="released_asc">Äldst släppt</option>
+        <option value="model">Modellnummer</option>
+      </select></label>
+      <div class="hist-head">
+        <span id="m-count" class="muted small"></span>
+        <span class="m-actions">
+          <button id="m-csv" type="button" class="secondary">⬇ CSV</button>
+          <button id="m-link" type="button" class="secondary">🔗 Sheets</button>
+        </span>
+      </div>
+      <p id="m-link-hint" class="hint" hidden></p>
+      <ul id="m-list" class="hist-list"></ul>
+      <button id="m-more" type="button" class="secondary big" hidden>Visa fler</button>
     </section>
 
     <!-- Kampanjverktyget: sänk priser på dina Tradera-annonser -->

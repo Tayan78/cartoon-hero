@@ -78,7 +78,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "lego", "seller", "market", "lots", "ops", "bi", "purchases", "campaign"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "lego", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -96,11 +96,12 @@ const TITLES = {
   bi: "Analytics",
   purchases: "Inköp",
   campaign: "Kampanj",
+  models: "Analytics",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
-const TAB_ROOTS = ["home", "capture", "groups", "bi", "lots", "seller", "ops"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", lego: "home", bi: "analytics", lots: "analytics", seller: "analytics" };
+const TAB_ROOTS = ["home", "capture", "groups", "bi", "lots", "seller", "models", "ops"];
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", lego: "home", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics" };
 function markTab(name) {
   const tab = name === "result" ? (historyIndex >= 0 ? "history" : "scan") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -1830,6 +1831,7 @@ function openAnalytics(sub = store.get("analytics_tab", "bi")) {
   for (const b of document.querySelectorAll(".a-tabs .chip")) b.classList.toggle("on", b.dataset.a === sub);
   if (sub === "lots") return openLots();
   if (sub === "seller") return openCompetitors();
+  if (sub === "models") return openModels();
   show("bi");
   loadBi();
 }
@@ -4002,4 +4004,167 @@ $("k-all").addEventListener("click", () => {
   if (kSelected().length) for (const it of list) kExcluded.add(it.id);
   else for (const it of list) kExcluded.delete(it.id);
   renderCampaignList();
+});
+
+// ---------- Modeller: din Schleich-katalog med försäljningsdata ----------
+// Alla modeller hämtas en gång (cachas 10 min på servern); filter och sortering sker här.
+let mModels = [];
+let mShown = 150;
+const M_PAGE = 150;
+const M_FILTERS = ["m-q", "m-group", "m-type", "m-life", "m-sales", "m-sort"];
+const M_TYPES = { figure: "Figur", accessory: "Tillbehör", set: "Set" };
+const mNum = (v) => (v == null ? "–" : Number(v).toLocaleString("sv-SE"));
+
+async function catalogApi(body) {
+  const res = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json", "x-app-token": getToken() }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
+  return data;
+}
+
+async function openModels() {
+  show("models");
+  const saved = store.get("models_filters", {});
+  for (const id of M_FILTERS) if (saved[id] != null && $(id)) $(id).value = saved[id];
+  if (mModels.length) return renderModels();
+  $("m-status").textContent = "Hämtar katalogen och försäljningen…";
+  try {
+    const { models = [], summary = {} } = await catalogApi({ action: "models" });
+    mModels = models;
+    renderModelMetrics(summary);
+    const groups = [...new Set(models.map((m) => m.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, "sv"));
+    $("m-group").replaceChildren(new Option("Alla", ""), ...groups.map((g) => new Option(g, g)));
+    if (saved["m-group"]) $("m-group").value = saved["m-group"];
+    $("m-status").textContent = "";
+  } catch (err) {
+    $("m-status").textContent = `⚠️ ${err.message}`;
+  }
+  renderModels();
+}
+
+function renderModelMetrics(s) {
+  $("m-metrics").hidden = !s.catalog;
+  $("m-k-catalog").textContent = mNum(s.catalog);
+  const by = (t) => mModels.filter((m) => m.in_catalog && m.type === t).length;
+  $("m-k-types").textContent = `${mNum(by("figure"))} figurer · ${mNum(by("accessory"))} tillbehör · ${mNum(by("set"))} set`;
+  $("m-k-sold").textContent = mNum(s.with_sales);
+  $("m-k-sold-note").textContent = `${s.share_with_sales ?? 0} % av katalogen · ${mNum(s.never_seen)} aldrig sedda${s.not_in_catalog ? ` · ${mNum(s.not_in_catalog)} nummer saknas i katalogen` : ""}`;
+}
+
+const M_SORTS = {
+  sold_any: (a, b) => b.sold_any - a.sold_any || b.sold_90 - a.sold_90,
+  sold_90: (a, b) => b.sold_90 - a.sold_90 || b.sold_any - a.sold_any,
+  median: (a, b) => (b.median ?? -1) - (a.median ?? -1),
+  median_asc: (a, b) => (a.median ?? Infinity) - (b.median ?? Infinity),
+  sell_through: (a, b) => (b.sell_through ?? -1) - (a.sell_through ?? -1) || b.sold - a.sold,
+  active: (a, b) => b.active - a.active,
+  last_sold: (a, b) => String(b.last_sold ?? "").localeCompare(String(a.last_sold ?? "")),
+  own_sold: (a, b) => b.own_sold - a.own_sold || b.own_sek - a.own_sek,
+  released: (a, b) => (b.released ?? 0) - (a.released ?? 0),
+  released_asc: (a, b) => (a.released ?? 9999) - (b.released ?? 9999),
+  model: (a, b) => Number(a.model) - Number(b.model),
+};
+
+function mFiltered() {
+  const q = $("m-q").value.trim().toLowerCase();
+  const group = $("m-group").value;
+  const type = $("m-type").value;
+  const life = $("m-life").value;
+  const sales = $("m-sales").value;
+  const list = mModels.filter((m) => {
+    if (q && ![m.model, m.variants, m.name, m.name_de, m.name_en, m.breed, m.group, m.series].some((v) => String(v ?? "").toLowerCase().includes(q))) return false;
+    if (group && m.group !== group) return false;
+    if (type && m.type !== type) return false;
+    if (life && m.status !== life) return false;
+    if (sales === "sold" && !m.sold_any) return false;
+    if (sales === "never" && (m.sold_any || !m.in_catalog)) return false;
+    if (sales === "active" && !m.active) return false;
+    if (sales === "own" && !m.own_sold) return false;
+    if (sales === "unknown" && m.in_catalog) return false;
+    return true;
+  });
+  return list.sort(M_SORTS[$("m-sort").value] ?? M_SORTS.sold_any);
+}
+
+function renderModels() {
+  const list = mFiltered();
+  $("m-count").textContent = mModels.length ? `${mNum(list.length)} modeller` : "";
+  $("m-list").replaceChildren(...list.slice(0, mShown).map(modelRow));
+  $("m-more").hidden = list.length <= mShown;
+  $("m-more").textContent = `Visa fler (${mNum(list.length - mShown)} kvar)`;
+}
+
+function modelRow(m) {
+  const li = Object.assign(document.createElement("li"), { className: `mc-row${m.in_catalog ? "" : " unknown"}` });
+  const head = Object.assign(document.createElement("button"), { type: "button", className: "m-head" });
+  const left = Object.assign(document.createElement("div"), { className: "m-main" });
+  const years = m.released ? `${m.released}${m.retired ? `–${m.retired}` : m.status === "current" ? "–" : ""}` : null;
+  left.append(
+    Object.assign(document.createElement("div"), { className: "name", textContent: `${m.model} · ${m.name ?? "okänt namn"}` }),
+    Object.assign(document.createElement("div"), {
+      className: "line",
+      textContent: [m.in_catalog ? m.group : "Inte i katalogen", M_TYPES[m.type] && m.type !== "figure" ? M_TYPES[m.type] : null, years, m.status === "current" ? "i produktion" : m.status === "retired" ? "utgången" : null].filter(Boolean).join(" · "),
+    }),
+  );
+  const right = Object.assign(document.createElement("div"), { className: "m-stats" });
+  right.append(
+    Object.assign(document.createElement("strong"), { textContent: m.median ? `${m.median} kr` : m.sold_any ? "–" : "" }),
+    Object.assign(document.createElement("small"), { textContent: m.sold_any ? `${m.sold_any} sålda${m.sell_through != null ? ` · ${m.sell_through} %` : ""}` : m.listings ? "inga sålda" : "aldrig sedd" }),
+  );
+  head.append(left, right);
+  const extra = [m.active ? `${m.active} till salu${m.active_low ? ` från ${m.active_low} kr` : ""}` : null, m.last_sold ? `senast såld ${new Date(m.last_sold).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}` : null, m.own_sold ? `du: ${m.own_sold} st, ${mNum(m.own_sek)} kr` : null].filter(Boolean);
+  if (extra.length) left.append(Object.assign(document.createElement("div"), { className: "line m-extra", textContent: extra.join(" · ") }));
+  const details = Object.assign(document.createElement("dl"), { className: "m-details", hidden: true });
+  const add = (k, v) => v != null && v !== "" && details.append(Object.assign(document.createElement("dt"), { textContent: k }), Object.assign(document.createElement("dd"), { textContent: v }));
+  head.addEventListener("click", () => {
+    if (!details.childElementCount) {
+      add("Tyska", m.name_de);
+      add("Engelska", m.name_en);
+      add("Ras", m.breed);
+      add("Serie", m.series);
+      add("Varianter", m.variants);
+      add("Prisspann (sålda)", m.p25 ? `${m.p25}–${m.p75} kr` : null);
+      add("Sålda 90 dagar", m.sold_any ? String(m.sold_90) : null);
+      add("Enstaka / alla sålda", m.sold_any ? `${m.sold} / ${m.sold_any} (resten i partier)` : null);
+      add("Osålda", m.unsold ? String(m.unsold) : null);
+      add("Dagar till såld (median)", m.days_to_sell != null ? String(m.days_to_sell) : null);
+      const a = Object.assign(document.createElement("a"), { href: `https://www.tradera.com/search?q=schleich+${m.model}`, target: "_blank", rel: "noopener", textContent: "Sök på Tradera ↗" });
+      details.append(Object.assign(document.createElement("dt"), { textContent: "Tradera" }), Object.assign(document.createElement("dd"), {}));
+      details.lastChild.append(a);
+    }
+    details.hidden = !details.hidden;
+  });
+  li.append(head, details);
+  return li;
+}
+
+const M_CSV = [["model", "Modellnr"], ["name", "Namn"], ["name_de", "Namn (tyska)"], ["group", "Djurgrupp"], ["breed", "Ras"], ["type", "Typ"], ["released", "Släppt"], ["retired", "Utgick"], ["status", "Status"], ["series", "Serie"], ["in_catalog", "I katalogen"], ["sold", "Sålda (enstaka)"], ["sold_any", "Sålda (alla)"], ["sold_90", "Sålda 90 dagar"], ["unsold", "Osålda"], ["sell_through", "Andel såld %"], ["median", "Median kr"], ["p25", "Undre kvartil kr"], ["p75", "Övre kvartil kr"], ["active", "Till salu nu"], ["active_low", "Billigast nu kr"], ["last_sold", "Senast såld"], ["own_sold", "Du sålt"], ["own_sek", "Du sålt för kr"]];
+$("m-csv").addEventListener("click", () => {
+  const cell = (v) => (v == null ? "" : typeof v === "boolean" ? (v ? "ja" : "nej") : /[",\n;]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const rows = mFiltered().map((m) => M_CSV.map(([k]) => cell(k === "last_sold" && m[k] ? String(m[k]).slice(0, 10) : m[k])).join(","));
+  const stamp = new Date().toLocaleDateString("sv-SE");
+  shareFile(new File([`﻿${M_CSV.map(([, h]) => h).join(",")}\n${rows.join("\n")}\n`], `schleich-modeller-${stamp}.csv`, { type: "text/csv" }));
+});
+$("m-link").addEventListener("click", async () => {
+  const hint = $("m-link-hint");
+  hint.hidden = false;
+  try {
+    const { url } = await catalogApi({ action: "link" });
+    const formula = `=IMPORTDATA("${url}")`;
+    await navigator.clipboard.writeText(formula).catch(() => {});
+    hint.textContent = `✓ Kopierat. Klistra in i cell A1 i ett Google-ark – hela katalogen med försäljning uppdateras automatiskt (ungefär varje timme): ${formula}`;
+  } catch (err) {
+    hint.textContent = `⚠️ ${err.message}`;
+  }
+});
+for (const id of M_FILTERS) {
+  $(id).addEventListener(id === "m-q" ? "input" : "change", () => {
+    store.set("models_filters", Object.fromEntries(M_FILTERS.map((f) => [f, $(f).value])));
+    mShown = M_PAGE;
+    renderModels();
+  });
+}
+$("m-more").addEventListener("click", () => {
+  mShown += M_PAGE;
+  renderModels();
 });
