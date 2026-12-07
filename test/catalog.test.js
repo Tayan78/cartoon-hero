@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { catalog, swedishName } from "../worker/src/catalog.js";
+import { catalog, displayName, swedishName } from "../worker/src/catalog.js";
 import { exportKey, modelsCsv, validKey } from "../lib/catalogcsv.js";
 import { researchListing } from "../lib/listing.js";
 import { mockDefect, mockLens, mockListingText, mockSimple, mockTradera } from "../lib/mock.js";
@@ -59,7 +59,7 @@ test("Katalogen: varianter ihop, försäljning per modell, din försäljning, nu
   assert.deepEqual([t.own_sold, t.own_sek], [2, 190], "Tradera-försäljning + Vinted (Tradera-raden i katalogen räknas inte dubbelt)");
   assert.equal(by["16302"].variants, "16302-a, 16302-b");
   assert.deepEqual([by["16302"].released, by["16302"].retired, by["16302"].own_sold], [1994, 1999, 1], "numret i produktnamnet räcker");
-  assert.equal(by["42346"].name, "Pick-up mit Pferdeanhänger");
+  assert.equal(by["42346"].name, "Pick-up with horse box", "set: engelska namnet");
   assert.equal(by["42346"].listings, 0);
   assert.equal(by["99999"].in_catalog, false);
   assert.deepEqual([summary.catalog, summary.with_sales, summary.never_seen, summary.not_in_catalog], [3, 1, 2, 1]);
@@ -75,8 +75,14 @@ test("Katalogen: uppslag för Fota och svenska namn", async () => {
   const { found } = await catalog(e, { op: "lookup", numbers: ["13773", "16302-b", "11111", "abc"] });
   assert.deepEqual(Object.keys(found).sort(), ["13773", "16302"]);
   assert.equal(found["13773"].name_sv, "Tinker sto");
-  assert.equal(swedishName({ animal_sv: "Häst", sex_age: "foal" }), "Häst föl");
   assert.equal(swedishName({ name_sv: "Shetlandsponny" }), "Shetlandsponny");
+  assert.equal(swedishName({ animal_sv: "Häst", sex_age: "foal", animal_group_sv: "Hästar", item_type: "figure" }), null, "bara djurart räcker inte");
+  // Personer, fantasy, set och vilda djur: katalogens engelska namn.
+  assert.equal(displayName({ name_en: "Harry Potter & Hedvig", animal_group_sv: "Fantasy", animal_sv: "Människa", item_type: "figure" }), "Harry Potter & Hedvig");
+  assert.equal(displayName({ name_en: "Apricum ( Red Deer)", animal_group_sv: "Fantasy", animal_sv: "Kronhjort", item_type: "figure" }), "Apricum (Red Deer)");
+  assert.equal(displayName({ name_en: "Rider Cafe (Pinto Stallion)", breed_sv: "Pinto", sex_age: "stallion", animal_group_sv: "Hästar", item_type: "accessory" }), "Rider Cafe (Pinto Stallion)");
+  assert.equal(displayName({ name_en: "Schleich 16301 German Shepherd Lying", breed_sv: "Schäferhund", animal_group_sv: "Hundar", item_type: "figure" }), "Schäferhund");
+  assert.equal(displayName({ name_en: "Arab Stallion", breed_sv: "Arabiskt fullblod", sex_age: "stallion", animal_group_sv: "Hästar", item_type: "figure" }), "Arabiskt fullblod hingst");
 });
 
 test("Exportlänkens nyckel: härledd ur APP_TOKEN, ger bara exporten", () => {

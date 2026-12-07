@@ -5,7 +5,7 @@ import { OTHER_BRAND, SCHLEICH, summarizeModel } from "./model.js";
 export { OTHER_BRAND, SCHLEICH };
 
 const SEX_SV = { mare: "sto", stallion: "hingst", foal: "föl", gelding: "valack", male: "hane", female: "hona", young: "unge", calf: "kalv", piglet: "kulting", puppy: "valp", kitten: "kattunge", lamb: "lamm", kid: "killing" };
-const CACHE_KEY = "https://catalog.cache/models-v2";
+const CACHE_KEY = "https://catalog.cache/models-v3";
 export const isSchleichRow = (r) => {
   const t = String(r.title ?? "");
   if (OTHER_BRAND.test(t) && !SCHLEICH.test(t)) return false;
@@ -13,14 +13,20 @@ export const isSchleichRow = (r) => {
 };
 const CACHE_SECONDS = 600;
 
-// Svenskt namn ur katalogen: name_sv, annars ras/djur + kön/ålder.
+// Svenskt namn ur katalogen: name_sv, annars ras + kön/ålder – men bara för en
+// figur av en riktig djurras (Tinker sto, Schäferhund). Annars null.
+const BREED_GROUPS = new Set(["Hästar", "Hundar", "Katter", "Bondgårdsdjur", "Smådjur"]);
 export function swedishName(it) {
   if (it.name_sv) return it.name_sv;
-  const what = it.breed_sv || it.animal_sv;
-  if (!what) return null;
+  if (!it.breed_sv || (it.item_type && it.item_type !== "figure") || (it.animal_group_sv && !BREED_GROUPS.has(it.animal_group_sv))) return null;
   const sex = SEX_SV[String(it.sex_age ?? "").toLowerCase()] ?? null;
-  return [what, sex].filter(Boolean).join(" ");
+  return [it.breed_sv, sex].filter(Boolean).join(" ");
 }
+// Katalogens engelska namn utan "Schleich 16301"-prefix.
+export const cleanEnglish = (name) => String(name ?? "").replace(/^schleich\s+\d{5}\S*\s*/i, "").replace(/\(\s+/g, "(").trim() || null;
+// Visningsnamn: svenskt där det finns (raser), annars engelska (personer, fantasy,
+// set, vilda djur), sist tyska eller djurart.
+export const displayName = (it) => swedishName(it) || cleanEnglish(it.name_en) || it.name_de || it.animal_sv || null;
 
 const CATALOG_SQL = `SELECT item_number, base_number, name_en, name_de, name_sv, animal_group_sv, animal_sv, breed_sv, sex_age,
   item_type, release_year, retired_year, status, series, catalog_first, catalog_last FROM item WHERE base_number IS NOT NULL`;
@@ -53,7 +59,7 @@ export async function catalogLookup(catalog, numbers = []) {
   const found = {};
   for (const it of results) {
     const k = String(it.base_number);
-    found[k] ??= { model: k, name_sv: it.name_sv || it.breed_sv ? swedishName(it) : null, name_de: it.name_de, name_en: it.name_en, item_type: it.item_type, release_year: it.release_year, retired_year: it.retired_year, status: it.status, animal_group_sv: it.animal_group_sv };
+    found[k] ??= { model: k, name_sv: swedishName(it), name_de: it.name_de, name_en: it.name_en, item_type: it.item_type, release_year: it.release_year, retired_year: it.retired_year, status: it.status, animal_group_sv: it.animal_group_sv };
   }
   return { found };
 }
@@ -121,7 +127,8 @@ export async function catalogModels(env, { now = Date.now(), fresh = false } = {
       model,
       in_catalog: Boolean(it),
       variants: it?.variants?.length > 1 ? it.variants.join(", ") : null,
-      name: it ? swedishName(it) || it.name_de || String(it.name_en ?? "").replace(/^Schleich\s+\d+\S*\s*/i, "") : rows[0]?.product_name || rows[0]?.title || null,
+      name: it ? displayName(it) : rows[0]?.product_name || rows[0]?.title || null,
+      animal: it?.animal_sv ?? null,
       name_de: it?.name_de ?? null,
       name_en: it?.name_en ?? null,
       group: it?.animal_group_sv ?? null,

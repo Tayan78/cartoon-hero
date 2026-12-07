@@ -4072,7 +4072,7 @@ function mFiltered() {
   const life = $("m-life").value;
   const sales = $("m-sales").value;
   const list = mModels.filter((m) => {
-    if (q && ![m.model, m.variants, m.name, m.name_de, m.name_en, m.breed, m.group, m.series].some((v) => String(v ?? "").toLowerCase().includes(q))) return false;
+    if (q && ![m.model, m.variants, m.name, m.name_de, m.name_en, m.breed, m.animal, m.group, m.series].some((v) => String(v ?? "").toLowerCase().includes(q))) return false;
     if (group && m.group !== group) return false;
     if (type && m.type !== type) return false;
     if (life && m.status !== life) return false;
@@ -4104,7 +4104,7 @@ function modelRow(m) {
     Object.assign(document.createElement("div"), { className: "name", textContent: `${m.model} · ${m.name ?? "okänt namn"}` }),
     Object.assign(document.createElement("div"), {
       className: "line",
-      textContent: [m.in_catalog ? m.group : "Inte i katalogen", M_TYPES[m.type] && m.type !== "figure" ? M_TYPES[m.type] : null, years, m.status === "current" ? "i produktion" : m.status === "retired" ? "utgången" : null].filter(Boolean).join(" · "),
+      textContent: [m.in_catalog ? m.group : "Inte i katalogen", m.animal && !/^(människa|sagovarelse|växt|pusseldjur)$/i.test(m.animal) && !String(m.name ?? "").toLowerCase().includes(m.animal.toLowerCase()) && !String(m.group ?? "").toLowerCase().startsWith(m.animal.toLowerCase().slice(0, 4)) ? m.animal : null, M_TYPES[m.type] && m.type !== "figure" ? M_TYPES[m.type] : null, years, m.status === "current" ? "i produktion" : m.status === "retired" ? "utgången" : null].filter(Boolean).join(" · "),
     }),
   );
   const right = Object.assign(document.createElement("div"), { className: "m-stats" });
