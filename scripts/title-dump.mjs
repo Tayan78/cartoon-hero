@@ -1,4 +1,6 @@
-// Avslutade Schleich-annonser (bara läsning) till en JSON-fil för rubrikanalys.
+// Avslutade Schleich-annonser (bara läsning) till en JSON-fil för rubrikanalys och för
+// schleich-databas/data/work/market_words.json (scripts/enrich.py --market titles.json).
+// Kör: lägg till ett steg i bi-preview.yml (CLOUDFLARE_*-hemligheterna) och kör jobbet manuellt.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
