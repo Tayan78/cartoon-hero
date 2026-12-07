@@ -4180,7 +4180,7 @@ function mFiltered() {
   const life = $("m-life").value;
   const sales = $("m-sales").value;
   const list = mModels.filter((m) => {
-    if (q && ![m.model, m.variants, m.name, m.name_de, m.name_en, m.breed, m.group, m.series].some((v) => String(v ?? "").toLowerCase().includes(q))) return false;
+    if (q && ![m.model, m.variants, m.name, m.name_de, m.name_en, m.breed, m.animal, m.group, m.series, m.line].some((v) => String(v ?? "").toLowerCase().includes(q))) return false;
     if (group && m.group !== group) return false;
     if (type && m.type !== type) return false;
     if (life && m.status !== life) return false;
@@ -4212,7 +4212,7 @@ function modelRow(m) {
     Object.assign(document.createElement("div"), { className: "name", textContent: `${m.model} · ${m.name ?? "okänt namn"}` }),
     Object.assign(document.createElement("div"), {
       className: "line",
-      textContent: [m.in_catalog ? m.group : "Inte i katalogen", M_TYPES[m.type] && m.type !== "figure" ? M_TYPES[m.type] : null, years, m.status === "current" ? "i produktion" : m.status === "retired" ? "utgången" : null].filter(Boolean).join(" · "),
+      textContent: [m.in_catalog ? m.group : "Inte i katalogen", m.animal && !/^(människa|sagovarelse|växt|pusseldjur)$/i.test(m.animal) && !String(m.name ?? "").toLowerCase().includes(m.animal.toLowerCase()) && !String(m.group ?? "").toLowerCase().startsWith(m.animal.toLowerCase().slice(0, 4)) ? m.animal : null, M_TYPES[m.type] && m.type !== "figure" ? M_TYPES[m.type] : null, m.line && !["Farm World", "Wild Life"].includes(m.line) ? m.line : null, years, m.status_detail === "retiring" ? "utgår 2026" : m.status === "current" ? "i produktion" : m.status === "retired" ? "utgången" : null].filter(Boolean).join(" · "),
     }),
   );
   const right = Object.assign(document.createElement("div"), { className: "m-stats" });
@@ -4227,6 +4227,8 @@ function modelRow(m) {
   const add = (k, v) => v != null && v !== "" && details.append(Object.assign(document.createElement("dt"), { textContent: k }), Object.assign(document.createElement("dd"), { textContent: v }));
   head.addEventListener("click", () => {
     if (!details.childElementCount) {
+      add("Föreslagen rubrik", m.title_sv);
+      add("Linje", m.line);
       add("Tyska", m.name_de);
       add("Engelska", m.name_en);
       add("Ras", m.breed);
@@ -4247,7 +4249,7 @@ function modelRow(m) {
   return li;
 }
 
-const M_CSV = [["model", "Modellnr"], ["name", "Namn"], ["name_de", "Namn (tyska)"], ["group", "Djurgrupp"], ["breed", "Ras"], ["type", "Typ"], ["released", "Släppt"], ["retired", "Utgick"], ["status", "Status"], ["series", "Serie"], ["in_catalog", "I katalogen"], ["sold", "Sålda (enstaka)"], ["sold_any", "Sålda (alla)"], ["sold_90", "Sålda 90 dagar"], ["unsold", "Osålda"], ["sell_through", "Andel såld %"], ["median", "Median kr"], ["p25", "Undre kvartil kr"], ["p75", "Övre kvartil kr"], ["active", "Till salu nu"], ["active_low", "Billigast nu kr"], ["last_sold", "Senast såld"], ["own_sold", "Du sålt"], ["own_sek", "Du sålt för kr"]];
+const M_CSV = [["model", "Modellnr"], ["name", "Namn"], ["title_sv", "Föreslagen rubrik"], ["line", "Linje"], ["name_de", "Namn (tyska)"], ["group", "Djurgrupp"], ["breed", "Ras"], ["type", "Typ"], ["released", "Släppt"], ["retired", "Utgick"], ["status", "Status"], ["series", "Serie"], ["in_catalog", "I katalogen"], ["sold", "Sålda (enstaka)"], ["sold_any", "Sålda (alla)"], ["sold_90", "Sålda 90 dagar"], ["unsold", "Osålda"], ["sell_through", "Andel såld %"], ["median", "Median kr"], ["p25", "Undre kvartil kr"], ["p75", "Övre kvartil kr"], ["active", "Till salu nu"], ["active_low", "Billigast nu kr"], ["last_sold", "Senast såld"], ["own_sold", "Du sålt"], ["own_sek", "Du sålt för kr"]];
 $("m-csv").addEventListener("click", () => {
   const cell = (v) => (v == null ? "" : typeof v === "boolean" ? (v ? "ja" : "nej") : /[",\n;]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const rows = mFiltered().map((m) => M_CSV.map(([k]) => cell(k === "last_sold" && m[k] ? String(m[k]).slice(0, 10) : m[k])).join(","));
