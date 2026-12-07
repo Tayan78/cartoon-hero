@@ -218,6 +218,7 @@
       </div>
 
       <div id="g-panel-exported" class="g-panel" hidden>
+        <button id="g-go-campaign" type="button" class="secondary big">🏷️ Kampanj – sänk priser på Tradera</button>
         <h3>Senaste exportfiler</h3>
         <p id="g-files-hint" class="hint">Tryck Hämta och sedan 💾 Spara / dela – för filer du inte sparade direkt.</p>
         <ul id="g-files" class="hist-list"></ul>
@@ -673,6 +674,55 @@
         </div>
         <p id="f-check-out" class="hint"></p>
       </details>
+    </section>
+
+    <!-- Kampanjverktyget: sänk priser på dina Tradera-annonser -->
+    <section id="view-campaign" class="view" hidden>
+      <div class="hist-head">
+        <h3>Dina aktiva annonser</h3>
+        <button id="k-refresh" type="button" class="secondary">↻</button>
+      </div>
+      <p id="k-status" class="hint"></p>
+      <div id="k-metrics" class="metrics" hidden>
+        <div class="metric"><span class="metric-label">Aktiva</span><span id="k-m-count" class="metric-value big-number">–</span><span id="k-m-types" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Utlagt värde</span><span id="k-m-value" class="metric-value big-number">–</span><span id="k-m-avg" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Dagar ute</span><span id="k-m-days" class="metric-value big-number">–</span><span id="k-m-old" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Omstartade</span><span id="k-m-restarts" class="metric-value big-number">–</span><span id="k-m-lowered" class="metric-note"></span></div>
+      </div>
+      <p class="hint">Tradera visar inte visningar eller bevakningar i sitt API – urvalet görs på dagar ute, omstarter, typ och pris.</p>
+
+      <h3>Urval</h3>
+      <label class="field"><span>Sök i rubriken</span><input id="k-q" type="search" placeholder="t.ex. sadel" autocapitalize="off"></label>
+      <div class="p-grid">
+        <label class="field"><span>Ute minst (dagar)</span><input id="k-days" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+        <label class="field"><span>Omstarter minst</span><input id="k-restarts" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+        <label class="field"><span>Pris från (kr)</span><input id="k-pmin" type="number" inputmode="numeric" min="0"></label>
+        <label class="field"><span>Pris till (kr)</span><input id="k-pmax" type="number" inputmode="numeric" min="0"></label>
+      </div>
+      <div id="k-types" class="chips wrap" aria-label="Typ">
+        <button type="button" class="chip on" data-type="3">Köp nu</button>
+        <button type="button" class="chip on" data-type="4">Butik</button>
+        <button type="button" class="chip on" data-type="1">Auktion</button>
+      </div>
+      <label class="check"><input id="k-recent" type="checkbox" checked><span>Hoppa över annonser som sänkts senaste 7 dagarna</span></label>
+
+      <h3>Sänkning</h3>
+      <div class="p-grid">
+        <label class="field"><span>Sänk med (%)</span><input id="k-pct" type="number" inputmode="numeric" min="1" max="50" value="10"></label>
+        <label class="field"><span>Lägsta pris (kr)</span><input id="k-floor" type="number" inputmode="numeric" min="1" value="29"></label>
+      </div>
+      <label class="check"><input id="k-nine" type="checkbox"><span>Avrunda nedåt till …9 kr (t.ex. 79, 89)</span></label>
+
+      <div class="hist-head">
+        <span id="k-sel" class="muted small"></span>
+        <button id="k-all" type="button" class="secondary">Markera alla</button>
+      </div>
+      <ul id="k-list" class="hist-list"></ul>
+      <button id="k-apply" type="button" class="primary big" disabled>Sänk priser</button>
+      <p id="k-apply-status" class="hint"></p>
+
+      <h3>Kampanjer</h3>
+      <ul id="k-campaigns" class="hist-list"></ul>
     </section>
 
     <section id="view-settings" class="view" hidden>

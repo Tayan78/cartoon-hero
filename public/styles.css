@@ -570,3 +570,16 @@ button:disabled { opacity: .4; }
 @keyframes cap-snap { 40% { transform: scale(.86); } }
 @keyframes cap-toast { 0% { opacity: 0; transform: translate(-50%, 8px); } 12%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cam-flash.on, .c-strip .c-slot.pop img, .shutter.snap, .cam-badge.bump { animation-duration: .01s; } }
+
+/* Kampanj */
+.k-row .open { text-decoration: none; }
+.k-row.skip { opacity: .55; }
+.k-price { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+.k-price s { color: var(--muted); font-size: 13px; }
+.k-price strong { color: var(--green); font-size: 16px; }
+.k-price small { color: var(--muted); font-size: 12px; }
+.k-camp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.k-camp-head { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; color: var(--text); padding: 0; text-align: left; }
+.k-camp-head small { color: var(--muted); font-size: 13px; }
+.k-camp > .secondary { padding: 8px 12px; }
+.k-camp-items { width: 100%; margin: 4px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }

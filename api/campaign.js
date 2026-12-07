@@ -1,0 +1,39 @@
+// POST /api/campaign – kampanjverktyget för dina Tradera-annonser (lib/campaign.js):
+//   { action: "items" }                                   dina aktiva annonser
+//   { action: "apply", items: [{ id, price }], percent, min_price, rounding, label, campaign_id? }
+//                                                         sänker upp till 25 åt gången
+//   { action: "campaigns" }                               loggen
+//   { action: "campaign", campaign_id }                   en kampanj med alla annonser
+//   { action: "undo", campaign_id }                       tillbaka till gamla priser (25 åt gången)
+//   { action: "check" }                                   butiksannonsernas kö hos Tradera
+import { applyCampaign, checkQueued, sellerItems, undoCampaign } from "../lib/campaign.js";
+import { dbCampaigns, dbConfigured } from "../lib/db.js";
+import { checkAuth, json } from "../lib/http.js";
+
+export async function POST(request) {
+  const denied = checkAuth(request);
+  if (denied) return denied;
+  const body = await request.json().catch(() => ({}));
+  if (!dbConfigured() || !process.env.TRADERA_APP_ID) return json({ error: "Tradera eller databasen är inte konfigurerad" }, 400);
+  try {
+    switch (body.action) {
+      case "items":
+        return json({ ok: true, ...(await sellerItems()) });
+      case "apply":
+        return json({ ok: true, ...(await applyCampaign(body)) });
+      case "campaigns":
+        await checkQueued().catch(() => {});
+        return json({ ok: true, ...(await dbCampaigns({ op: "list", limit: 20 })) });
+      case "campaign":
+        return json({ ok: true, ...(await dbCampaigns({ op: "get", campaign_id: body.campaign_id })) });
+      case "undo":
+        return json({ ok: true, ...(await undoCampaign(Number(body.campaign_id))) });
+      case "check":
+        return json({ ok: true, ...(await checkQueued()) });
+      default:
+        return json({ error: "Okänd action" }, 400);
+    }
+  } catch (err) {
+    return json({ error: err.message }, 502);
+  }
+}
