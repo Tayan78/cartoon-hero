@@ -43,6 +43,14 @@ await page.waitForTimeout(200);
 if (!(await page.isVisible("#c-acc"))) fail("Tillbehörspanelen syns inte");
 else if (!/sadel/i.test(await page.textContent("#c-acc-preview"))) fail("förhandsrubriken för tillbehör saknas");
 await page.click('#c-kind [data-kind="figure"]').catch(() => {});
+// Analytics → Modeller.
+await page.click('[data-tab="analytics"]');
+await page.waitForTimeout(300);
+await page.click('#view-bi .a-tabs [data-a="models"]').catch((e) => fail(`Modeller går inte att öppna: ${e.message}`));
+await page.waitForTimeout(300);
+if (!(await page.isVisible("#view-models"))) fail("Modellvyn syns inte");
+await page.selectOption("#m-sort", "median").catch((e) => fail(`sorteringen fungerar inte: ${e.message}`));
+await page.click('#view-models .a-tabs [data-a="bi"]').catch(() => {});
 // Annonser → Granska: markera/avmarkera och öppna annonsen.
 await page.click('[data-tab="groups"]');
 await page.waitForTimeout(400);

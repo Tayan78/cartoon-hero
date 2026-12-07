@@ -23,6 +23,13 @@ database_name = "loppis"
 database_id = "bbdd6616-66f0-47cf-920c-95137463d082"
 migrations_dir = "migrations"
 
+# Din Schleich-katalog (alla artiklar som tillverkats). Appen läser den bara –
+# du underhåller den själv. Inga migrations körs mot den.
+[[d1_databases]]
+binding = "CATALOG"
+database_name = "schleich"
+database_id = "116f0e51-0ab5-4047-9a34-5a8948093393"
+
 # Bilderna till dina annonser (publika länkar via r2.dev, för ProLister).
 [[r2_buckets]]
 binding = "IMAGES"

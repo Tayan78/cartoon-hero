@@ -45,6 +45,7 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
 | `api/listing-process.js` | AI-bearbetning av en annons (Lens + Gemini + Tradera) i bakgrunden |
 | `api/marketdata.js` | Marknadsdata: nattjobb, säljarinsamling, Schleich-svep, detaljer, topplista, eget konto |
 | `api/home.js` | Hem-skärmens siffror (SerpAPI-saldo, försäljning, topplista) |
+| `api/catalog.js` | Modellkatalogen: din Schleich-katalog med försäljningsdata, CSV och Sheets-länk |
 | `api/campaign.js` | Kampanjverktyget: dina aktiva Tradera-annonser, prissänkning i klump, logg och Ångra |
 | `api/seller.js`, `api/lego.js` | Säljaranalys och Lego-partiräknare via Tradera |
 | `api/save.js` | Spara skanning/lager till Google Sheet |
@@ -72,6 +73,7 @@ Worker `loppis-bevakning` (`worker/`, konfig i `worker/wrangler.toml`).
 |---|---|---|
 | Worker | `loppis-bevakning` | Data-API `/data/*` (läses/skrivs av Vercel med `APP_TOKEN`) |
 | D1 (SQLite) | `loppis` | Marknadsdatabasen + annonser i DB-läge |
+| D1 (SQLite) | `schleich` (binding `CATALOG`) | Din Schleich-katalog – appen läser den bara (Modeller, kontroll av modellnummer i Fota) |
 | R2 | `loppis-bilder` | Annonsbilder, publika via `IMAGE_BASE` (`pub-…r2.dev`) så att ProLister kan hämta dem |
 | Durable Object | `Watcher` | Bevakning av nya Köp nu-partier (Miniatyrer & leksaksfigurer) |
 | Cron | `* * * * *` | Startar om bevakningstimern om den stannat |
