@@ -41,6 +41,9 @@ async function env() {
   await l("c", "2", "Schleich Tinker 13773", "Osåld", 150, "2026-11-10");
   await l("d", "2", "Schleich Tinker 13773", "Aktiv", 85, "2027-01-01");
   await l("e", "2", "Schleich 99999 okänd", "Såld", 40, "2026-11-01", "99999");
+  await l("f", "2", "Bruder 62501 Ridutrustning till stall & hästar", "Såld", 89, "2026-12-04", "62501");
+  await l("g", "2", "Playmobil Novelmore 70227", "Såld", 145, "2026-12-04", "70227");
+  await l("h", "2", "Bruder 13773 traktor", "Såld", 300, "2026-12-01", "13773");
   await run("INSERT INTO products (key, brand, model_number) VALUES ('SCHLEICH-13773', 'Schleich', '13773')");
   for (const id of ["a", "b", "c", "d"]) await run("INSERT INTO listing_products (listing_id, product_key) VALUES (?1, 'SCHLEICH-13773')", id);
   return { DB, CATALOG: fakeCatalog() };
@@ -106,4 +109,14 @@ test("Fota: namn och årtal från katalogen, varning för nummer som inte finns"
   const miss = await researchListing({ images: img }, { ...deps, catalog: async () => ({ found: {} }) });
   assert.ok(miss.flags.some((f) => /finns inte i din Schleich-katalog/.test(f)));
   assert.equal(miss.title, "Schleich Pinto ettåring häst 13695 (2010-14)", "AI:ns namn när katalogen saknar numret");
+});
+
+test("Modellstatistiken (prissättningen i Fota) räknar inte andra märken med samma nummer", async () => {
+  const { summarizeModel } = await import("../worker/src/model.js");
+  const rows = [
+    { title: "Schleich Tinker sto 13773", status: "Såld", price: 90, end_at: "2026-11-20" },
+    { title: "Bruder 13773 traktor", status: "Såld", price: 400, end_at: "2026-11-21" },
+  ];
+  const s = summarizeModel(rows, { now: Date.parse("2026-12-01") });
+  assert.deepEqual([s.sold, s.median], [1, 90]);
 });

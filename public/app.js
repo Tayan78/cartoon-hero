@@ -4081,6 +4081,7 @@ function mFiltered() {
     if (sales === "active" && !m.active) return false;
     if (sales === "own" && !m.own_sold) return false;
     if (sales === "unknown" && m.in_catalog) return false;
+    if (sales !== "unknown" && !m.in_catalog) return false; // katalogen är grunden; okända nummer bara i eget filter
     return true;
   });
   return list.sort(M_SORTS[$("m-sort").value] ?? M_SORTS.sold_any);

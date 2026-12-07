@@ -1,10 +1,16 @@
 // Modellkatalogen: din Schleich-databas (D1 "schleich", bara läsning) som grund,
 // med försäljningsdata från marknadsdatabasen (loppis) per modellnummer.
 // Varianter (16302-a, 16302-b) räknas ihop under grundnumret (16302).
-import { summarizeModel } from "./model.js";
+import { OTHER_BRAND, SCHLEICH, summarizeModel } from "./model.js";
+export { OTHER_BRAND, SCHLEICH };
 
 const SEX_SV = { mare: "sto", stallion: "hingst", foal: "föl", gelding: "valack", male: "hane", female: "hona", young: "unge", calf: "kalv", piglet: "kulting", puppy: "valp", kitten: "kattunge", lamb: "lamm", kid: "killing" };
-const CACHE_KEY = "https://catalog.cache/models-v1";
+const CACHE_KEY = "https://catalog.cache/models-v2";
+export const isSchleichRow = (r) => {
+  const t = String(r.title ?? "");
+  if (OTHER_BRAND.test(t) && !SCHLEICH.test(t)) return false;
+  return Boolean(r.linked) || SCHLEICH.test(t);
+};
 const CACHE_SECONDS = 600;
 
 // Svenskt namn ur katalogen: name_sv, annars ras/djur + kön/ålder.
@@ -65,7 +71,7 @@ export async function catalogModels(env, { now = Date.now(), fresh = false } = {
     catalogItems(env.CATALOG),
     env.DB.prepare(
       `SELECT l.id, l.title, l.status, l.type, l.price, l.start_at, l.first_seen, l.end_at, l.reserve_met,
-         COALESCE(p.model_number, l.model_number) AS model,
+         COALESCE(p.model_number, l.model_number) AS model, p.model_number AS linked,
          (SELECT COUNT(*) FROM listing_products x WHERE x.listing_id = l.id) AS n_products,
          (SELECT own FROM sellers s WHERE s.id = l.seller_id) AS own,
          p.name AS product_name
@@ -83,6 +89,7 @@ export async function catalogModels(env, { now = Date.now(), fresh = false } = {
 
   const rowsBy = new Map();
   for (const r of market.results) {
+    if (!isSchleichRow(r)) continue;
     const m = String(r.model ?? "").match(/^\d{5}/)?.[0];
     if (!m) continue;
     if (!rowsBy.has(m)) rowsBy.set(m, []);
