@@ -41,6 +41,9 @@ async function env() {
   await l("c", "2", "Schleich Tinker 13773", "Osåld", 150, "2026-11-10");
   await l("d", "2", "Schleich Tinker 13773", "Aktiv", 85, "2027-01-01");
   await l("e", "2", "Schleich 99999 okänd", "Såld", 40, "2026-11-01", "99999");
+  await l("f", "2", "Bruder 62501 Ridutrustning till stall & hästar", "Såld", 89, "2026-12-04", "62501");
+  await l("g", "2", "Playmobil Novelmore 70227", "Såld", 145, "2026-12-04", "70227");
+  await l("h", "2", "Bruder 13773 traktor", "Såld", 300, "2026-12-01", "13773");
   await run("INSERT INTO products (key, brand, model_number) VALUES ('SCHLEICH-13773', 'Schleich', '13773')");
   for (const id of ["a", "b", "c", "d"]) await run("INSERT INTO listing_products (listing_id, product_key) VALUES (?1, 'SCHLEICH-13773')", id);
   return { DB, CATALOG: fakeCatalog() };

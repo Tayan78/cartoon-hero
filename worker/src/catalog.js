@@ -4,7 +4,15 @@
 import { summarizeModel } from "./model.js";
 
 const SEX_SV = { mare: "sto", stallion: "hingst", foal: "föl", gelding: "valack", male: "hane", female: "hona", young: "unge", calf: "kalv", piglet: "kulting", puppy: "valp", kitten: "kattunge", lamb: "lamm", kid: "killing" };
-const CACHE_KEY = "https://catalog.cache/models-v1";
+const CACHE_KEY = "https://catalog.cache/models-v2";
+// Bara Schleich: andra märken nämner också femsiffriga nummer (Bruder 62501, Playmobil 70227 …).
+export const SCHLEICH = /schleich|bayala|eldrador|smurf|smölf/i;
+export const OTHER_BRAND = /\b(bruder|playmobil|brio|lego|duplo|papo|collecta|safari ltd|mojo|britains|siku|bullyland|plastoy|hasbro|mattel|sylvanian|littlest pet shop|my little pony|ty beanie|breyer|corgi|matchbox|hot wheels)\b/i;
+export const isSchleichRow = (r) => {
+  const t = String(r.title ?? "");
+  if (OTHER_BRAND.test(t) && !SCHLEICH.test(t)) return false;
+  return Boolean(r.linked) || SCHLEICH.test(t);
+};
 const CACHE_SECONDS = 600;
 
 // Svenskt namn ur katalogen: name_sv, annars ras/djur + kön/ålder.
@@ -65,7 +73,7 @@ export async function catalogModels(env, { now = Date.now(), fresh = false } = {
     catalogItems(env.CATALOG),
     env.DB.prepare(
       `SELECT l.id, l.title, l.status, l.type, l.price, l.start_at, l.first_seen, l.end_at, l.reserve_met,
-         COALESCE(p.model_number, l.model_number) AS model,
+         COALESCE(p.model_number, l.model_number) AS model, p.model_number AS linked,
          (SELECT COUNT(*) FROM listing_products x WHERE x.listing_id = l.id) AS n_products,
          (SELECT own FROM sellers s WHERE s.id = l.seller_id) AS own,
          p.name AS product_name
@@ -83,6 +91,7 @@ export async function catalogModels(env, { now = Date.now(), fresh = false } = {
 
   const rowsBy = new Map();
   for (const r of market.results) {
+    if (!isSchleichRow(r)) continue;
     const m = String(r.model ?? "").match(/^\d{5}/)?.[0];
     if (!m) continue;
     if (!rowsBy.has(m)) rowsBy.set(m, []);
