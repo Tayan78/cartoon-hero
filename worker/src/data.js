@@ -7,6 +7,7 @@ import { own } from "./own.js";
 import { ads } from "./ads.js";
 import { league } from "./league.js";
 import { purchases } from "./purchases.js";
+import { campaigns } from "./campaigns.js";
 import { addUsage, competitors, dashboard, productStats, recordRun, weekStats } from "./monitor.js";
 
 export const LISTING_COLUMNS = [
@@ -264,6 +265,7 @@ export async function handleData(request, env, path, extra = {}) {
     if (path === "/data/week") return Response.json({ ok: true, ...(await weekStats(env.DB, body)) });
     if (path === "/data/products") return Response.json({ ok: true, ...(await productStats(env.DB, body)) });
     if (path === "/data/texts") return Response.json({ ok: true, ...(await listingTexts(env.DB, body)) });
+    if (path === "/data/campaigns") return Response.json({ ok: true, ...(await campaigns(env.DB, body)) });
     if (path === "/data/purchases") return Response.json({ ok: true, ...(await purchases(env.DB, body)) });
     if (path === "/data/market") return Response.json({ ok: true, ...(await marketStats(env.DB, body)) });
     if (path === "/data/needs-detail") return Response.json({ ok: true, ...(await needsDetail(env.DB, body)) });

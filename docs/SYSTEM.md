@@ -45,6 +45,7 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
 | `api/listing-process.js` | AI-bearbetning av en annons (Lens + Gemini + Tradera) i bakgrunden |
 | `api/marketdata.js` | Marknadsdata: nattjobb, säljarinsamling, Schleich-svep, detaljer, topplista, eget konto |
 | `api/home.js` | Hem-skärmens siffror (SerpAPI-saldo, försäljning, topplista) |
+| `api/campaign.js` | Kampanjverktyget: dina aktiva Tradera-annonser, prissänkning i klump, logg och Ångra |
 | `api/seller.js`, `api/lego.js` | Säljaranalys och Lego-partiräknare via Tradera |
 | `api/save.js` | Spara skanning/lager till Google Sheet |
 | `api/image.js` | Proxy för Drive-bilder (ger filändelse till ProLister) |
@@ -75,8 +76,8 @@ Worker `loppis-bevakning` (`worker/`, konfig i `worker/wrangler.toml`).
 | Durable Object | `Watcher` | Bevakning av nya Köp nu-partier (Miniatyrer & leksaksfigurer) |
 | Cron | `* * * * *` | Startar om bevakningstimern om den stannat |
 
-**Tabeller i D1** (migrations `0001`–`0010`, körs automatiskt vid deploy):
-`sellers`, `listings` (Tradera-annonser), `price_history`, `runs` (körlogg/Drift), `usage`, `products`, `listing_products`, `listing_snapshots`, `categories`, `purchases` (inköp), `own_items`, `own_sales` (din försäljning), `app_secrets`, `ads` (appens annonser i DB-läge). Mer i [DATABAS.md](DATABAS.md).
+**Tabeller i D1** (migrations `0001`–`0012`, körs automatiskt vid deploy):
+`sellers`, `listings` (Tradera-annonser), `price_history`, `runs` (körlogg/Drift), `usage`, `products`, `listing_products`, `listing_snapshots`, `categories`, `purchases` (inköp), `own_items`, `own_sales` (din försäljning), `app_secrets`, `ads` (appens annonser i DB-läge), `exports` (sparade ProLister-filer), `campaigns` + `campaign_items` (priskampanjer). Mer i [DATABAS.md](DATABAS.md).
 
 **Kostnadsspärrar** (så att det aldrig blir överdebitering):
 - `DAILY_WRITE_BUDGET` – max 1 000 000 radskrivningar/dygn i D1

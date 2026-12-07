@@ -78,7 +78,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "lego", "seller", "market", "lots", "ops", "bi", "purchases"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "lego", "seller", "market", "lots", "ops", "bi", "purchases", "campaign"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -95,11 +95,12 @@ const TITLES = {
   ops: "Drift",
   bi: "Analytics",
   purchases: "Inköp",
+  campaign: "Kampanj",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 const TAB_ROOTS = ["home", "capture", "groups", "bi", "lots", "seller", "ops"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", lego: "home", bi: "analytics", lots: "analytics", seller: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", lego: "home", bi: "analytics", lots: "analytics", seller: "analytics" };
 function markTab(name) {
   const tab = name === "result" ? (historyIndex >= 0 ? "history" : "scan") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -1800,6 +1801,7 @@ function goBack() {
   if (currentView === "capture") return captureFrom === "groups" ? openGroups() : openHome();
   if (currentView === "settings" && viewBeforeSettings !== "home") return viewBeforeSettings === "ops" ? openOps() : show(viewBeforeSettings);
   if (currentView === "market") return openOps();
+  if (currentView === "campaign") return openGroups("exported");
   openHome();
 }
 
@@ -3749,3 +3751,255 @@ else {
   openHome();
   retryFailed();
 }
+
+// ---------- Kampanj: sänk priser på dina Tradera-annonser ----------
+// Listan hämtas från Tradera (dina aktiva annonser). Urvalet filtreras här; det
+// nya priset räknas igen på servern från Traderas aktuella pris innan något ändras.
+let kItems = [];
+let kExcluded = new Set(); // annonser du avmarkerat i urvalet
+const kTypes = new Set([1, 3, 4]);
+const KAMPANJ_MAX = 25; // annonser per anrop till servern
+
+async function campaignApi(body) {
+  const res = await fetch("/api/campaign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-app-token": getToken() },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
+  return data;
+}
+
+// Samma regel som servern (lib/campaign.js), för förhandsvisningen.
+function kLowerPrice(price, pct, floor, nine) {
+  if (!price || !(pct > 0 && pct < 90)) return null;
+  let next = Math.floor(price * (1 - pct / 100));
+  if (nine && next >= 9) next = Math.floor((next + 1) / 10) * 10 - 1;
+  next = Math.max(next, floor || 1);
+  return next < price ? next : null;
+}
+function kSettings() {
+  return { pct: Number($("k-pct").value), floor: Math.max(1, Number($("k-floor").value) || 1), nine: $("k-nine").checked };
+}
+function kPlan(it, s = kSettings()) {
+  if (it.type === 1) {
+    if (it.has_bids) return { skip: "har bud" };
+    const opening = kLowerPrice(it.opening, s.pct, s.floor, s.nine);
+    if (!opening) return { skip: "vid lägsta pris" };
+    return { from: it.bin || it.opening, to: it.bin ? kLowerPrice(it.bin, s.pct, s.floor, s.nine) ?? it.bin : opening, opening };
+  }
+  const to = kLowerPrice(it.price, s.pct, s.floor, s.nine);
+  return to ? { from: it.price, to } : { skip: "vid lägsta pris" };
+}
+
+function kFiltered() {
+  const q = $("k-q").value.trim().toLowerCase();
+  const days = Number($("k-days").value) || 0;
+  const restarts = Number($("k-restarts").value) || 0;
+  const pmin = $("k-pmin").value === "" ? null : Number($("k-pmin").value);
+  const pmax = $("k-pmax").value === "" ? null : Number($("k-pmax").value);
+  const recent = $("k-recent").checked ? Date.now() - 7 * 86400000 : null;
+  return kItems.filter(
+    (it) =>
+      kTypes.has(it.type) &&
+      (!q || it.title.toLowerCase().includes(q)) &&
+      (it.days ?? 0) >= days &&
+      it.restarts >= restarts &&
+      (pmin == null || (it.price ?? 0) >= pmin) &&
+      (pmax == null || (it.price ?? 0) <= pmax) &&
+      !(recent && it.lowered_at && Date.parse(it.lowered_at) > recent),
+  );
+}
+function kSelected() {
+  const s = kSettings();
+  return kFiltered().filter((it) => !kExcluded.has(it.id) && !kPlan(it, s).skip);
+}
+
+function renderCampaignMetrics() {
+  const n = kItems.length;
+  $("k-metrics").hidden = !n;
+  if (!n) return;
+  const sum = kItems.reduce((a, i) => a + (i.price ?? 0), 0);
+  const days = kItems.map((i) => i.days ?? 0).sort((a, b) => a - b);
+  const by = (t) => kItems.filter((i) => i.type === t).length;
+  $("k-m-count").textContent = n;
+  $("k-m-types").textContent = [[3, "Köp nu"], [4, "butik"], [1, "auktion"]].filter(([t]) => by(t)).map(([t, l]) => `${by(t)} ${l}`).join(" · ");
+  $("k-m-value").textContent = `${sum.toLocaleString("sv-SE")} kr`;
+  $("k-m-avg").textContent = `snitt ${Math.round(sum / n)} kr`;
+  $("k-m-days").textContent = days[Math.floor(days.length / 2)];
+  $("k-m-days").title = "median";
+  $("k-m-old").textContent = `median · ${days.filter((d) => d >= 30).length} st ≥ 30 dagar`;
+  $("k-m-restarts").textContent = kItems.filter((i) => i.restarts > 0).length;
+  const lowered = kItems.filter((i) => i.lowered_at).length;
+  $("k-m-lowered").textContent = lowered ? `${lowered} sänkta av kampanj` : "ingen sänkt än";
+}
+
+function renderCampaignList() {
+  const s = kSettings();
+  const list = kFiltered();
+  const selected = kSelected();
+  $("k-sel").textContent = kItems.length ? `${list.length} i urvalet · ${selected.length} markerade` : "";
+  $("k-all").textContent = selected.length ? "Avmarkera alla" : "Markera alla";
+  $("k-all").hidden = !list.length;
+  $("k-apply").disabled = !selected.length || !(s.pct >= 1 && s.pct <= 50);
+  $("k-apply").textContent = selected.length ? `Sänk ${selected.length} ${selected.length === 1 ? "annons" : "annonser"} med ${s.pct} %` : "Sänk priser";
+  $("k-list").replaceChildren(
+    ...list.slice(0, 300).map((it) => {
+      const p = kPlan(it, s);
+      const li = Object.assign(document.createElement("li"), { className: `g-row k-row${p.skip ? " skip" : ""}` });
+      const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: !p.skip && !kExcluded.has(it.id), disabled: Boolean(p.skip) });
+      box.addEventListener("change", () => {
+        if (box.checked) kExcluded.delete(it.id);
+        else kExcluded.add(it.id);
+        renderCampaignList();
+      });
+      const info = Object.assign(document.createElement("a"), { className: "open", href: it.link || "#", target: "_blank", rel: "noopener" });
+      if (it.thumb) info.append(Object.assign(document.createElement("img"), { src: it.thumb, alt: "", loading: "lazy" }));
+      const text = Object.assign(document.createElement("div"), { className: "info" });
+      const meta = [it.type_label, `${it.days ?? "?"} d`, it.restarts ? `${it.restarts} omstart${it.restarts === 1 ? "" : "er"}` : null, it.lowered_at ? `sänkt ${new Date(it.lowered_at).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}` : null].filter(Boolean).join(" · ");
+      text.append(Object.assign(document.createElement("div"), { className: "name", textContent: it.title }), Object.assign(document.createElement("div"), { className: "line", textContent: meta }));
+      info.append(text);
+      const price = Object.assign(document.createElement("div"), { className: "k-price" });
+      if (p.skip) price.append(Object.assign(document.createElement("span"), { textContent: `${it.price ?? "–"} kr` }), Object.assign(document.createElement("small"), { textContent: p.skip }));
+      else price.append(Object.assign(document.createElement("s"), { textContent: `${p.from} kr` }), Object.assign(document.createElement("strong"), { textContent: `${p.to} kr` }));
+      li.append(box, info, price);
+      return li;
+    }),
+  );
+}
+
+async function loadCampaignItems() {
+  $("k-status").textContent = "Hämtar dina annonser från Tradera…";
+  try {
+    const { items = [] } = await campaignApi({ action: "items" });
+    kItems = items;
+    $("k-status").textContent = items.length ? "" : "Inga aktiva annonser hittades på ditt Tradera-konto.";
+  } catch (err) {
+    kItems = [];
+    $("k-status").textContent = `⚠️ ${err.message}`;
+  }
+  renderCampaignMetrics();
+  renderCampaignList();
+}
+
+function kLabel(s) {
+  const parts = [`−${s.pct} %`];
+  if ($("k-q").value.trim()) parts.push(`”${$("k-q").value.trim()}”`);
+  if (Number($("k-days").value)) parts.push(`ute ≥ ${$("k-days").value} d`);
+  if (Number($("k-restarts").value)) parts.push(`omstart ≥ ${$("k-restarts").value}`);
+  if ($("k-pmin").value || $("k-pmax").value) parts.push(`${$("k-pmin").value || 0}–${$("k-pmax").value || "∞"} kr`);
+  if (kTypes.size < 3) parts.push([[3, "Köp nu"], [4, "butik"], [1, "auktion"]].filter(([t]) => kTypes.has(t)).map(([, l]) => l).join("+"));
+  return parts.join(" · ");
+}
+
+$("k-apply").addEventListener("click", async () => {
+  const s = kSettings();
+  const sel = kSelected();
+  if (!sel.length) return;
+  if (!confirm(`Sänka ${sel.length} ${sel.length === 1 ? "annons" : "annonser"} med ${s.pct} % på Tradera nu?\n\nLägsta pris ${s.floor} kr. Kan ångras under Kampanjer.`)) return;
+  const btn = $("k-apply");
+  btn.disabled = true;
+  let campaign_id = null;
+  const totals = { sänkt: 0, köad: 0, hoppad: 0, fel: 0 };
+  const errors = [];
+  try {
+    for (let i = 0; i < sel.length; i += KAMPANJ_MAX) {
+      $("k-apply-status").textContent = `Sänker ${Math.min(i + KAMPANJ_MAX, sel.length)} av ${sel.length}…`;
+      const chunk = sel.slice(i, i + KAMPANJ_MAX).map((it) => ({ id: it.id, price: it.price }));
+      const res = await campaignApi({ action: "apply", campaign_id, items: chunk, percent: s.pct, min_price: s.floor, rounding: s.nine ? "nio" : "krona", label: kLabel(s) });
+      campaign_id = res.campaign_id;
+      for (const r of res.results) {
+        totals[r.status] = (totals[r.status] ?? 0) + 1;
+        if (r.status === "fel") errors.push(r.error);
+      }
+      // Godtar Tradera inte nyckeln är det ingen idé att fortsätta.
+      if (res.results.length && res.results.every((r) => r.status === "fel")) break;
+    }
+    $("k-apply-status").textContent =
+      `✓ ${totals.sänkt} sänkta` + (totals.köad ? `, ${totals.köad} butiksannonser i Traderas kö` : "") + (totals.hoppad ? `, ${totals.hoppad} hoppades över` : "") + (totals.fel ? `, ${totals.fel} fel: ${[...new Set(errors)].slice(0, 2).join(" · ")}` : "") + ".";
+  } catch (err) {
+    $("k-apply-status").textContent = `⚠️ ${err.message}`;
+  }
+  kExcluded = new Set();
+  await Promise.all([loadCampaignItems(), loadCampaigns()]);
+});
+
+const kStamp = (iso) => new Date(iso).toLocaleString("sv-SE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+async function loadCampaigns() {
+  try {
+    const { campaigns = [] } = await campaignApi({ action: "campaigns" });
+    $("k-campaigns").replaceChildren(...(campaigns.length ? campaigns.map(campaignRow) : [Object.assign(document.createElement("li"), { className: "hint", textContent: "Inga kampanjer än." })]));
+  } catch (err) {
+    $("k-campaigns").replaceChildren(Object.assign(document.createElement("li"), { className: "hint", textContent: `⚠️ ${err.message}` }));
+  }
+}
+function campaignRow(c) {
+  const li = Object.assign(document.createElement("li"), { className: "k-camp" });
+  const head = Object.assign(document.createElement("button"), { type: "button", className: "k-camp-head" });
+  const counts = [c.lowered && `${c.lowered} sänkta`, c.queued && `${c.queued} i kö`, c.restored && `${c.restored} återställda`, c.skipped && `${c.skipped} hoppade`, c.failed && `${c.failed} fel`].filter(Boolean).join(" · ");
+  head.append(
+    Object.assign(document.createElement("strong"), { textContent: c.label || `−${c.percent} %` }),
+    Object.assign(document.createElement("small"), { textContent: `${kStamp(c.created_at)} · ${counts || "inga annonser"}${c.undone_at ? " · ångrad" : ""}` }),
+  );
+  const details = Object.assign(document.createElement("ul"), { className: "k-camp-items", hidden: true });
+  head.addEventListener("click", async () => {
+    details.hidden = !details.hidden;
+    if (details.hidden || details.childElementCount) return;
+    try {
+      const { items } = await campaignApi({ action: "campaign", campaign_id: c.id });
+      details.replaceChildren(
+        ...items.map((i) => {
+          const from = i.item_type === 1 && !i.old_price ? i.old_opening : i.old_price;
+          const to = i.item_type === 1 && !i.new_price ? i.new_opening : i.new_price;
+          return Object.assign(document.createElement("li"), { textContent: `${i.title || i.item_id}: ${to ? `${from} → ${to} kr` : `${from ?? "–"} kr`} · ${i.status}${i.error ? ` (${i.error})` : ""}` });
+        }),
+      );
+    } catch (err) {
+      details.replaceChildren(Object.assign(document.createElement("li"), { textContent: `⚠️ ${err.message}` }));
+    }
+  });
+  li.append(head);
+  if (c.lowered && !c.undone_at) {
+    const undo = Object.assign(document.createElement("button"), { type: "button", className: "secondary", textContent: "↩ Ångra" });
+    undo.addEventListener("click", async () => {
+      if (!confirm(`Återställ priserna för ${c.lowered} annonser till före kampanjen?\n\nAnnonser du ändrat själv sedan dess rörs inte.`)) return;
+      undo.disabled = true;
+      undo.textContent = "Återställer…";
+      try {
+        for (let more = true, n = 0; more && n < 40; n++) more = (await campaignApi({ action: "undo", campaign_id: c.id })).more;
+      } catch (err) {
+        alert(err.message);
+      }
+      await Promise.all([loadCampaignItems(), loadCampaigns()]);
+    });
+    li.append(undo);
+  }
+  li.append(details);
+  return li;
+}
+
+function openCampaign() {
+  show("campaign");
+  loadCampaignItems();
+  loadCampaigns();
+}
+$("g-go-campaign").addEventListener("click", openCampaign);
+$("k-refresh").addEventListener("click", loadCampaignItems);
+for (const id of ["k-q", "k-days", "k-restarts", "k-pmin", "k-pmax", "k-pct", "k-floor"]) $(id).addEventListener("input", renderCampaignList);
+for (const id of ["k-recent", "k-nine"]) $(id).addEventListener("change", renderCampaignList);
+for (const b of document.querySelectorAll("#k-types .chip")) {
+  b.addEventListener("click", () => {
+    const t = Number(b.dataset.type);
+    if (kTypes.has(t)) kTypes.delete(t);
+    else kTypes.add(t);
+    b.classList.toggle("on", kTypes.has(t));
+    renderCampaignList();
+  });
+}
+$("k-all").addEventListener("click", () => {
+  const list = kFiltered();
+  if (kSelected().length) for (const it of list) kExcluded.add(it.id);
+  else for (const it of list) kExcluded.delete(it.id);
+  renderCampaignList();
+});
