@@ -4,7 +4,8 @@
   "functions": {
     "api/*.js": {
       "maxDuration": 120,
-      "includeFiles": "prompts/**"
+      "includeFiles": "{prompts/**,node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm,node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs}",
+      "excludeFiles": "node_modules/onnxruntime-web/dist/{*.jsep.*,*.asyncify.*,*.jspi.*,*.map,ort.all*,ort.webgl*,ort.webgpu*,ort.bundle*,ort.min*,ort.wasm*}"
     }
   },
   "headers": [

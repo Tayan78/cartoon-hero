@@ -32,6 +32,7 @@ Saker vi har pratat om men som **inte** finns i Alpha v1 ([ALPHA-v1.md](ALPHA-v1
 
 | | Punkt | Bakgrund |
 |---|---|---|
+| ✅ | **Bildjämförelse för reservdelar** | Klar: Fota → Reservdel jämför mot byggbeskrivningarnas bilder (DINOv2 i Vercel, se SYSTEM.md). Samma teknik kan senare användas för figurer när det finns referensbilder. |
 | 🟡 | **Egen bilddatabas för modellnummer** | Godkända annonser (huvudbild + bekräftat nummer) blir referenser. Varje bild görs om till en embedding (t.ex. Vertex AI multimodal embeddings), ny bild jämförs mot alla, och Gemini kontrollerar de 3 närmaste. **Mät först:** sök varje bekräftad bild mot de andra och räkna hur ofta rätt nummer kommer först. Bygg bara vidare om appen har rätt i minst 95 % av fallen där den säger sig vara säker; annars tar Lens över som i dag. Kräver Vertex AI och en nyckel för ett tjänstekonto i Vercel. Känner bara igen modeller du redan fotat. Svårast: samma form i olika färg. |
 | 🟡 | **"Skapa annons" från historik och lager** | Ett kort från en skanning, eller en rad i Lager, ska kunna bli en annons utan att du fotar igen. (Ursprungligen planerat för PR B/C.) |
 | 🟡 | **Prompt för fler kategorier** | Bara Schleich har fast mall. Mallar för t.ex. porslin och andra leksaksmärken när du börjar sälja det. |

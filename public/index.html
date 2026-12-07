@@ -121,6 +121,7 @@
       <div id="c-kind" class="chips seg" role="tablist" aria-label="Vad fotar du">
         <button type="button" class="chip on" data-kind="figure">Figur (AI)</button>
         <button type="button" class="chip" data-kind="accessory">Tillbehör</button>
+        <button type="button" class="chip" data-kind="part">Reservdel</button>
       </div>
       <div class="cam">
         <video id="c-video" playsinline muted autoplay></video>
@@ -147,6 +148,7 @@
         <span>Från inköp</span>
         <select id="c-purchase"></select>
       </label>
+      <p id="c-part-info" class="hint" hidden>Reservdel: fota delen ensam på ljust, enfärgat underlag, snett uppifrån (som bilderna i byggbeskrivningen). Appen föreslår de fem närmaste delarna – ingen AI-kostnad. Du väljer rätt del när du granskar.</p>
       <div id="c-acc" class="c-acc" hidden>
         <div class="p-grid">
           <label class="field"><span>Typ</span><select id="c-acc-type"></select></label>
@@ -237,7 +239,7 @@
       <div id="v-images" class="c-photos eight"></div>
       <p id="v-note" class="hint"></p>
       <div class="field">
-        <span>Modellnummer – tryck på rätt</span>
+        <span id="v-cand-label">Modellnummer – tryck på rätt</span>
         <div id="v-candidates" class="chips wrap"></div>
         <div class="inline-field">
           <input id="v-other" type="text" inputmode="numeric" placeholder="Annat nummer" autocomplete="off">

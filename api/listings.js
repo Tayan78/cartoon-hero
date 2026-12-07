@@ -22,6 +22,7 @@ import { purchasesCall } from "../lib/purchases.js";
 import { researchListing } from "../lib/listing.js";
 import { mockDefect, mockLens, mockListingText, mockSimple, mockTradera } from "../lib/mock.js";
 import { buildProListerCsv } from "../lib/prolister.js";
+import { loadPartList, lookupParts } from "../lib/partmatch.js";
 import { mergeSettings } from "../lib/settings.js";
 import { callAppsScript, storageConfigured } from "../lib/storage.js";
 import { findOnTradera } from "../lib/tradera.js";
@@ -38,6 +39,14 @@ export async function POST(request) {
     body = await request.json();
   } catch {
     return json({ ok: false, error: "Ogiltig förfrågan" }, 400);
+  }
+  // Reservdel: sök del på artikelnummer, setnummer eller namn (oberoende av var annonserna ligger).
+  if (body.action === "part_lookup") {
+    try {
+      return json({ ok: true, parts: lookupParts(String(body.q ?? "").slice(0, 60), await loadPartList()) });
+    } catch (err) {
+      return json({ ok: false, error: err.message }, 502);
+    }
   }
   // Annonserna i databasen (inställningen "Annonser i databasen" i appen).
   if (body.backend === "db" || body.action === "ads_import" || body.action === "storage" || body.action === "exports" || body.action === "export_file") {
