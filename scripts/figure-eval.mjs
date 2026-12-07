@@ -14,6 +14,7 @@ import { decodeJpeg, loadAssets, toTensorData } from "../lib/partmatch.js";
 const IMAGE_BASE = "https://pub-d66eac2fc4f24009a9f776d9e035776b.r2.dev";
 const MAX_MODELS = Number(process.env.MAX_MODELS || 400);
 const PER_MODEL = 6; // annonser i indexet per modell
+const OWN_SELLER = "Joulupukkin"; // dina egna Tradera-annonser hålls utanför indexet (samma bilder som frågorna)
 const LOT = /\b(parti|paket|samling|lot|bundle|mix|st\b|stycken|\d+ ?st)\b/i;
 
 const q = (sql) => JSON.parse(execFileSync("npx", ["--yes", "wrangler@4.150.0", "d1", "execute", "loppis", "--remote", "--json", "--command", sql], { cwd: "worker", maxBuffer: 256 * 1024 * 1024 }).toString())[0].results;
@@ -44,7 +45,7 @@ const pickUrl = (imgs) => {
 };
 const byModel = new Map();
 for (const r of rows) {
-  if (!/^\d{5}$/.test(String(r.m)) || LOT.test(r.title ?? "")) continue;
+  if (!/^\d{5}$/.test(String(r.m)) || LOT.test(r.title ?? "") || r.seller === OWN_SELLER) continue;
   const urls = pickUrl(r.imgs);
   if (!urls.length) continue;
   if (!byModel.has(r.m)) byModel.set(r.m, []);
@@ -56,7 +57,7 @@ console.log("annonser med bild och en modell:", rows.length, "modeller:", byMode
 const own = q(`SELECT id, COALESCE(NULLIF(confirmed, ''), model_number) AS m, images FROM ads
   WHERE status IN ('Klar', 'Godkänd', 'Exporterad') AND images LIKE '%ads/%' LIMIT 400`)
   .filter((a) => /^\d{5}$/.test(String(a.m)))
-  .map((a) => ({ m: a.m, url: `${IMAGE_BASE}/${JSON.parse(a.images)[0]}` }));
+  .map((a) => ({ m: a.m, urls: JSON.parse(a.images).filter((k) => String(k).startsWith("ads/")).slice(0, 3).map((k) => `${IMAGE_BASE}/${k}`) }));
 console.log("egna annonser med nummer:", own.length);
 
 // 3. Index (alla utom en säljares annons) och frågor (den utelämnade).
@@ -65,7 +66,7 @@ const refs = [];
 const held = [];
 for (const [m, list] of models) {
   const q1 = list[list.length - 1];
-  held.push({ m, url: q1.url });
+  held.push({ m, urls: [q1.url] });
   for (const x of list.filter((x) => x.seller !== q1.seller).slice(0, PER_MODEL)) refs.push({ m, url: x.url });
 }
 const ownQ = own.filter((o) => byModel.has(o.m));
@@ -103,12 +104,14 @@ const dot = (x, y) => {
   for (let i = 0; i < x.length; i++) s += x[i] * y[i];
   return s;
 };
-function rank(vec, kind, truth) {
+function rankMany(vecs, kind, truth) {
   const best = new Map();
   for (const r of R) {
     const v = kind === "crop" ? r.crop ?? r.whole : r.whole;
-    const s = dot(vec, v);
-    if (!best.has(r.m) || s > best.get(r.m)) best.set(r.m, s);
+    for (const vec of vecs) {
+      const s = dot(vec, v);
+      if (!best.has(r.m) || s > best.get(r.m)) best.set(r.m, s);
+    }
   }
   const order = [...best.entries()].sort((x, y) => y[1] - x[1]).map(([m]) => m);
   return order.indexOf(truth) + 1;
@@ -116,15 +119,16 @@ function rank(vec, kind, truth) {
 for (const [name, Q] of [["andra säljare", held], ["dina egna annonser", ownQ]]) {
   const stats = { whole: [], crop: [] };
   for (const qq of Q) {
-    const e = await embed(qq.url);
-    if (!e) continue;
-    stats.whole.push(rank(e.whole, "whole", qq.m));
-    stats.crop.push(rank(e.crop ?? e.whole, "crop", qq.m));
+    // Flera bilder per annons (som i appen): bästa likheten per modell över bilderna.
+    const es = (await Promise.all(qq.urls.map(embed))).filter(Boolean);
+    if (!es.length) continue;
+    stats.whole.push(rankMany(es.map((e) => e.whole), "whole", qq.m));
+    stats.crop.push(rankMany(es.map((e) => e.crop ?? e.whole), "crop", qq.m));
   }
   for (const [k, ranks] of Object.entries(stats)) {
     const n = ranks.length;
     const pct = (f) => (n ? Math.round((100 * ranks.filter(f).length) / n) : 0);
-    console.log(`RESULTAT ${name} · ${k === "whole" ? "hela bilden" : "beskuren"}: ${n} foton · först ${pct((r) => r === 1)} % · topp 5 ${pct((r) => r >= 1 && r <= 5)} % · topp 10 ${pct((r) => r >= 1 && r <= 10)} %`);
+    console.log(`RESULTAT ${name} (${Q === ownQ ? "upp till 3 bilder" : "1 bild"}) · ${k === "whole" ? "hela bilden" : "beskuren"}: ${n} foton · först ${pct((r) => r === 1)} % · topp 5 ${pct((r) => r >= 1 && r <= 5)} % · topp 10 ${pct((r) => r >= 1 && r <= 10)} %`);
   }
 }
 console.log(`tid ${Math.round((Date.now() - t0) / 1000)} s, ${R.length} referenser med fingeravtryck`);
