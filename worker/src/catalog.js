@@ -5,7 +5,7 @@ import { OTHER_BRAND, SCHLEICH, summarizeModel } from "./model.js";
 export { OTHER_BRAND, SCHLEICH };
 
 const SEX_SV = { mare: "sto", stallion: "hingst", foal: "föl", gelding: "valack", male: "hane", female: "hona", young: "unge", calf: "kalv", piglet: "kulting", puppy: "valp", kitten: "kattunge", lamb: "lamm", kid: "killing" };
-const CACHE_KEY = "https://catalog.cache/models-v3";
+const CACHE_KEY = "https://catalog.cache/models-v4";
 export const isSchleichRow = (r) => {
   const t = String(r.title ?? "");
   if (OTHER_BRAND.test(t) && !SCHLEICH.test(t)) return false;
@@ -28,8 +28,17 @@ export const cleanEnglish = (name) => String(name ?? "").replace(/^schleich\s+\d
 // set, vilda djur), sist tyska eller djurart.
 export const displayName = (it) => swedishName(it) || cleanEnglish(it.name_en) || it.name_de || it.animal_sv || null;
 
-const CATALOG_SQL = `SELECT item_number, base_number, name_en, name_de, name_sv, animal_group_sv, animal_sv, breed_sv, sex_age,
-  item_type, release_year, retired_year, status, series, catalog_first, catalog_last FROM item WHERE base_number IS NOT NULL`;
+// SELECT *: katalogens säljfält (name_sv, title_sv, status_norm, line, years_text från
+// schleich-databas/scripts/enrich.py) används när de finns, annars räknas de fram här.
+const CATALOG_SQL = "SELECT * FROM item WHERE base_number IS NOT NULL";
+
+// Status: katalogens status_norm, annars wikins värde (active? / retiring 2026 / check).
+export function lifeStatus(it) {
+  const s = String(it.status_norm || it.status || "");
+  if (s.startsWith("current") || s.startsWith("active") || s.startsWith("retiring")) return "current";
+  if (s.startsWith("retired")) return "retired";
+  return null;
+}
 
 // Katalogen grupperad per grundnummer.
 export async function catalogItems(catalog) {
@@ -46,7 +55,7 @@ export async function catalogItems(catalog) {
     for (const k of Object.keys(it)) if (cur[k] == null && it[k] != null) cur[k] = it[k];
     if (it.release_year && (!cur.release_year || it.release_year < cur.release_year)) cur.release_year = it.release_year;
     if (it.retired_year && (!cur.retired_year || it.retired_year > cur.retired_year)) cur.retired_year = it.retired_year;
-    if (it.status === "current") cur.status = "current";
+    if (lifeStatus(it) === "current") cur.status = it.status;
   }
   return by;
 }
@@ -55,11 +64,15 @@ export async function catalogItems(catalog) {
 export async function catalogLookup(catalog, numbers = []) {
   const nums = [...new Set(numbers.map((n) => String(n ?? "").match(/^\d{5}/)?.[0]).filter(Boolean))].slice(0, 20);
   if (!nums.length) return { found: {} };
-  const { results } = await catalog.prepare(`${CATALOG_SQL} AND base_number IN (${nums.map(() => "?").join(", ")})`).bind(...nums.map(Number)).all();
+  const { results } = await catalog.prepare(`${CATALOG_SQL} AND CAST(base_number AS INTEGER) IN (${nums.map(() => "?").join(", ")})`).bind(...nums.map(Number)).all();
   const found = {};
   for (const it of results) {
     const k = String(it.base_number);
-    found[k] ??= { model: k, name_sv: swedishName(it), name_de: it.name_de, name_en: it.name_en, item_type: it.item_type, release_year: it.release_year, retired_year: it.retired_year, status: it.status, animal_group_sv: it.animal_group_sv };
+    found[k] ??= {
+      model: k, name_sv: swedishName(it), name_de: it.name_de, name_en: it.name_en, item_type: it.item_type,
+      release_year: it.release_year == null ? null : Number(it.release_year), retired_year: it.retired_year == null ? null : Number(it.retired_year),
+      status: lifeStatus(it), line: it.line ?? null, years_text: it.years_text ?? null, title_sv: it.title_sv ?? null, animal_group_sv: it.animal_group_sv,
+    };
   }
   return { found };
 }
@@ -134,9 +147,12 @@ export async function catalogModels(env, { now = Date.now(), fresh = false } = {
       group: it?.animal_group_sv ?? null,
       breed: it?.breed_sv ?? null,
       type: it?.item_type ?? null,
-      released: it?.release_year ?? null,
-      retired: it?.retired_year ?? null,
-      status: it?.status ?? null,
+      released: it?.release_year == null ? null : Number(it.release_year),
+      retired: it?.retired_year == null ? null : Number(it.retired_year),
+      status: it ? lifeStatus(it) : null,
+      status_detail: it?.status_norm ?? null,
+      line: it?.line ?? null,
+      title_sv: it?.title_sv ?? null,
       series: it?.series ?? null,
       listings: rows.length,
       sold: s.sold,
