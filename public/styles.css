@@ -641,3 +641,5 @@ button:disabled { opacity: .4; }
 .md-num { flex: none; font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
 .md-scroll { overflow-x: auto; max-width: 100%; }
 @media (max-width: 420px) { .md-table { font-size: 13px; } .md-table th, .md-table td { padding: 8px 5px; } }
+.g-api { display: flex; flex-direction: column; gap: 10px; }
+#g-api-results a { color: var(--accent); }

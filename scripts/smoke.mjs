@@ -116,6 +116,13 @@ await page.click("#v-other-use");
 await page.waitForTimeout(300);
 if (!/Ryktborste/.test(await page.inputValue("#v-title"))) fail("sök på artikelnummer valde inte delen");
 if (process.env.SMOKE_SHOT) await page.screenshot({ path: process.env.SMOKE_SHOT.replace(".png", "-vald.png"), fullPage: true });
+// Klara → välj publicering: ProLister eller Tradera API.
+await page.click('[data-tab="groups"]');
+await page.click('#g-tabs [data-panel="ready"]').catch((e) => fail(`Klara går inte att öppna: ${e.message}`));
+await page.click('#g-pub-choice [data-pub="api"]').catch((e) => fail(`Tradera API går inte att välja: ${e.message}`));
+await page.waitForTimeout(200);
+if (!(await page.isVisible("#g-api-publish"))) fail("knappen Publicera på Tradera syns inte");
+await page.click('#g-pub-choice [data-pub="prolister"]').catch(() => {});
 // Exporterade → Senaste exportfiler.
 await page.click('[data-tab="groups"]');
 await page.click('#g-tabs [data-panel="exported"]').catch((e) => fail(`Exporterade går inte att öppna: ${e.message}`));

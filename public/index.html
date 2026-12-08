@@ -206,6 +206,17 @@
       <div id="g-panel-ready" class="g-panel" hidden>
         <p id="g-ready-hint" class="hint"></p>
         <ul id="g-ready" class="hist-list"></ul>
+        <div id="g-pub-choice" class="chips seg" role="tablist" aria-label="Publicera via">
+          <button type="button" class="chip on" data-pub="prolister">ProLister</button>
+          <button type="button" class="chip" data-pub="api">Tradera API</button>
+        </div>
+        <div id="g-api" class="g-api" hidden>
+          <p id="g-api-info" class="hint">Läggs ut direkt på Tradera med samma inställningar som exporten: Köp nu i 30 dagar, kategori, skick och frakt från ⚙︎ → Annonser, och annonsens id som referens.</p>
+          <label class="check"><input id="g-api-one" type="checkbox" checked><span>Bara en annons (testa först)</span></label>
+          <button id="g-api-publish" type="button" class="primary big">🚀 Publicera på Tradera</button>
+          <p id="g-api-hint" class="hint"></p>
+          <ul id="g-api-results" class="flags"></ul>
+        </div>
         <button id="g-export" class="primary big" hidden>📄 Exportera till ProLister</button>
         <label id="g-export-all-label" class="check" hidden>
           <input id="g-export-all" type="checkbox">
