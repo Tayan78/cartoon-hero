@@ -1,0 +1,28 @@
+# Referenserna för figurigenkänningen (Granska → Liknande figurer): nya Tradera-annonser
+# och dina godkända annonser. Bara nya läggs till.
+name: Figurindex
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * 0" # söndagar 02:17 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/figure-index.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          APP_TOKEN: ${{ secrets.APP_TOKEN }}

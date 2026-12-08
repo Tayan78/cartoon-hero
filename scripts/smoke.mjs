@@ -23,7 +23,10 @@ await page.route("**/*", async (route) => {
     // En klar annons att granska, så att Granska och annonsvyn testas.
     if (url.pathname === "/api/listings" && body.action === "list") {
       return route.fulfill({ json: { ok: true, listings: [
-        { id: "G1", status: "Klar", title: "Schleich Tinker sto 13773", price: 89, channel: "Tradera", image_urls: [], listing: { price: 89, list_basis: "sålt median", article: { number: "13773" }, market: { number: "13773", sold: 3, median: 89, active: 1, recent: [] } } },
+        { id: "G1", status: "Klar", title: "Schleich Tinker sto 13773", price: 89, channel: "Tradera", image_urls: [], listing: { price: 89, list_basis: "sålt median", article: { number: "13773" }, market: { number: "13773", sold: 3, median: 89, active: 1, recent: [] }, fig_candidates: [
+          { model: "13773", score: 0.81, image: null, name: "Tinker sto", title_sv: "Schleich Tinker sto häst 13773 (2014–19)", years: "2014–19" },
+          { model: "13811", score: 0.78, image: null, name: "Arab hingst", title_sv: "Schleich Arab hingst häst 13811 (2017–21)", years: "2017–21" },
+        ] } },
         // En reservdel (Fota → Reservdel): förslag med bilder ur byggbeskrivningarna.
         { id: "G2", status: "Klar", title: "Schleich reservdel", price: 29, channel: "Tradera", image_urls: [], listing: { kind: "part", price: 29, title: "Schleich reservdel", article: { number: "" }, flags: [], part_candidates: [
           { part_id: "10117303", name: "Äpplen, gröna", type: "foder", sets: ["42104", "42368"], set_names: [], image: "/icons/icon-192.png", score: 0.85 },
@@ -74,6 +77,11 @@ await page.waitForTimeout(300);
 await page.click("#g-sent .open", { timeout: 3000 }).catch((e) => fail(`annonsen går inte att klicka: ${e.message}`));
 await page.waitForTimeout(400);
 if (!(await page.isVisible("#view-review"))) fail("annonsen öppnas inte i Granska");
+// Liknande figurer: ett tryck byter modell och fyller i katalogens rubrik.
+if (!(await page.isVisible("#v-figs-wrap"))) fail("Liknande figurer syns inte");
+await page.click("#v-figs .part-card:nth-child(2)").catch((e) => fail(`figurkortet går inte att trycka: ${e.message}`));
+if ((await page.inputValue("#v-title")) !== "Schleich Arab hingst häst 13811 (2017–21)") fail("rubriken byttes inte till katalogens");
+if (!(await page.isVisible("#v-figs-reprice"))) fail("knappen för nytt pris syns inte");
 // Reservdel: bildkort, Godkänn spärrat tills en del valts, valet fyller i rubriken.
 await page.click('[data-tab="groups"]');
 await page.click('#g-tabs [data-panel="review"]').catch(() => {});
