@@ -8,7 +8,7 @@
 //   { action: "approve", items: [{ id, confirmed }] }  godkänn flera på en gång
 //   { action: "requeue", id, confirmed }       berika om med det modellnummer du valt
 //   { action: "delete", id }                   ta bort annonsen och dess bilder
-//   { action: "export", include_exported }     CSV till ProLister av godkända Tradera-annonser;
+//   { action: "export", include_exported, ids? } CSV till ProLister av godkända (markerade) Tradera-annonser;
 //       sparas i Drive (Loppisskannern/Export) och annonserna markeras Exporterad
 //   { action: "exports" }                      de 30 senaste exporterna (sparas i databasen)
 //   { action: "export_file", export_id }       en sparad export, för att ladda ner den igen
@@ -58,7 +58,7 @@ export async function POST(request) {
     }
   }
   if (body.action === "export") {
-    const res = await exportProLister(Boolean(body.include_exported), mergeSettings(body.settings), new URL(request.url).origin);
+    const res = await exportProLister(Boolean(body.include_exported), mergeSettings(body.settings), new URL(request.url).origin, body.ids);
     return json(res, res.ok ? 200 : 502);
   }
   const id = String(body.id ?? "").replace(/[^\w-]/g, "").slice(0, 40);
@@ -198,7 +198,7 @@ async function dbAction(body, request) {
     case "delete":
       return adsCall({ op: "delete", id });
     case "export": {
-      const res = await exportAds(Boolean(body.include_exported), mergeSettings(body.settings), new URL(request.url).origin);
+      const res = await exportAds(Boolean(body.include_exported), mergeSettings(body.settings), new URL(request.url).origin, { ids: body.ids });
       if (!res.ok) throw Object.assign(new Error(res.error), { skipped: res.skipped });
       return res;
     }
@@ -228,11 +228,12 @@ function store(action, payload) {
 
 // Godkända Tradera-annonser → CSV för ProLister. Redan exporterade följer bara
 // med om du ber om det, så att inget läggs upp två gånger.
-async function exportProLister(includeExported, settings, origin) {
+async function exportProLister(includeExported, settings, origin, ids = null) {
   const list = await store("listListings", {});
   if (!list.ok) return list;
+  const pick = Array.isArray(ids) ? new Set(ids.map(String)) : null; // markerade annonser (annars alla godkända)
   const wanted = (list.listings ?? []).filter(
-    (l) => (l.status === "Godkänd" || (includeExported && l.status === "Exporterad")) && (l.channel || "Tradera") === "Tradera",
+    (l) => ((l.status === "Godkänd" && (!pick || pick.has(String(l.id)))) || (includeExported && l.status === "Exporterad")) && (l.channel || "Tradera") === "Tradera",
   );
   if (!wanted.length) return { ok: false, error: "Inga godkända Tradera-annonser att exportera." };
   const { csv, included, skipped } = buildProListerCsv(wanted, {
