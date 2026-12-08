@@ -25,3 +25,12 @@ for (const c of ["FI", "SE"]) {
 }
 const countries = [...new Set(rows.map((r) => pick(r, "toCountry")))];
 console.log("\nländer:", countries.join(", "));
+
+// Detaljer för "annat fraktsätt" och DHL Express (internationellt?).
+const seen = new Set();
+for (const r of rows) {
+  const k = `${pick(r, "shippingProviderId")}:${pick(r, "id")}`;
+  if (seen.has(k) || ![6, 20].includes(Number(pick(r, "shippingProviderId")))) continue;
+  seen.add(k);
+  console.log("\nDETALJ", k, JSON.stringify(r).slice(0, 1500));
+}
