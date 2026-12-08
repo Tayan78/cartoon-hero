@@ -15,7 +15,7 @@ test("Inställningar som ProLister: frakt, kategori, Köp nu 30 dagar, referens,
   assert.equal(ship.length, 6);
   assert.equal(categoryId(SCHLEICH_DEFAULTS.category), 1000532);
   const r = buildItemRequest(ad(), {}, { id: 121, value: "Gott skick" });
-  assert.deepEqual([r.itemType, r.duration, r.restarts, r.buyItNowPrice, r.vat, r.categoryId, r.autoCommit], [3, 30, 0, 89, 0, 1000532, false]);
+  assert.deepEqual([r.itemType, r.duration, r.restarts, r.buyItNowPrice, r.vat, r.categoryId, r.autoCommit, r.acceptedBidderId], [3, 30, 0, 89, 0, 1000532, false, 1]);
   assert.deepEqual(r.ownReferences, ["G1"]);
   assert.deepEqual(r.attributeValues, { terms: [{ id: 121, values: ["Gott skick"] }] });
   assert.match(r.description, /<br>/, "radbrytningar som i exporten");
