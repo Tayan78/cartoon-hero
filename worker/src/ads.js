@@ -271,6 +271,20 @@ export async function ads(env, body = {}) {
       if (!results[0]) throw new Error("Exporten finns inte längre");
       return { export: results[0] };
     }
+    case "kinds": {
+      // Appens annonser bakom dina Tradera-annonser (referensen): typ och modellnummer.
+      const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter(Boolean).slice(0, 1000);
+      const out = [];
+      for (let i = 0; i < ids.length; i += 90) {
+        const chunk = ids.slice(i, i + 90);
+        const { results } = await db
+          .prepare(`SELECT id, COALESCE(NULLIF(confirmed, ''), model_number) AS model, json_extract(result, '$.kind') AS kind FROM ads WHERE id IN (${chunk.map((_, k) => `?${k + 1}`).join(", ")})`)
+          .bind(...chunk)
+          .all();
+        out.push(...results);
+      }
+      return { kinds: out };
+    }
     case "storage":
       return { r2: await r2Stats(db), puts_today: await putsToday(db), max_bytes: Number(env.R2_MAX_BYTES) || R2_MAX_BYTES, daily_puts: Number(env.R2_DAILY_PUTS) || R2_DAILY_PUTS };
     default:
