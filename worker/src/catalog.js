@@ -62,9 +62,14 @@ export async function catalogItems(catalog) {
 
 // Uppslag för Fota: vilka av numren finns i katalogen, och vad heter de.
 export async function catalogLookup(catalog, numbers = []) {
-  const nums = [...new Set(numbers.map((n) => String(n ?? "").match(/^\d{5}/)?.[0]).filter(Boolean))].slice(0, 20);
+  const nums = [...new Set(numbers.map((n) => String(n ?? "").match(/^\d{5}/)?.[0]).filter(Boolean))].slice(0, 400);
   if (!nums.length) return { found: {} };
-  const { results } = await catalog.prepare(`${CATALOG_SQL} AND CAST(base_number AS INTEGER) IN (${nums.map(() => "?").join(", ")})`).bind(...nums.map(Number)).all();
+  // D1 tar högst 100 parametrar per fråga: i omgångar om 90.
+  const results = [];
+  for (let i = 0; i < nums.length; i += 90) {
+    const chunk = nums.slice(i, i + 90);
+    results.push(...(await catalog.prepare(`${CATALOG_SQL} AND CAST(base_number AS INTEGER) IN (${chunk.map(() => "?").join(", ")})`).bind(...chunk.map(Number)).all()).results);
+  }
   const found = {};
   for (const it of results) {
     const k = String(it.base_number);

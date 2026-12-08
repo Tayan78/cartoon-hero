@@ -428,12 +428,6 @@
 
     <!-- Konkurrent: en säljares annonser på Tradera per modellnummer -->
     <section id="view-seller" class="view" hidden>
-      <div class="chips seg a-tabs" role="tablist" aria-label="Analytics">
-        <button type="button" class="chip" data-a="bi">Marknad</button>
-        <button type="button" class="chip" data-a="lots">Fynd</button>
-        <button type="button" class="chip" data-a="seller">Konkurrenter</button>
-        <button type="button" class="chip" data-a="models">Modeller</button>
-      </div>
       <div class="inline-field">
         <label class="field"><span>Konkurrent</span><select id="k-pick"><option value="">Välj säljare…</option></select></label>
         <button id="k-watch" type="button" class="chip" hidden>Bevaka</button>
@@ -568,12 +562,6 @@
 
     <!-- Marknadsanalys: Schleich på Tradera, räknat ur databasen -->
     <section id="view-bi" class="view" hidden>
-      <div class="chips seg a-tabs" role="tablist" aria-label="Analytics">
-        <button type="button" class="chip" data-a="bi">Marknad</button>
-        <button type="button" class="chip" data-a="lots">Fynd</button>
-        <button type="button" class="chip" data-a="seller">Konkurrenter</button>
-        <button type="button" class="chip" data-a="models">Modeller</button>
-      </div>
       <div id="bi-period" class="chips" role="group" aria-label="Period">
         <button type="button" class="chip" data-days="7">7 dagar</button>
         <button type="button" class="chip on" data-days="30">30 dagar</button>
@@ -655,12 +643,6 @@
 
     <!-- Fynd: underprisade Schleich-partier (kr per figur) -->
     <section id="view-lots" class="view" hidden>
-      <div class="chips seg a-tabs" role="tablist" aria-label="Analytics">
-        <button type="button" class="chip" data-a="bi">Marknad</button>
-        <button type="button" class="chip" data-a="lots">Fynd</button>
-        <button type="button" class="chip" data-a="seller">Konkurrenter</button>
-        <button type="button" class="chip" data-a="models">Modeller</button>
-      </div>
       <div class="hist-head">
         <div id="f-niche" class="chips" role="group" aria-label="Nisch">
           <button type="button" class="chip on" data-niche="djur">Schleich-djur</button>
@@ -689,12 +671,6 @@
 
     <!-- Modellkatalogen: din Schleich-katalog med försäljningsdata -->
     <section id="view-models" class="view" hidden>
-      <div class="chips seg a-tabs" role="tablist" aria-label="Analytics">
-        <button type="button" class="chip" data-a="bi">Marknad</button>
-        <button type="button" class="chip" data-a="lots">Fynd</button>
-        <button type="button" class="chip" data-a="seller">Konkurrenter</button>
-        <button type="button" class="chip on" data-a="models">Modeller</button>
-      </div>
       <p id="mc-status" class="hint"></p>
       <div id="m-metrics" class="metrics" hidden>
         <div class="metric"><span class="metric-label">I katalogen</span><span id="m-k-catalog" class="metric-value big-number">–</span><span id="m-k-types" class="metric-note"></span></div>
@@ -739,6 +715,47 @@
       <button id="m-more" type="button" class="secondary big" hidden>Visa fler</button>
     </section>
 
+    <!-- Analys: startsida över alla analyser, ordnad efter frågor -->
+    <section id="view-hub" class="view" hidden>
+      <div class="hub-group">
+        <h3>Mina annonser</h3>
+        <button type="button" class="hub-card" data-go="mydash"><span class="hub-ico">👁</span><span class="hub-text"><strong>Visningar och bevakningar</strong><small>Per kategori – hästar, sadlar &amp; träns, reservdelar …</small></span><span id="hub-k-mydash" class="hub-kpi"></span></button>
+        <button type="button" class="hub-card" data-go="campaign"><span class="hub-ico">🏷️</span><span class="hub-text"><strong>Kampanj – sänk priser</strong><small>Filtrera och sänk direkt på Tradera</small></span><span id="hub-k-campaign" class="hub-kpi"></span></button>
+        <button type="button" class="hub-card" data-go="purchases"><span class="hub-ico">💰</span><span class="hub-text"><strong>Inköp och break-even</strong><small>Hur dina partier betalar sig</small></span><span class="hub-kpi"></span></button>
+      </div>
+      <div class="hub-group">
+        <h3>Marknaden</h3>
+        <button type="button" class="hub-card" data-go="bi"><span class="hub-ico">📈</span><span class="hub-text"><strong>Schleich på Tradera</strong><small>Försäljning, priser och säsong</small></span><span class="hub-kpi"></span></button>
+        <button type="button" class="hub-card" data-go="models"><span class="hub-ico">📚</span><span class="hub-text"><strong>Modeller</strong><small>Din katalog med försäljningsdata – vad ska man hålla utkik efter?</small></span><span class="hub-kpi"></span></button>
+        <button type="button" class="hub-card" data-go="seller"><span class="hub-ico">👥</span><span class="hub-text"><strong>Konkurrenter</strong><small>Andra säljare och vad de säljer</small></span><span class="hub-kpi"></span></button>
+      </div>
+      <div class="hub-group">
+        <h3>Köpa</h3>
+        <button type="button" class="hub-card" data-go="lots"><span class="hub-ico">🔎</span><span class="hub-text"><strong>Fynd</strong><small>Partier och figurer under marknadspris</small></span><span class="hub-kpi"></span></button>
+      </div>
+    </section>
+
+    <!-- Mina annonser: visningar, bevakningar och försäljning per kategori -->
+    <section id="view-mydash" class="view" hidden>
+      <div id="md-cats" class="chips wrap" aria-label="Kategori"></div>
+      <p id="md-status" class="hint"></p>
+      <div id="md-metrics" class="metrics" hidden>
+        <div class="metric"><span class="metric-label">Aktiva annonser</span><span id="md-m-active" class="metric-value big-number">–</span><span id="md-m-value" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Visningar per annons och dag</span><span id="md-m-vpd" class="metric-value big-number">–</span><span id="md-m-views" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Bevakningar per 100 visningar</span><span id="md-m-w100" class="metric-value big-number">–</span><span id="md-m-wish" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Sålda 30 dagar</span><span id="md-m-sold" class="metric-value big-number">–</span><span id="md-m-rev" class="metric-note"></span></div>
+      </div>
+      <h3>Jämför kategorierna</h3>
+      <div class="md-scroll"><table class="md-table"><thead><tr><th>Kategori</th><th>Aktiva</th><th>👁/annons/dag</th><th>♥/100</th><th>Sålda</th></tr></thead><tbody id="md-rows"></tbody></table></div>
+      <p class="hint">Visningar per annons och dag visar efterfrågan oavsett hur många annonser du har. Bevakningar per 100 visningar visar hur många som vill ha det de ser. Sålda = senaste 30 dagarna, från dina Tradera-ordrar.</p>
+      <div class="k-interest">
+        <div><h3>Mest bevakade</h3><ol id="md-top-wish" class="k-top"></ol></div>
+        <div><h3>Mest visade senaste 7 dagarna</h3><ol id="md-top-views" class="k-top"></ol></div>
+        <div><h3>Visas men ingen bevakar</h3><ol id="md-top-cold" class="k-top"></ol></div>
+      </div>
+      <button id="md-to-campaign" type="button" class="primary big">🏷️ Öppna urvalet i Kampanj</button>
+    </section>
+
     <!-- Kampanjverktyget: sänk priser på dina Tradera-annonser -->
     <section id="view-campaign" class="view" hidden>
       <div class="hist-head">
@@ -780,6 +797,7 @@
         <option value="cold">Visningar utan bevakningar</option>
         <option value="price">Högst pris</option>
       </select></label>
+      <label class="field"><span>Kategori</span><select id="k-cat"><option value="">Alla</option></select></label>
       <div id="k-types" class="chips wrap" aria-label="Typ">
         <button type="button" class="chip on" data-type="3">Köp nu</button>
         <button type="button" class="chip on" data-type="4">Butik</button>
@@ -925,7 +943,7 @@
     <button type="button" class="tab" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Hem</span></button>
     <button type="button" class="tab" data-tab="groups"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg><span>Annonser</span></button>
     <button type="button" class="tab tab-fab" data-tab="capture" aria-label="Fota"><span class="fab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></span><span>Fota</span></button>
-    <button type="button" class="tab" data-tab="analytics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Analytics</span></button>
+    <button type="button" class="tab" data-tab="analytics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Analys</span></button>
     <button type="button" class="tab" data-tab="ops"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>Drift</span></button>
   </nav>
 

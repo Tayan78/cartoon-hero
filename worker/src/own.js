@@ -42,6 +42,14 @@ export async function own(db, body = {}, now = new Date().toISOString()) {
       }
       return { upserted: rows.length };
     }
+    case "sales_since": {
+      // Sålda objekt sedan ett datum (rubrik, pris, antal) – för kategorierna i dashboarden.
+      const { results } = await db
+        .prepare("SELECT item_id, title, unit_price, quantity, COALESCE(paid_at, created_at) AS at FROM own_sales WHERE COALESCE(paid_at, created_at) >= ?1 ORDER BY at DESC LIMIT 2000")
+        .bind(String(body.since ?? ""))
+        .all();
+      return { sales: results };
+    }
     case "status": {
       const [auth, sync, sales] = await db.batch([
         db.prepare("SELECT json_extract(value, '$.alias') AS alias, json_extract(value, '$.expires') AS expires, json_extract(value, '$.connected_at') AS connected_at FROM app_secrets WHERE key = 'tradera_user'"),

@@ -78,7 +78,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "lego", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "lego", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -89,19 +89,21 @@ const TITLES = {
   review: "Granska annons",
   settings: "Inställningar",
   lego: "Lego i bulk",
-  seller: "Analytics",
+  seller: "Konkurrenter",
   market: "Säljare och insamling",
-  lots: "Analytics",
+  lots: "Fynd",
   ops: "Drift",
-  bi: "Analytics",
+  bi: "Marknaden",
   purchases: "Inköp",
   campaign: "Kampanj",
-  models: "Analytics",
+  models: "Modeller",
+  hub: "Analys",
+  mydash: "Mina annonser",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
-const TAB_ROOTS = ["home", "capture", "groups", "bi", "lots", "seller", "models", "ops"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", lego: "home", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics" };
+const TAB_ROOTS = ["home", "capture", "groups", "hub", "ops"];
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", lego: "home", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics" };
 function markTab(name) {
   const tab = name === "result" ? (historyIndex >= 0 ? "history" : "scan") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -1966,12 +1968,14 @@ function goBack() {
   if (currentView === "capture") return captureFrom === "groups" ? openGroups() : openHome();
   if (currentView === "settings" && viewBeforeSettings !== "home") return viewBeforeSettings === "ops" ? openOps() : show(viewBeforeSettings);
   if (currentView === "market") return openOps();
-  if (currentView === "campaign") return openGroups("exported");
+  if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
+  if (["bi", "lots", "seller", "models", "mydash"].includes(currentView)) return openHub();
+  if (currentView === "purchases" && purchasesFrom === "hub") return openHub();
   openHome();
 }
 
 $("btn-back").addEventListener("click", goBack);
-const TAB_OPEN = { home: openHome, capture: () => openCapture(null, "home"), groups: () => openGroups(), analytics: () => openAnalytics(), ops: openOps };
+const TAB_OPEN = { home: openHome, capture: () => openCapture(null, "home"), groups: () => openGroups(), analytics: () => openHub(), ops: openOps };
 for (const b of document.querySelectorAll("#tabbar .tab")) {
   b.addEventListener("click", () => {
     if (currentView === "capture" && groupPhotos.length && !editingGroup && !confirm("Bilderna för den här annonsen är inte sparade. Lämna ändå?")) return;
@@ -1990,16 +1994,13 @@ $("o-go-market").addEventListener("click", openMarket);
 $("o-go-settings").addEventListener("click", () => openSettings());
 
 // ---------- Analytics: Marknad, Fynd och Konkurrenter ----------
-function openAnalytics(sub = store.get("analytics_tab", "bi")) {
-  store.set("analytics_tab", sub);
-  for (const b of document.querySelectorAll(".a-tabs .chip")) b.classList.toggle("on", b.dataset.a === sub);
+function openAnalytics(sub = "bi") {
   if (sub === "lots") return openLots();
   if (sub === "seller") return openCompetitors();
   if (sub === "models") return openModels();
   show("bi");
   loadBi();
 }
-for (const b of document.querySelectorAll(".a-tabs .chip")) b.addEventListener("click", () => openAnalytics(b.dataset.a));
 
 function openOps() {
   show("ops");
@@ -3900,7 +3901,9 @@ $("p-tradera-sync").addEventListener("click", async () => {
   }
 });
 
-function openPurchases() {
+let purchasesFrom = "home";
+function openPurchases(from = "home") {
+  purchasesFrom = from;
   show("purchases");
   loadTradera();
   if (!$("p-date").value) $("p-date").value = new Date().toISOString().slice(0, 10);
@@ -3966,6 +3969,7 @@ function kFiltered() {
   const pmin = $("k-pmin").value === "" ? null : Number($("k-pmin").value);
   const pmax = $("k-pmax").value === "" ? null : Number($("k-pmax").value);
   const recent = $("k-recent").checked ? Date.now() - 7 * 86400000 : null;
+  const cat = $("k-cat").value;
   const wish = Number($("k-wish").value) || 0;
   const views = Number($("k-views").value) || 0;
   const sort = {
@@ -3985,6 +3989,7 @@ function kFiltered() {
       (pmin == null || (it.price ?? 0) >= pmin) &&
       (pmax == null || (it.price ?? 0) <= pmax) &&
       !(recent && it.lowered_at && Date.parse(it.lowered_at) > recent) &&
+      (!cat || it.category === cat) &&
       (it.wishlist ?? 0) >= wish &&
       (it.views ?? 0) >= views,
   ).sort(sort ?? (() => 0));
@@ -4094,6 +4099,7 @@ function kLabel(s) {
   if ($("k-q").value.trim()) parts.push(`”${$("k-q").value.trim()}”`);
   if (Number($("k-days").value)) parts.push(`ute ≥ ${$("k-days").value} d`);
   if (Number($("k-restarts").value)) parts.push(`omstart ≥ ${$("k-restarts").value}`);
+  if ($("k-cat").value) parts.push(OWN_CATS.find((c) => c.id === $("k-cat").value)?.label ?? $("k-cat").value);
   if (Number($("k-wish").value)) parts.push(`♥ ≥ ${$("k-wish").value}`);
   if (Number($("k-views").value)) parts.push(`👁 ≥ ${$("k-views").value}`);
   if ($("k-pmin").value || $("k-pmax").value) parts.push(`${$("k-pmin").value || 0}–${$("k-pmax").value || "∞"} kr`);
@@ -4187,15 +4193,18 @@ function campaignRow(c) {
   return li;
 }
 
-function openCampaign() {
+let campaignFrom = "groups";
+function openCampaign(from = "groups", preset = null) {
+  campaignFrom = from;
   show("campaign");
+  if (preset?.category !== undefined) $("k-cat").value = preset.category;
   loadCampaignItems();
   loadCampaigns();
 }
-$("g-go-campaign").addEventListener("click", openCampaign);
+$("g-go-campaign").addEventListener("click", () => openCampaign("groups"));
 $("k-refresh").addEventListener("click", loadCampaignItems);
 for (const id of ["k-q", "k-days", "k-restarts", "k-pmin", "k-pmax", "k-wish", "k-views", "k-pct", "k-floor"]) $(id).addEventListener("input", renderCampaignList);
-for (const id of ["k-recent", "k-nine", "k-order"]) $(id).addEventListener("change", renderCampaignList);
+for (const id of ["k-recent", "k-nine", "k-order", "k-cat"]) $(id).addEventListener("change", renderCampaignList);
 for (const b of document.querySelectorAll("#k-types .chip")) {
   b.addEventListener("click", () => {
     const t = Number(b.dataset.type);
@@ -4377,3 +4386,134 @@ $("m-more").addEventListener("click", () => {
   mShown += M_PAGE;
   renderModels();
 });
+
+
+// ---------- Analys: startsida över alla analyser ----------
+// Ordnad efter frågor (mina annonser, marknaden, köpa) i stället för funktioner.
+// Korten visar en levande siffra när den finns.
+const OWN_CATS = [
+  { id: "hastar", label: "Hästar" },
+  { id: "djur", label: "Gård & vilda djur" },
+  { id: "fantasy", label: "Bayala & fantasy" },
+  { id: "smurfar", label: "Smurfar" },
+  { id: "sadlar", label: "Sadlar & träns" },
+  { id: "tillbehor", label: "Övriga tillbehör" },
+  { id: "reservdelar", label: "Reservdelar" },
+  { id: "partier", label: "Partier" },
+];
+$("k-cat").append(...OWN_CATS.map((c) => new Option(c.label, c.id)));
+
+let ownDash = null; // { at, data }
+async function loadOwnDashboard(force = false) {
+  if (!force && ownDash && Date.now() - ownDash.at < 5 * 60 * 1000) return ownDash.data;
+  const data = await campaignApi({ action: "dashboard" });
+  ownDash = { at: Date.now(), data };
+  return data;
+}
+
+function openHub() {
+  show("hub");
+  loadOwnDashboard()
+    .then((d) => {
+      const a = d.summary?.all;
+      if (!a) return;
+      $("hub-k-mydash").textContent = a.views ? `👁 ${a.views.toLocaleString("sv-SE")} · ♥ ${a.wishlist}` : `${a.active} aktiva`;
+      const old = (d.items ?? []).filter((i) => (i.days ?? 0) >= 30).length;
+      $("hub-k-campaign").textContent = old ? `${old} ute ≥ 30 d` : "";
+    })
+    .catch(() => {});
+}
+for (const card of document.querySelectorAll("#view-hub .hub-card")) {
+  card.addEventListener("click", () => {
+    const go = card.dataset.go;
+    if (go === "mydash") return openMyDash();
+    if (go === "campaign") return openCampaign("hub");
+    if (go === "purchases") return openPurchases("hub");
+    openAnalytics(go);
+  });
+}
+
+// ---------- Mina annonser: visningar, bevakningar och försäljning per kategori ----------
+let mdCat = store.get("mydash_cat", "alla");
+const nfs = (n) => (n == null ? "–" : Number(n).toLocaleString("sv-SE"));
+
+async function openMyDash() {
+  show("mydash");
+  $("md-status").textContent = ownDash ? "" : "Hämtar dina annonser från Tradera…";
+  try {
+    renderMyDash(await loadOwnDashboard());
+  } catch (err) {
+    $("md-status").textContent = `⚠️ ${err.message}`;
+  }
+}
+
+function renderMyDash(d) {
+  const cats = [d.summary.all, ...d.summary.categories];
+  $("md-status").textContent = d.stats_error ? `⚠️ Visningar och bevakningar kunde inte hämtas: ${d.stats_error}` : "";
+  $("md-cats").replaceChildren(
+    ...cats.filter((c) => c.id === "alla" || c.active || c.sold).map((c) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", className: `chip${c.id === mdCat ? " on" : ""}` });
+      b.append(c.label, Object.assign(document.createElement("small"), { textContent: ` ${c.active}` }));
+      b.addEventListener("click", () => {
+        mdCat = c.id;
+        store.set("mydash_cat", mdCat);
+        renderMyDash(d);
+      });
+      return b;
+    }),
+  );
+  const s = cats.find((c) => c.id === mdCat) ?? d.summary.all;
+  $("md-metrics").hidden = false;
+  $("md-m-active").textContent = nfs(s.active);
+  $("md-m-value").textContent = s.active ? `${nfs(s.value)} kr utlagt` : "";
+  $("md-m-vpd").textContent = s.views_per_day == null ? "–" : String(s.views_per_day).replace(".", ",");
+  $("md-m-views").textContent = s.views ? `${nfs(s.views)} visningar${s.has_7d ? ` · +${nfs(s.views_7d)} senaste 7 d` : ""}` : "";
+  $("md-m-w100").textContent = s.wish_per_100 == null ? "–" : String(s.wish_per_100).replace(".", ",");
+  $("md-m-wish").textContent = s.views ? `${nfs(s.wishlist)} bevakningar · ${s.watched} annonser bevakas` : "";
+  $("md-m-sold").textContent = nfs(s.sold);
+  $("md-m-rev").textContent = s.sold ? `${nfs(s.revenue)} kr · snitt ${nfs(s.avg_sold)} kr` : "inga sålda senaste 30 dagarna";
+  // Jämförelse: alla kategorier, stapel för visningar per annons och dag.
+  const rows = d.summary.categories.filter((c) => c.active || c.sold);
+  const maxV = Math.max(1, ...rows.map((c) => c.views_per_day ?? 0));
+  $("md-rows").replaceChildren(
+    ...rows.map((c) => {
+      const tr = document.createElement("tr");
+      tr.className = c.id === mdCat ? "on" : "";
+      const bar = Object.assign(document.createElement("span"), { className: "md-bar" });
+      bar.style.width = `${Math.round((100 * (c.views_per_day ?? 0)) / maxV)}%`;
+      const track = Object.assign(document.createElement("span"), { className: "md-track" });
+      track.append(bar);
+      const wrap = Object.assign(document.createElement("span"), { className: "md-vcell" });
+      wrap.append(track, Object.assign(document.createElement("span"), { className: "md-num", textContent: c.views_per_day == null ? "–" : String(c.views_per_day).replace(".", ",") }));
+      const vcell = document.createElement("td");
+      vcell.append(wrap);
+      tr.append(
+        Object.assign(document.createElement("td"), { textContent: c.label }),
+        Object.assign(document.createElement("td"), { className: "n", textContent: nfs(c.active) }),
+        vcell,
+        Object.assign(document.createElement("td"), { className: "n", textContent: c.wish_per_100 == null ? "–" : String(c.wish_per_100).replace(".", ",") }),
+        Object.assign(document.createElement("td"), { className: "n", textContent: c.sold ? `${c.sold} st` : "–" }),
+      );
+      tr.addEventListener("click", () => {
+        mdCat = c.id;
+        store.set("mydash_cat", mdCat);
+        renderMyDash(d);
+      });
+      return tr;
+    }),
+  );
+  // Topplistor för vald kategori.
+  const list = (d.items ?? []).filter((i) => (mdCat === "alla" || i.category === mdCat) && i.views != null);
+  const row = (it, value) => {
+    const li = document.createElement("li");
+    li.append(Object.assign(document.createElement("a"), { href: it.link || "#", target: "_blank", rel: "noopener", textContent: it.title }), Object.assign(document.createElement("span"), { textContent: value }));
+    return li;
+  };
+  const fill = (id, arr, fmt, empty) => $(id).replaceChildren(...(arr.length ? arr.slice(0, 5).map((i) => row(i, fmt(i))) : [Object.assign(document.createElement("li"), { className: "hint", textContent: empty })]));
+  fill("md-top-wish", [...list].filter((i) => i.wishlist > 0).sort((a, b) => b.wishlist - a.wishlist), (i) => `♥ ${i.wishlist} · ${i.price ?? "–"} kr`, "Inga bevakningar just nu.");
+  const hasWeek = list.some((i) => i.views_7d != null);
+  fill("md-top-views", [...list].sort((a, b) => (hasWeek ? (b.views_7d ?? 0) - (a.views_7d ?? 0) : b.views - a.views)), (i) => `👁 ${hasWeek ? `+${i.views_7d ?? 0}` : i.views}`, "Inga visningar än.");
+  fill("md-top-cold", [...list].filter((i) => i.wishlist === 0 && i.views >= 30).sort((a, b) => b.views - a.views), (i) => `👁 ${i.views} · ${i.price ?? "–"} kr`, "Inga annonser med många visningar utan bevakning.");
+  $("md-to-campaign").textContent = mdCat === "alla" ? "🏷️ Öppna i Kampanj" : `🏷️ Öppna ${s.label.toLowerCase()} i Kampanj`;
+}
+$("md-to-campaign").addEventListener("click", () => openCampaign("hub", { category: mdCat === "alla" ? "" : mdCat }));

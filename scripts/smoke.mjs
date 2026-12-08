@@ -37,6 +37,10 @@ await page.route("**/*", async (route) => {
     if (url.pathname === "/api/listings" && body.action === "part_lookup") {
       return route.fulfill({ json: { ok: true, parts: [{ part_id: "10161209", name: "Ryktborste, svart", type: "hästvård", sets: ["42591"], set_names: [], image: "/icons/icon-192.png" }] } });
     }
+    if (url.pathname === "/api/campaign" && body.action === "dashboard") {
+      const cat = (id, label, active, views, wishlist, sold) => ({ id, label, active, views, wishlist, watched: wishlist ? 1 : 0, value: active * 80, views_per_day: active ? 2.5 : null, wish_per_100: views ? 1.5 : null, sold, revenue: sold * 70, avg_sold: sold ? 70 : null, has_7d: 0, views_7d: 0 });
+      return route.fulfill({ json: { ok: true, items: [{ id: "1", title: "Schleich sadel och träns", category: "sadlar", views: 40, wishlist: 2, price: 69, days: 10, link: "#" }], sales: [], summary: { all: cat("alla", "Alla", 3, 140, 4, 2), categories: [cat("hastar", "Hästar", 2, 100, 2, 1), cat("sadlar", "Sadlar & träns", 1, 40, 2, 1)] } } });
+    }
     return route.fulfill({ json: { ok: true, listings: [], sellers: [], purchases: [] } });
   }
   const file = join(ROOT, url.pathname === "/" ? "index.html" : url.pathname);
@@ -61,14 +65,25 @@ await page.waitForTimeout(200);
 if (!(await page.isVisible("#c-part-info"))) fail("Reservdelsinfon syns inte");
 if (await page.isVisible("#c-acc")) fail("Tillbehörspanelen syns i läget Reservdel");
 await page.click('#c-kind [data-kind="figure"]').catch(() => {});
-// Analytics → Modeller.
+// Analys: startsidan, Modeller (med sortering), Mina annonser (kategorier) och tillbaka.
 await page.click('[data-tab="analytics"]');
 await page.waitForTimeout(300);
-await page.click('#view-bi .a-tabs [data-a="models"]').catch((e) => fail(`Modeller går inte att öppna: ${e.message}`));
+if (!(await page.isVisible("#view-hub"))) fail("Analys-startsidan syns inte");
+await page.click('#view-hub [data-go="models"]').catch((e) => fail(`Modeller går inte att öppna: ${e.message}`));
 await page.waitForTimeout(300);
 if (!(await page.isVisible("#view-models"))) fail("Modellvyn syns inte");
 await page.selectOption("#m-sort", "median").catch((e) => fail(`sorteringen fungerar inte: ${e.message}`));
-await page.click('#view-models .a-tabs [data-a="bi"]').catch(() => {});
+await page.click("#btn-back");
+await page.waitForTimeout(200);
+if (!(await page.isVisible("#view-hub"))) fail("tillbaka från Modeller leder inte till Analys");
+await page.click('#view-hub [data-go="mydash"]').catch((e) => fail(`Mina annonser går inte att öppna: ${e.message}`));
+await page.waitForTimeout(400);
+if (!(await page.isVisible("#view-mydash"))) fail("Mina annonser syns inte");
+if ((await page.locator("#md-cats .chip").count()) < 3) fail("kategoriknapparna saknas i Mina annonser");
+await page.click('#md-cats .chip:has-text("Sadlar")').catch((e) => fail(`kategoriknappen går inte att trycka: ${e.message}`));
+await page.click("#md-to-campaign").catch((e) => fail(`Kampanj går inte att öppna från dashboarden: ${e.message}`));
+await page.waitForTimeout(300);
+if ((await page.inputValue("#k-cat")) !== "sadlar") fail("kategorin följer inte med till Kampanj");
 // Annonser → Granska: markera/avmarkera och öppna annonsen.
 await page.click('[data-tab="groups"]');
 await page.waitForTimeout(400);

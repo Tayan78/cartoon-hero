@@ -616,3 +616,28 @@ button:disabled { opacity: .4; }
 .k-top { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .k-top li a { color: var(--text); text-decoration: none; }
 .k-top li span { display: block; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* Analys: startsida */
+.hub-group { display: flex; flex-direction: column; gap: 8px; }
+.hub-group h3 { margin: 4px 0 0; font-size: 15px; color: var(--muted); font-weight: 600; }
+.hub-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; color: var(--text); }
+.hub-ico { flex: none; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 20px; border-radius: 10px; background: var(--surface-2); }
+.hub-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hub-text strong { font-size: 16px; }
+.hub-text small { color: var(--muted); font-size: 13px; }
+.hub-kpi { flex: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); text-align: right; max-width: 40%; }
+.hub-kpi:empty { display: none; }
+/* Mina annonser */
+.md-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.md-table th, .md-table td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.md-table th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.md-table td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.md-table tr { cursor: pointer; }
+.md-table tr.on td { background: var(--surface-2); }
+.md-table td:nth-child(3) { min-width: 120px; width: 40%; }
+.md-vcell { display: flex; align-items: center; gap: 6px; }
+.md-track { flex: 1; min-width: 40px; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.md-bar { display: block; height: 100%; border-radius: 4px; background: var(--accent); min-width: 2px; }
+.md-num { flex: none; font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
+.md-scroll { overflow-x: auto; max-width: 100%; }
+@media (max-width: 420px) { .md-table { font-size: 13px; } .md-table th, .md-table td { padding: 8px 5px; } }
