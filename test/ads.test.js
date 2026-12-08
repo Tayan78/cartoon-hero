@@ -84,7 +84,10 @@ test("Export: bara godkända Tradera-annonser, bildlänkar direkt till R2, marke
   await call({ op: "result", id: "G5", result: { ok: true, listing: { title: "Schleich Tinker sto 13773", description: "Schleich Tinker sto 13773 i lekt men bra skick.", price: 89, channel: "Tradera", item: { brand: "Schleich" } } } });
   assert.equal((await exportAds(false, mergeSettings(), "https://app", { call })).ok, false, "inget godkänt än");
   await call({ op: "approve", items: [{ id: "G5" }] });
-  const out = await exportAds(false, mergeSettings(), "https://app", { call, now: new Date("2026-11-01T10:00:00Z") });
+  // Bara markerade annonser följer med när urvalet skickas.
+  assert.equal((await exportAds(false, mergeSettings(), "https://app", { call, ids: ["annan"] })).ok, false, "G5 inte markerad");
+  assert.equal((await call({ op: "list" })).listings[0].status, "Godkänd", "omarkerad annons rörs inte");
+  const out = await exportAds(false, mergeSettings(), "https://app", { call, now: new Date("2026-11-01T10:00:00Z"), ids: ["G5"] });
   assert.equal(out.count, 1);
   assert.match(out.csv, /https:\/\/pub-x\.r2\.dev\/ads\/G5\/1\.jpg/);
   assert.equal((await call({ op: "list" })).listings[0].status, "Exporterad");

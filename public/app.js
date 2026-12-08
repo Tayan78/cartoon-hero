@@ -1373,7 +1373,7 @@ async function renderSent() {
   const approved = sentListings.filter((l) => l.status === "Godkänd" && (l.channel || "Tradera") === "Tradera").length;
   $("g-export").hidden = !approved && !done.length;
   $("g-export-all-label").hidden = !done.length;
-  $("g-export").textContent = approved ? `📄 Exportera till ProLister (${approved})` : "📄 Exportera till ProLister";
+  $("g-export").textContent = approved ? `📄 Exportera till ProLister (${pubSelected().length})` : "📄 Exportera till ProLister";
   renderPublishChoice();
   // Uppdatera av sig själv medan AI:n arbetar och listan visas.
   if (working && !$("view-groups").hidden) sentTimer = setTimeout(renderSent, 15000);
@@ -1395,6 +1395,17 @@ function sentRow(l) {
   open.append(Object.assign(document.createElement("img"), { src: l.image_urls?.[0] ?? "", alt: "" }), info);
   const pill = Object.assign(document.createElement("span"), { className: `pill status ${STATUS_PILL[l.status] ?? "wait"}`, textContent: l.status });
   if (["Klar", "Godkänd", "Exporterad", "Fel"].includes(l.status)) open.addEventListener("click", () => openReview(l.id));
+  if (l.status === "Godkänd" && (l.channel || "Tradera") === "Tradera" && !l.tradera_item_id) {
+    // Klara: välj vilka som publiceras (Tradera API eller ProLister-exporten).
+    const check = Object.assign(document.createElement("input"), { type: "checkbox", checked: !pubSkip.has(l.id), ariaLabel: "Markera för publicering" });
+    check.addEventListener("click", (e) => e.stopPropagation());
+    check.addEventListener("change", () => {
+      if (check.checked) pubSkip.delete(l.id);
+      else pubSkip.add(l.id);
+      renderPublishChoice();
+    });
+    li.append(check);
+  }
   if (l.status === "Klar") {
     const check = Object.assign(document.createElement("input"), { type: "checkbox", checked: !approveSkip.has(l.id), ariaLabel: "Markera för godkännande" });
     check.addEventListener("change", () => {
@@ -1777,7 +1788,7 @@ $("g-export").addEventListener("click", async () => {
     const res = await fetch("/api/listings", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-app-token": getToken() },
-      body: JSON.stringify({ action: "export", include_exported: $("g-export-all").checked, settings: getSettings(), ...backend() }),
+      body: JSON.stringify({ action: "export", include_exported: $("g-export-all").checked, ids: pubSelected().map((l) => l.id), settings: getSettings(), ...backend() }),
     });
     const data = await res.json().catch(() => ({}));
     showSkipped(data.skipped);
@@ -4524,24 +4535,42 @@ $("md-to-campaign").addEventListener("click", () => openCampaign("hub", { catego
 // Valet sparas. API:et lägger ut godkända Tradera-annonser en i taget, med samma
 // inställningar som exporten. Kräver annonser i databasen och ett kopplat konto.
 let pubMode = store.get("pub_mode", "prolister") === "api" ? "api" : "prolister";
-const apiCandidates = () => sentListings.filter((l) => l.status === "Godkänd" && (l.channel || "Tradera") === "Tradera" && !l.tradera_item_id);
+const pubSkip = new Set(); // godkända annonser du avmarkerat (gäller både API och ProLister)
+const pubCandidates = () => sentListings.filter((l) => l.status === "Godkänd" && (l.channel || "Tradera") === "Tradera" && !l.tradera_item_id);
+const pubSelected = () => pubCandidates().filter((l) => !pubSkip.has(l.id));
+const apiCandidates = pubSelected;
 
 function renderPublishChoice() {
   for (const b of document.querySelectorAll("#g-pub-choice .chip")) b.classList.toggle("on", b.dataset.pub === pubMode);
+  const all = pubCandidates();
+  const sel = pubSelected();
+  $("g-pub-bar").hidden = !all.length;
+  $("g-pub-sel").textContent = `${sel.length} av ${all.length} markerade`;
+  $("g-pub-all").textContent = sel.length ? "Avmarkera alla" : "Markera alla";
   const api = pubMode === "api";
   $("g-api").hidden = !api;
   if (api) {
     $("g-export").hidden = true;
     $("g-export-all-label").hidden = true;
     $("g-export-links").hidden = true;
+  } else if (all.length) {
+    $("g-export").textContent = `📄 Exportera ${sel.length} till ProLister`;
+    $("g-export").disabled = !sel.length && !$("g-export-all").checked;
   }
-  const n = apiCandidates().length;
-  const one = $("g-api-one").checked;
+  const n = sel.length;
   $("g-api-publish").disabled = !adsDb() || !n;
-  $("g-api-publish").textContent = !n ? "🚀 Publicera på Tradera" : one ? "🚀 Publicera 1 annons på Tradera" : `🚀 Publicera ${n} ${n === 1 ? "annons" : "annonser"} på Tradera`;
+  $("g-api-publish").textContent = n ? `🚀 Publicera ${n} ${n === 1 ? "annons" : "annonser"} på Tradera` : "🚀 Publicera på Tradera";
   if (!adsDb()) $("g-api-hint").textContent = "Publicering via API kräver att annonserna sparas i databasen (⚙︎ Inställningar → Annonser i databasen).";
-  else if (!n && !$("g-api-results").childElementCount) $("g-api-hint").textContent = "Inga godkända Tradera-annonser att publicera.";
+  else if (!all.length && !$("g-api-results").childElementCount) $("g-api-hint").textContent = "Inga godkända Tradera-annonser att publicera.";
+  else if (!n && !$("g-api-results").childElementCount) $("g-api-hint").textContent = "Markera de annonser som ska publiceras.";
+  else if (!$("g-api-results").childElementCount) $("g-api-hint").textContent = "Tips: markera bara en annons första gången och kontrollera den på Tradera.";
 }
+$("g-pub-all").addEventListener("click", () => {
+  const all = pubCandidates();
+  if (pubSelected().length) for (const l of all) pubSkip.add(l.id);
+  else for (const l of all) pubSkip.delete(l.id);
+  renderSent();
+});
 for (const b of document.querySelectorAll("#g-pub-choice .chip")) {
   b.addEventListener("click", () => {
     pubMode = b.dataset.pub;
@@ -4549,11 +4578,9 @@ for (const b of document.querySelectorAll("#g-pub-choice .chip")) {
     renderSent();
   });
 }
-$("g-api-one").addEventListener("change", renderPublishChoice);
 
 $("g-api-publish").addEventListener("click", async () => {
-  const list = apiCandidates();
-  const todo = $("g-api-one").checked ? list.slice(0, 1) : list;
+  const todo = pubSelected();
   if (!todo.length) return;
   const s = getSettings().listing ?? {};
   const msg = `Publicera ${todo.length === 1 ? `"${todo[0].title}"` : `${todo.length} annonser`} direkt på Tradera?\n\nKöp nu i 30 dagar · ${s.schleich_category ?? ""} · ${s.schleich_condition ?? ""} · frakt enligt inställningarna.`;
@@ -4576,6 +4603,6 @@ $("g-api-publish").addEventListener("click", async () => {
     }
     $("g-api-results").append(li);
   }
-  $("g-api-hint").textContent = `${ok} av ${todo.length} publicerade.${ok && $("g-api-one").checked ? " Kontrollera annonsen på Tradera – stämmer allt kan du avmarkera 'Bara en annons'." : ""}`;
+  $("g-api-hint").textContent = `${ok} av ${todo.length} publicerade.${ok ? " Kontrollera på Tradera att allt stämmer." : ""}`;
   await renderSent();
 });
