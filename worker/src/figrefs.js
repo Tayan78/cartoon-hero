@@ -1,7 +1,10 @@
 // Figurigenkänningens referenser (tabellen figure_refs). Vercel hämtar alla och
 // jämför i minnet; nya läggs till av indexjobbet och när du godkänner en annons.
 const MAX_ADD = 500;
-const VEC = /^[A-Za-z0-9+/]{1000,1030}={0,2}$/; // 384 × float16 = 768 byte
+// Fingeravtryck: float16 i base64. Bildmodellen ger 768 tal (1 536 byte → 2 048 tecken);
+// 384 tal (1 024 tecken) godtas också.
+const VEC = /^[A-Za-z0-9+/]+={0,2}$/;
+const validVec = (v) => VEC.test(v) && (v.length === 1024 || v.length === 2048);
 
 export async function figrefs(db, body = {}, now = new Date().toISOString()) {
   switch (body.op) {
@@ -15,9 +18,8 @@ export async function figrefs(db, body = {}, now = new Date().toISOString()) {
       return { keys: results.map((r) => r.ref_key) };
     }
     case "add": {
-      const rows = (Array.isArray(body.refs) ? body.refs : [])
-        .filter((r) => r?.ref_key && /^\d{5}$/.test(String(r.model)) && VEC.test(String(r.vec ?? "")))
-        .slice(0, MAX_ADD);
+      const all = (Array.isArray(body.refs) ? body.refs : []).slice(0, MAX_ADD);
+      const rows = all.filter((r) => r?.ref_key && /^\d{5}$/.test(String(r.model)) && validVec(String(r.vec ?? "")));
       if (rows.length) {
         await db.batch(
           rows.map((r) =>
@@ -30,7 +32,7 @@ export async function figrefs(db, body = {}, now = new Date().toISOString()) {
           ),
         );
       }
-      return { added: rows.length };
+      return { added: rows.length, rejected: all.length - rows.length };
     }
     case "stats": {
       const { results } = await db.prepare("SELECT source, COUNT(*) n, COUNT(DISTINCT model) models FROM figure_refs GROUP BY source").all();
