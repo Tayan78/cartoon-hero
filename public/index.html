@@ -216,6 +216,7 @@
         </div>
         <div id="g-api" class="g-api" hidden>
           <p id="g-api-info" class="hint">Läggs ut direkt på Tradera med samma inställningar som exporten: Köp nu i 30 dagar, kategori, skick och frakt från ⚙︎ → Annonser, och annonsens id som referens.</p>
+          <label class="check"><input id="g-api-eu" type="checkbox"><span id="g-api-eu-label">Tillåt köpare i EU</span></label>
           <button id="g-api-publish" type="button" class="primary big">🚀 Publicera på Tradera</button>
           <p id="g-api-hint" class="hint"></p>
           <ul id="g-api-results" class="flags"></ul>
@@ -916,6 +917,10 @@
         <textarea id="s-schleich-shipping" rows="3" placeholder="vikt:fraktbolag:produkt:pris, …"></textarea>
       </label>
       <p class="hint">Från din egen ProLister-export (kolumnerna category, skick och shipping). Lämna tomt för att sätta i ProLister.</p>
+      <h3>Köpare i EU (publicering via Tradera API)</h3>
+      <p class="hint">Traderas fraktalternativ gäller bara inom Sverige. För köpare i Finland och övriga EU läggs "annat fraktsätt" till med ditt pris och din text. Välj per publicering i Klara.</p>
+      <label class="field"><span>Fraktpris till EU (kr)</span><input id="s-eu-cost" type="number" inputmode="numeric" min="0" placeholder="t.ex. 99"></label>
+      <label class="field"><span>Frakttext ({pris} byts mot priset)</span><input id="s-eu-text" type="text" maxlength="300"></label>
 
       <h3>Budget (startsidan)</h3>
       <p class="hint">Google visar inte saldot via API. Skriv in vad Google Cloud visar, så räknar appen med allt som körts efter avläsningen.</p>
