@@ -83,6 +83,8 @@ const ROW = (r, base) => ({
   purchase_id: r.purchase_id ?? null,
   source: r.source ?? "app",
   listing: parse(r.result, null),
+  tradera_item_id: r.tradera_item_id ?? null,
+  published_via: r.published_via ?? null,
 });
 
 async function get(db, id) {
@@ -270,6 +272,18 @@ export async function ads(env, body = {}) {
       const { results } = await db.prepare("SELECT id, name, created_at, count, csv FROM exports WHERE id = ?1").bind(Number(body.export_id) || 0).all();
       if (!results[0]) throw new Error("Exporten finns inte längre");
       return { export: results[0] };
+    }
+    case "one": {
+      const row = await get(db, id);
+      return { listing: row ? ROW(row, base) : null };
+    }
+    case "published": {
+      // Publicerad via Traderas API: Exporterad, med Tradera-annonsens id.
+      await db
+        .prepare("UPDATE ads SET status = 'Exporterad', exported_at = ?2, updated_at = ?2, tradera_item_id = ?3, published_via = 'api' WHERE id = ?1")
+        .bind(id, now(), body.item_id != null ? String(body.item_id) : null)
+        .run();
+      return { marked: true };
     }
     case "kinds": {
       // Appens annonser bakom dina Tradera-annonser (referensen): typ och modellnummer.
