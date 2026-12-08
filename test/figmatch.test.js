@@ -47,11 +47,14 @@ test("Matchning: kandidater med katalogens namn och fotots fingeravtryck", async
 test("Referenser i databasen: lägg till, hoppa över dåliga, nycklar och statistik", async () => {
   const db = fakeD1();
   const vec = vecToB64(unit(2));
-  const out = await figrefs(db, { op: "add", refs: [{ ref_key: "tradera:1", model: "13773", image_url: "x.jpg", vec }, { ref_key: "tradera:2", model: "abc", vec }, { ref_key: "tradera:3", model: "13773", vec: "kort" }] });
-  assert.equal(out.added, 1);
-  assert.deepEqual((await figrefs(db, { op: "keys", prefix: "tradera:" })).keys, ["tradera:1"]);
+  const vec768 = vecToB64(new Float32Array(768).fill(0.03));
+  assert.equal(vec768.length, 2048);
+  const out = await figrefs(db, { op: "add", refs: [{ ref_key: "tradera:1", model: "13773", image_url: "x.jpg", vec }, { ref_key: "tradera:2", model: "abc", vec }, { ref_key: "tradera:3", model: "13773", vec: "kort" }, { ref_key: "tradera:4", model: "13811", vec: vec768 }] });
+  assert.deepEqual([out.added, out.rejected], [2, 2], "bildmodellens 768 tal godtas");
+  assert.deepEqual((await figrefs(db, { op: "keys", prefix: "tradera:" })).keys.sort(), ["tradera:1", "tradera:4"]);
   const { refs } = await figrefs(db, { op: "list" });
   assert.deepEqual([refs[0].m, refs[0].u, refs[0].v], ["13773", "x.jpg", vec]);
+  assert.equal(b64ToVec(refs[1].v).length, 768);
 });
 
 test("Godkänd annons med modellnummer blir en referens (fotot i R2)", async () => {

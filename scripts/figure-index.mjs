@@ -73,6 +73,7 @@ const a = await loadAssets();
 const t0 = Date.now();
 let batch = [];
 let added = 0;
+let rejected = 0;
 let failed = 0;
 for (const [i, t] of queue.entries()) {
   try {
@@ -84,10 +85,17 @@ for (const [i, t] of queue.entries()) {
     failed++;
   }
   if (batch.length >= 100 || (i === queue.length - 1 && batch.length)) {
-    added += (await api({ op: "add", refs: batch })).added;
+    const r = await api({ op: "add", refs: batch });
+    added += r.added;
+    rejected += r.rejected ?? 0;
+    if (r.rejected) console.log(`⚠️ databasen avvisade ${r.rejected} av ${batch.length} (fingeravtryck ${batch[0].vec.length} tecken)`);
     batch = [];
   }
   if (i % 250 === 0) console.log(`${i}/${queue.length} (${Math.round((Date.now() - t0) / 1000)} s)`);
 }
-console.log(`klart: ${added} tillagda, ${failed} bilder gick inte att hämta/läsa, ${Math.round((Date.now() - t0) / 1000)} s`);
+console.log(`klart: ${added} tillagda, ${rejected} avvisade, ${failed} bilder gick inte att hämta/läsa, ${Math.round((Date.now() - t0) / 1000)} s`);
 console.log("referenser:", JSON.stringify((await api({ op: "stats" })).stats));
+if (queue.length && !added) {
+  console.error("Inga referenser lades till – något är fel.");
+  process.exit(1);
+}
