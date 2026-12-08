@@ -76,6 +76,36 @@ export async function campaigns(db, body = {}, now = new Date().toISOString()) {
         .all();
       return { changes: results };
     }
+    case "stats_put": {
+      // Dagens visningar och bevakningar (skriver över samma dag).
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day)) ? String(body.day) : now.slice(0, 10);
+      const rows = (Array.isArray(body.rows) ? body.rows : []).filter((r) => r?.item_id).slice(0, 2000);
+      for (let i = 0; i < rows.length; i += 100) {
+        await db.batch(
+          rows.slice(i, i + 100).map((r) =>
+            db
+              .prepare(
+                `INSERT INTO own_item_stats (item_id, day, views, wishlist, price, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(item_id, day) DO UPDATE SET views = excluded.views, wishlist = excluded.wishlist, price = excluded.price, updated_at = excluded.updated_at`,
+              )
+              .bind(String(r.item_id), day, int(r.views), int(r.wishlist), int(r.price), now),
+          ),
+        );
+      }
+      return { saved: rows.length, day };
+    }
+    case "stats_since": {
+      // Läget för varje annons den senaste dagen på eller före `day` (t.ex. för 7 dagar sedan).
+      const day = String(body.day ?? "");
+      const { results } = await db
+        .prepare(
+          `SELECT s.item_id, s.day, s.views, s.wishlist, s.price FROM own_item_stats s
+           JOIN (SELECT item_id, MAX(day) AS d FROM own_item_stats WHERE day <= ?1 GROUP BY item_id) m ON m.item_id = s.item_id AND m.d = s.day`,
+        )
+        .bind(day)
+        .all();
+      return { stats: results };
+    }
     default:
       throw new Error("Okänd op");
   }

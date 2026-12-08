@@ -44,6 +44,10 @@ function fakeTradera(items) {
     let m;
     const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
     if (u.pathname === "/v4/listings/seller-items") return reply([...store.values()]);
+    if (u.pathname === "/v4/listings/seller-items/statistics") {
+      const ids = u.searchParams.get("itemIds").split(",");
+      return reply(ids.filter((id) => store.has(id)).map((id) => ({ itemId: Number(id), views: store.get(id).views ?? 0, wishlistCount: store.get(id).wish ?? 0 })));
+    }
     if ((m = u.pathname.match(/^\/v4\/listings\/items\/(\d+)$/))) return store.has(m[1]) ? reply(store.get(m[1])) : reply({ title: "Not found" }, 404);
     if ((m = u.pathname.match(/^\/v4\/listings\/items\/(\d+)\/price$/))) {
       const it = store.get(m[1]);
@@ -117,4 +121,26 @@ test("Kampanj: kräver kopplat konto och rimlig procent", async () => {
   const t = fakeTradera([item()]);
   await assert.rejects(applyCampaign({ percent: 80, items: [{ id: 1 }] }, deps(t)), /1 och 50/);
   await assert.rejects(applyCampaign({ percent: 10, items: [{ id: 1 }] }, { ...deps(t), own: async () => ({ auth: null }) }), /inte kopplat/);
+});
+
+test("Visningar och bevakningar: per annons, sparas per dag, utveckling mot för 7 dagar sedan", async () => {
+  process.env.TRADERA_APP_ID = "1";
+  process.env.TRADERA_APP_KEY = "k";
+  const t = fakeTradera([item({ id: 1, views: 100, wish: 2 }), item({ id: 2, views: 40, wish: 0 })]);
+  const db = fakeD1();
+  const d = deps(t, db);
+  const now = Date.parse("2026-12-08T10:00:00Z");
+  await campaigns(db, { op: "stats_put", day: "2026-12-01", rows: [{ item_id: "1", views: 60, wishlist: 1 }] });
+  const { items, stats_error } = await sellerItems({ ...d, now });
+  assert.equal(stats_error, null);
+  const one = items.find((i) => i.id === "1");
+  assert.deepEqual([one.views, one.wishlist, one.views_7d, one.wishlist_7d], [100, 2, 40, 1]);
+  assert.equal(items.find((i) => i.id === "2").views_7d, undefined, "ingen historik än");
+  const saved = await campaigns(db, { op: "stats_since", day: "2026-12-08" });
+  assert.deepEqual(saved.stats.map((r) => [r.item_id, r.day, r.views]).sort(), [["1", "2026-12-08", 100], ["2", "2026-12-08", 40]]);
+  // Tradera svarar inte på statistiken: annonserna kommer ändå, med en förklaring.
+  const broken = { ...d, fetchImpl: async (url, init) => (String(url).includes("statistics") ? new Response("{}", { status: 500 }) : t.fetchImpl(url, init)) };
+  const r = await sellerItems({ ...broken, now });
+  assert.equal(r.items.length, 2);
+  assert.match(r.stats_error, /500/);
 });

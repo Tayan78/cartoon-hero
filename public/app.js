@@ -3966,6 +3966,16 @@ function kFiltered() {
   const pmin = $("k-pmin").value === "" ? null : Number($("k-pmin").value);
   const pmax = $("k-pmax").value === "" ? null : Number($("k-pmax").value);
   const recent = $("k-recent").checked ? Date.now() - 7 * 86400000 : null;
+  const wish = Number($("k-wish").value) || 0;
+  const views = Number($("k-views").value) || 0;
+  const sort = {
+    days: (a, b) => (b.days ?? 0) - (a.days ?? 0),
+    wish: (a, b) => (b.wishlist ?? -1) - (a.wishlist ?? -1) || (b.views ?? 0) - (a.views ?? 0),
+    views: (a, b) => (b.views ?? -1) - (a.views ?? -1),
+    views7: (a, b) => (b.views_7d ?? -1) - (a.views_7d ?? -1),
+    cold: (a, b) => (a.wishlist ?? 99) - (b.wishlist ?? 99) || (b.views ?? 0) - (a.views ?? 0),
+    price: (a, b) => (b.price ?? 0) - (a.price ?? 0),
+  }[$("k-order").value];
   return kItems.filter(
     (it) =>
       kTypes.has(it.type) &&
@@ -3974,8 +3984,10 @@ function kFiltered() {
       it.restarts >= restarts &&
       (pmin == null || (it.price ?? 0) >= pmin) &&
       (pmax == null || (it.price ?? 0) <= pmax) &&
-      !(recent && it.lowered_at && Date.parse(it.lowered_at) > recent),
-  );
+      !(recent && it.lowered_at && Date.parse(it.lowered_at) > recent) &&
+      (it.wishlist ?? 0) >= wish &&
+      (it.views ?? 0) >= views,
+  ).sort(sort ?? (() => 0));
 }
 function kSelected() {
   const s = kSettings();
@@ -3999,6 +4011,33 @@ function renderCampaignMetrics() {
   $("k-m-restarts").textContent = kItems.filter((i) => i.restarts > 0).length;
   const lowered = kItems.filter((i) => i.lowered_at).length;
   $("k-m-lowered").textContent = lowered ? `${lowered} sänkta av kampanj` : "ingen sänkt än";
+  const withStats = kItems.filter((i) => i.views != null);
+  const total = (k) => withStats.reduce((a, i) => a + (i[k] ?? 0), 0);
+  $("k-m-views").textContent = withStats.length ? total("views").toLocaleString("sv-SE") : "–";
+  $("k-m-wish").textContent = withStats.length ? total("wishlist").toLocaleString("sv-SE") : "–";
+  const week = withStats.filter((i) => i.views_7d != null);
+  $("k-m-views-note").textContent = week.length ? `+${total("views_7d").toLocaleString("sv-SE")} senaste 7 dagarna` : withStats.length ? "utvecklingen syns om några dagar" : "";
+  $("k-m-wish-note").textContent = withStats.length ? `${withStats.filter((i) => i.wishlist > 0).length} annonser bevakas` : "";
+  renderInterest(withStats);
+}
+
+// Topplistor: mest bevakade, mest visade senaste veckan, och visningar utan bevakningar.
+function renderInterest(list) {
+  $("k-interest").hidden = !list.length;
+  if (!list.length) return;
+  const row = (it, value) => {
+    const li = document.createElement("li");
+    const a = Object.assign(document.createElement("a"), { href: it.link || "#", target: "_blank", rel: "noopener", textContent: it.title });
+    li.append(a, Object.assign(document.createElement("span"), { textContent: value }));
+    return li;
+  };
+  const top = (arr, n = 5) => arr.slice(0, n);
+  $("k-top-wish").replaceChildren(...top([...list].filter((i) => i.wishlist > 0).sort((a, b) => b.wishlist - a.wishlist)).map((i) => row(i, `♥ ${i.wishlist} · ${i.price ?? "–"} kr`)));
+  const byWeek = list.some((i) => i.views_7d != null) ? [...list].sort((a, b) => (b.views_7d ?? 0) - (a.views_7d ?? 0)) : [...list].sort((a, b) => b.views - a.views);
+  $("k-top-views").replaceChildren(...top(byWeek).map((i) => row(i, `👁 ${i.views_7d ?? i.views}`)));
+  $("k-top-cold").replaceChildren(...top([...list].filter((i) => i.wishlist === 0 && i.views >= 30).sort((a, b) => b.views - a.views)).map((i) => row(i, `👁 ${i.views} · ${i.price ?? "–"} kr`)));
+  if (!$("k-top-wish").children.length) $("k-top-wish").append(Object.assign(document.createElement("li"), { className: "hint", textContent: "Inga bevakningar just nu." }));
+  if (!$("k-top-cold").children.length) $("k-top-cold").append(Object.assign(document.createElement("li"), { className: "hint", textContent: "Inga annonser med många visningar utan bevakning." }));
 }
 
 function renderCampaignList() {
@@ -4023,7 +4062,7 @@ function renderCampaignList() {
       const info = Object.assign(document.createElement("a"), { className: "open", href: it.link || "#", target: "_blank", rel: "noopener" });
       if (it.thumb) info.append(Object.assign(document.createElement("img"), { src: it.thumb, alt: "", loading: "lazy" }));
       const text = Object.assign(document.createElement("div"), { className: "info" });
-      const meta = [it.type_label, `${it.days ?? "?"} d`, it.restarts ? `${it.restarts} omstart${it.restarts === 1 ? "" : "er"}` : null, it.lowered_at ? `sänkt ${new Date(it.lowered_at).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}` : null].filter(Boolean).join(" · ");
+      const meta = [it.views != null ? `👁 ${it.views}${it.views_7d ? ` (+${it.views_7d})` : ""} · ♥ ${it.wishlist}` : null, it.type_label, `${it.days ?? "?"} d`, it.restarts ? `${it.restarts} omstart${it.restarts === 1 ? "" : "er"}` : null, it.lowered_at ? `sänkt ${new Date(it.lowered_at).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}` : null].filter(Boolean).join(" · ");
       text.append(Object.assign(document.createElement("div"), { className: "name", textContent: it.title }), Object.assign(document.createElement("div"), { className: "line", textContent: meta }));
       info.append(text);
       const price = Object.assign(document.createElement("div"), { className: "k-price" });
@@ -4036,14 +4075,15 @@ function renderCampaignList() {
 }
 
 async function loadCampaignItems() {
-  $("k-status").textContent = "Hämtar dina annonser från Tradera…";
+  $("kc-status").textContent = "Hämtar dina annonser från Tradera…";
   try {
-    const { items = [] } = await campaignApi({ action: "items" });
+    const { items = [], stats_error } = await campaignApi({ action: "items" });
     kItems = items;
-    $("k-status").textContent = items.length ? "" : "Inga aktiva annonser hittades på ditt Tradera-konto.";
+    $("kc-status").textContent = items.length ? "" : "Inga aktiva annonser hittades på ditt Tradera-konto.";
+    $("k-stats-hint").textContent = stats_error ? `⚠️ Visningar och bevakningar kunde inte hämtas: ${stats_error}` : "Visningar och bevakningar från Tradera. Sparas varje natt, så att utvecklingen över tid syns.";
   } catch (err) {
     kItems = [];
-    $("k-status").textContent = `⚠️ ${err.message}`;
+    $("kc-status").textContent = `⚠️ ${err.message}`;
   }
   renderCampaignMetrics();
   renderCampaignList();
@@ -4054,6 +4094,8 @@ function kLabel(s) {
   if ($("k-q").value.trim()) parts.push(`”${$("k-q").value.trim()}”`);
   if (Number($("k-days").value)) parts.push(`ute ≥ ${$("k-days").value} d`);
   if (Number($("k-restarts").value)) parts.push(`omstart ≥ ${$("k-restarts").value}`);
+  if (Number($("k-wish").value)) parts.push(`♥ ≥ ${$("k-wish").value}`);
+  if (Number($("k-views").value)) parts.push(`👁 ≥ ${$("k-views").value}`);
   if ($("k-pmin").value || $("k-pmax").value) parts.push(`${$("k-pmin").value || 0}–${$("k-pmax").value || "∞"} kr`);
   if (kTypes.size < 3) parts.push([[3, "Köp nu"], [4, "butik"], [1, "auktion"]].filter(([t]) => kTypes.has(t)).map(([, l]) => l).join("+"));
   return parts.join(" · ");
@@ -4152,8 +4194,8 @@ function openCampaign() {
 }
 $("g-go-campaign").addEventListener("click", openCampaign);
 $("k-refresh").addEventListener("click", loadCampaignItems);
-for (const id of ["k-q", "k-days", "k-restarts", "k-pmin", "k-pmax", "k-pct", "k-floor"]) $(id).addEventListener("input", renderCampaignList);
-for (const id of ["k-recent", "k-nine"]) $(id).addEventListener("change", renderCampaignList);
+for (const id of ["k-q", "k-days", "k-restarts", "k-pmin", "k-pmax", "k-wish", "k-views", "k-pct", "k-floor"]) $(id).addEventListener("input", renderCampaignList);
+for (const id of ["k-recent", "k-nine", "k-order"]) $(id).addEventListener("change", renderCampaignList);
 for (const b of document.querySelectorAll("#k-types .chip")) {
   b.addEventListener("click", () => {
     const t = Number(b.dataset.type);
@@ -4191,7 +4233,7 @@ async function openModels() {
   const saved = store.get("models_filters", {});
   for (const id of M_FILTERS) if (saved[id] != null && $(id)) $(id).value = saved[id];
   if (mModels.length) return renderModels();
-  $("m-status").textContent = "Hämtar katalogen och försäljningen…";
+  $("mc-status").textContent = "Hämtar katalogen och försäljningen…";
   try {
     const { models = [], summary = {} } = await catalogApi({ action: "models" });
     mModels = models;
@@ -4199,9 +4241,9 @@ async function openModels() {
     const groups = [...new Set(models.map((m) => m.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, "sv"));
     $("m-group").replaceChildren(new Option("Alla", ""), ...groups.map((g) => new Option(g, g)));
     if (saved["m-group"]) $("m-group").value = saved["m-group"];
-    $("m-status").textContent = "";
+    $("mc-status").textContent = "";
   } catch (err) {
-    $("m-status").textContent = `⚠️ ${err.message}`;
+    $("mc-status").textContent = `⚠️ ${err.message}`;
   }
   renderModels();
 }
