@@ -17,10 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/shipping-options.mjs
-        env:
-          TRADERA_APP_ID: ${{ secrets.TRADERA_APP_ID }}
-          TRADERA_APP_KEY: ${{ secrets.TRADERA_APP_KEY }}
       - run: node scripts/probe-search.mjs
         env:
           TRADERA_APP_ID: ${{ secrets.TRADERA_APP_ID }}

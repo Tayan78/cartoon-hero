@@ -1,4 +1,7 @@
 // Traderas fraktalternativ från Sverige för Schleich-kategorin (bara läsning, inga hemligheter
+// Kör: lägg till ett steg "node scripts/shipping-options.mjs" med TRADERA_APP_ID/KEY i probe-search.yml och kör jobbet.
+// Resultat 2026-12-09: 129 produkter, alla med mottagarland SE – inget färdigt fraktalternativ
+// till Finland; "Alternative" (bolag 6, produkt 10) = annat fraktsätt med eget pris.
 // skrivs ut): vilka fraktbolag och produkter som finns till Finland, med vikt och pris.
 const BASE = process.env.TRADERA_BASE_URL || "https://api.tradera.com";
 const url = `${BASE}/v4/reference-data/shipping-options?fromCountryCodes=SE&categoryIds=1000532`;
