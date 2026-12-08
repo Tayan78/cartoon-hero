@@ -695,7 +695,7 @@
         <button type="button" class="chip" data-a="seller">Konkurrenter</button>
         <button type="button" class="chip on" data-a="models">Modeller</button>
       </div>
-      <p id="m-status" class="hint"></p>
+      <p id="mc-status" class="hint"></p>
       <div id="m-metrics" class="metrics" hidden>
         <div class="metric"><span class="metric-label">I katalogen</span><span id="m-k-catalog" class="metric-value big-number">–</span><span id="m-k-types" class="metric-note"></span></div>
         <div class="metric"><span class="metric-label">Har sålts</span><span id="m-k-sold" class="metric-value big-number">–</span><span id="m-k-sold-note" class="metric-note"></span></div>
@@ -745,14 +745,22 @@
         <h3>Dina aktiva annonser</h3>
         <button id="k-refresh" type="button" class="secondary">↻</button>
       </div>
-      <p id="k-status" class="hint"></p>
+      <p id="kc-status" class="hint"></p>
       <div id="k-metrics" class="metrics" hidden>
         <div class="metric"><span class="metric-label">Aktiva</span><span id="k-m-count" class="metric-value big-number">–</span><span id="k-m-types" class="metric-note"></span></div>
         <div class="metric"><span class="metric-label">Utlagt värde</span><span id="k-m-value" class="metric-value big-number">–</span><span id="k-m-avg" class="metric-note"></span></div>
         <div class="metric"><span class="metric-label">Dagar ute</span><span id="k-m-days" class="metric-value big-number">–</span><span id="k-m-old" class="metric-note"></span></div>
         <div class="metric"><span class="metric-label">Omstartade</span><span id="k-m-restarts" class="metric-value big-number">–</span><span id="k-m-lowered" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Visningar</span><span id="k-m-views" class="metric-value big-number">–</span><span id="k-m-views-note" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Bevakningar</span><span id="k-m-wish" class="metric-value big-number">–</span><span id="k-m-wish-note" class="metric-note"></span></div>
       </div>
-      <p class="hint">Tradera visar inte visningar eller bevakningar i sitt API – urvalet görs på dagar ute, omstarter, typ och pris.</p>
+      <p id="k-stats-hint" class="hint"></p>
+
+      <div id="k-interest" class="k-interest" hidden>
+        <div><h3>Mest bevakade</h3><ol id="k-top-wish" class="k-top"></ol></div>
+        <div><h3>Mest visade senaste 7 dagarna</h3><ol id="k-top-views" class="k-top"></ol></div>
+        <div><h3>Visas men ingen bevakar</h3><p class="hint">Många visningar, inga bevakningar – priset kan vara för högt.</p><ol id="k-top-cold" class="k-top"></ol></div>
+      </div>
 
       <h3>Urval</h3>
       <label class="field"><span>Sök i rubriken</span><input id="k-q" type="search" placeholder="t.ex. sadel" autocapitalize="off"></label>
@@ -761,7 +769,17 @@
         <label class="field"><span>Omstarter minst</span><input id="k-restarts" type="number" inputmode="numeric" min="0" placeholder="0"></label>
         <label class="field"><span>Pris från (kr)</span><input id="k-pmin" type="number" inputmode="numeric" min="0"></label>
         <label class="field"><span>Pris till (kr)</span><input id="k-pmax" type="number" inputmode="numeric" min="0"></label>
+        <label class="field"><span>Bevakningar minst</span><input id="k-wish" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+        <label class="field"><span>Visningar minst</span><input id="k-views" type="number" inputmode="numeric" min="0" placeholder="0"></label>
       </div>
+      <label class="field"><span>Sortera</span><select id="k-order">
+        <option value="days">Längst ute först</option>
+        <option value="wish">Flest bevakningar</option>
+        <option value="views">Flest visningar</option>
+        <option value="views7">Flest visningar senaste 7 dagarna</option>
+        <option value="cold">Visningar utan bevakningar</option>
+        <option value="price">Högst pris</option>
+      </select></label>
       <div id="k-types" class="chips wrap" aria-label="Typ">
         <button type="button" class="chip on" data-type="3">Köp nu</button>
         <button type="button" class="chip on" data-type="4">Butik</button>

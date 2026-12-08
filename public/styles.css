@@ -609,3 +609,10 @@ button:disabled { opacity: .4; }
 .part-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .part-card .tag { position: absolute; top: 10px; left: 10px; background: var(--accent); color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 6px; }
 .fig-noimg { width: 100%; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border-radius: 6px; color: var(--muted); font-weight: 600; }
+
+/* Kampanj: intresse (visningar och bevakningar) */
+.k-interest { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.k-interest h3 { margin: 0 0 6px; font-size: 16px; }
+.k-top { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.k-top li a { color: var(--text); text-decoration: none; }
+.k-top li span { display: block; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
