@@ -608,3 +608,4 @@ button:disabled { opacity: .4; }
 .part-card small { font-size: 11px; color: var(--muted); }
 .part-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .part-card .tag { position: absolute; top: 10px; left: 10px; background: var(--accent); color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 6px; }
+.fig-noimg { width: 100%; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border-radius: 6px; color: var(--muted); font-weight: 600; }

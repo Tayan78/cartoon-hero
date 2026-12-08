@@ -101,6 +101,15 @@ test("berikning övrigt: AI:n skriver enligt prompten, servern rensar och avslut
   assert.ok(l.fixes.length >= 2);
 });
 
+test("berikning Schleich: liknande figurer och fotots fingeravtryck följer med annonsen", async () => {
+  const figures = async () => ({ candidates: [{ model: "13695", score: 0.9, image: "a.jpg", name: "Pinto åring" }], vec: "AAAA" });
+  const l = await researchListing({ images: [{ mediaType: "image/jpeg", data: "" }] }, { ...deps, figures });
+  assert.deepEqual([l.fig_candidates[0].model, l.fig_vec], ["13695", "AAAA"]);
+  const broken = await researchListing({ images: [{ mediaType: "image/jpeg", data: "" }] }, { ...deps, figures: async () => { throw new Error("modellen saknas"); } });
+  assert.deepEqual(broken.fig_candidates, []);
+  assert.ok(broken.flags.some((f) => /Bildjämförelsen kunde inte göras/.test(f)), "annonsen blir klar ändå");
+});
+
 test("berikning med valt modellnummer: numret räknas som bekräftat av dig", async () => {
   const l = await researchListing({ images: [{ mediaType: "image/jpeg", data: "" }], confirmed: "13803" }, deps);
   assert.equal(l.confirmed, "13803");

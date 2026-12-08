@@ -1,5 +1,6 @@
 // Dina annonser i databasen och bilderna i R2. Spärrar så att inget går över det
 // som ingår i Cloudflares betalplan (R2: 10 GB och 1 miljon skrivningar per månad).
+import { addOwnRefs } from "./figrefs.js";
 import { addUsage } from "./monitor.js";
 
 export const R2_MAX_BYTES = 8 * 1024 ** 3; // stoppa vid 8 GB (10 GB ingår)
@@ -180,6 +181,8 @@ export async function ads(env, body = {}) {
         .prepare(`UPDATE ads SET ${sets.map((k, i) => `${map[k] ?? k} = ?${i + 2}`).join(", ")}, updated_at = ?${sets.length + 2} WHERE id = ?1`)
         .bind(id, ...values, now())
         .run();
+      // Godkänd med modellnummer: fotot blir en referens för figurigenkänningen.
+      if (f.status === "Godkänd") await addOwnRefs(env, [id]).catch(() => 0);
       return { updated: true };
     }
     case "approve": {
@@ -190,6 +193,7 @@ export async function ads(env, body = {}) {
             db.prepare("UPDATE ads SET status = 'Godkänd', in_inventory = 1, confirmed = COALESCE(?2, confirmed), updated_at = ?3 WHERE id = ?1 AND status = 'Klar'").bind(String(i.id), i.confirmed ? String(i.confirmed) : null, now()),
           ),
         );
+        await addOwnRefs(env, items.map((i) => i.id)).catch(() => 0);
       }
       return { approved: items.length };
     }

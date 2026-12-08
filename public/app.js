@@ -1562,6 +1562,7 @@ function openReview(id) {
   partExtra = [];
   $("v-candidates").className = "chips wrap";
   renderCandidates();
+  renderFigCandidates();
   $("v-title").value = l.title || "";
   $("v-desc").value = l.description || "";
   $("v-price").value = l.price || "";
@@ -1598,6 +1599,61 @@ function openReview(id) {
   $("v-hint").textContent = "";
   show("review");
 }
+
+// Liknande figurer: bildjämförelse mot Tradera-bilder och dina godkända annonser.
+// Ett tryck byter modell och fyller i katalogens rubrik; priset hämtas på nytt bara om du vill.
+function renderFigCandidates() {
+  const list = isPartListing(reviewing) ? [] : reviewing.listing?.fig_candidates ?? [];
+  $("v-figs-wrap").hidden = !list.length;
+  if (!list.length) return;
+  const used = reviewing.listing?.article?.number ?? "";
+  $("v-figs").replaceChildren(
+    ...list.map((c) => {
+      const on = c.model === reviewConfirmed;
+      const card = Object.assign(document.createElement("button"), { type: "button", className: `part-card${on ? " on" : ""}` });
+      const img = c.image ? Object.assign(document.createElement("img"), { src: c.image, alt: c.name || c.model, loading: "lazy" }) : Object.assign(document.createElement("div"), { className: "fig-noimg", textContent: c.model });
+      card.append(
+        img,
+        Object.assign(document.createElement("strong"), { textContent: `${on ? "✓ " : ""}${c.name || "Okänt namn"}` }),
+        Object.assign(document.createElement("small"), { textContent: `${c.model}${c.years ? ` · ${c.years}` : ""} · ${c.own ? "ditt foto" : "Tradera"}` }),
+      );
+      if (c.model === used) card.append(Object.assign(document.createElement("span"), { className: "tag", textContent: "I texten" }));
+      card.addEventListener("click", () => selectFigure(c));
+      return card;
+    }),
+  );
+  const top = list[0];
+  $("v-figs-hint").textContent =
+    top.model === used ? "Bilden liknar mest samma modell som texten bygger på." : `Bilden liknar mest ${top.model}${top.name ? ` (${top.name})` : ""} – texten bygger på ${used || "inget nummer"}. Jämför och tryck på rätt.`;
+  $("v-figs-reprice").hidden = true;
+}
+
+function selectFigure(c) {
+  const used = reviewing.listing?.article?.number ?? "";
+  reviewConfirmed = c.model;
+  if (c.model !== used && c.title_sv) {
+    // Katalogens rubrik; texten börjar med rubriken (fast mall för Schleich) och följer med.
+    const old = $("v-title").value;
+    $("v-title").value = c.title_sv;
+    $("v-title-count").textContent = `${c.title_sv.length}/80`;
+    if (old && $("v-desc").value.includes(old)) $("v-desc").value = $("v-desc").value.split(old).join(c.title_sv);
+  }
+  renderCandidates();
+  renderFigCandidates();
+  if (c.model !== used) {
+    $("v-figs-hint").textContent = `Bytt till ${c.model}.${c.title_sv ? " Rubriken kommer från katalogen." : " Katalogen saknar rubrik – skriv den själv eller hämta text på nytt."} Priset bygger fortfarande på ${used || "förra förslaget"}.`;
+    $("v-figs-reprice").textContent = `Hämta pris och text för ${c.model}`;
+    $("v-figs-reprice").hidden = false;
+  }
+}
+$("v-figs-reprice").addEventListener("click", async () => {
+  try {
+    await listingsApi({ action: "requeue", id: reviewing.id, confirmed: reviewConfirmed });
+    openGroups();
+  } catch (err) {
+    $("v-figs-hint").textContent = `⚠️ ${err.message}`;
+  }
+});
 
 // Modellnummer: inget räknas som bekräftat förrän du trycker.
 function renderCandidates() {
