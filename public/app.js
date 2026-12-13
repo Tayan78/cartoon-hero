@@ -17,6 +17,7 @@ const DEFAULT_SETTINGS = {
     schleich_condition: "Gott skick",
     schleich_shipping: "0.5:2:101:49,0.5:19:100:49,0.5:12:22:59,0.5:12:33:59,0.5:7:1:49,0.5:19:101:49",
     eu_shipping_cost: 0,
+    eu_default: false,
     eu_shipping_text: "Frakt till Finland och övriga EU: {pris} kr, spårbart. Skickas inom 2 vardagar.",
   },
   decision: { min_profit: 100, min_multiple: 2, big_buy: 200, small_green: 2, small_yellow: 1.3, small_price: 100, small_brands: ["Schleich"] },
@@ -1954,6 +1955,7 @@ function openSettings(message = "") {
   $("s-schleich-shipping").value = s.listing.schleich_shipping;
   $("s-eu-cost").value = s.listing.eu_shipping_cost || "";
   $("s-eu-text").value = s.listing.eu_shipping_text ?? "";
+  $("s-eu-default").checked = Boolean(s.listing.eu_default);
   $("s-vision").checked = s.vision;
   $("s-gemini").checked = s.gemini;
   $("s-mode").value = s.mode;
@@ -2312,6 +2314,7 @@ $("btn-settings-save").addEventListener("click", () => {
   s.listing.schleich_shipping = $("s-schleich-shipping").value.replace(/\s+/g, "");
   s.listing.eu_shipping_cost = Math.max(0, Math.round(Number($("s-eu-cost").value) || 0));
   s.listing.eu_shipping_text = $("s-eu-text").value.trim() || s.listing.eu_shipping_text;
+  s.listing.eu_default = $("s-eu-default").checked;
   s.decision.small_brands = $("s-small-brands").value.split(",").map((b) => b.trim()).filter(Boolean);
   store.set("settings", s);
   $("s-test").textContent = "Sparat.";
@@ -4541,6 +4544,8 @@ $("md-to-campaign").addEventListener("click", () => openCampaign("hub", { catego
 // Valet sparas. API:et lägger ut godkända Tradera-annonser en i taget, med samma
 // inställningar som exporten. Kräver annonser i databasen och ett kopplat konto.
 let pubMode = store.get("pub_mode", "prolister") === "api" ? "api" : "prolister";
+var euTouched = false; // du har själv ändrat EU-rutan (annars följer den standardinställningen)
+$("g-api-eu").addEventListener("change", () => (euTouched = true));
 const pubSkip = new Set(); // godkända annonser du avmarkerat (gäller både API och ProLister)
 const pubCandidates = () => sentListings.filter((l) => l.status === "Godkänd" && (l.channel || "Tradera") === "Tradera" && !l.tradera_item_id);
 const pubSelected = () => pubCandidates().filter((l) => !pubSkip.has(l.id));
@@ -4567,6 +4572,7 @@ function renderPublishChoice() {
   $("g-api-eu-label").textContent = euCost ? `Tillåt köpare i EU (frakt ${euCost} kr)` : "Tillåt köpare i EU – ange fraktpris under ⚙︎ → Annonser";
   $("g-api-eu").disabled = !euCost;
   if (!euCost) $("g-api-eu").checked = false;
+  else if (!euTouched) $("g-api-eu").checked = Boolean(getSettings().listing?.eu_default);
   const n = sel.length;
   $("g-api-publish").disabled = !adsDb() || !n;
   $("g-api-publish").textContent = n ? `🚀 Publicera ${n} ${n === 1 ? "annons" : "annonser"} på Tradera` : "🚀 Publicera på Tradera";
