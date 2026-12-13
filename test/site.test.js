@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildProduct, buildSite, finnishName, siteCategory, slugify } from "../lib/site/model.js";
-import { buildFiles } from "../lib/site/build.js";
+import { buildFiles, noDash } from "../lib/site/build.js";
 import { dateText, esc, priceText, searchIndex } from "../lib/site/render.js";
 import { handleGo } from "../worker/src/go.js";
 import { fakeD1 } from "./helpers/fake-d1.js";
@@ -31,14 +31,14 @@ const data = {
 test("finska namn: ras + kön från ordlistan, namngivna figurer", () => {
   assert.equal(finnishName(FELL, names), "Fellponi ori Cash");
   assert.equal(finnishName({ ...ANDA, sex_age: "mare" }, names), "Andalusian hevonen, tamma");
-  assert.equal(slugify("Schleich 13739 Fellponi ori (2013–2016)"), "schleich-13739-fellponi-ori-2013-2016");
+  assert.equal(slugify("Schleich 13739 Fellponi ori (2013-2016)"), "schleich-13739-fellponi-ori-2013-2016");
   assert.equal(slugify("Ryttare & häst åäö"), "ryttare-hast-aao");
 });
 
 test("produkt: finsk sida bara när annonsen är öppen för EU", () => {
   const fell = buildProduct(data.listings[0], FELL, names);
-  assert.equal(fell.langs.fi.title, "Schleich 13739 Fellponi ori Cash (2013–2016)");
-  assert.equal(fell.langs.sv.title, "Schleich 13739 Fellponny hingst (2013–2016)");
+  assert.equal(fell.langs.fi.title, "Schleich 13739 Fellponi ori Cash (2013-2016)");
+  assert.equal(fell.langs.sv.title, "Schleich 13739 Fellponny hingst (2013-2016)");
   assert.equal(fell.langs.fi.path, "/fi/hevoset/schleich-13739-fellponi-ori-cash-765158493/");
   assert.equal(fell.ship_fi, 79);
   assert.equal(fell.category, "hevoset");
@@ -129,4 +129,23 @@ test("sök och filter: index med alias, kön och nummer; filterknappar och meny"
   assert.ok(cat.includes('data-breed="fellponi"'));
   assert.ok(files["sv/hastar/index.html"].includes('id="sort"') && files["sv/hastar/index.html"].includes('data-group="breed"'));
   assert.ok(searchIndex(sites.sv, "sv", 11).every((x) => x.p.endsWith(" kr")));
+});
+
+test("inga tankstreck någonstans på sajten", () => {
+  const withDash = { ...data, listings: [...data.listings, L({ id: "700000010", title: "Schleich sadel och träns – Brun (2004—2010)", model: null, accepted: 4, description: "Fin – nästan ny" })] };
+  const { files } = buildFiles(withDash, names, cfg);
+  for (const [f, body] of Object.entries(files)) assert.ok(!/[–—]/.test(body), f);
+  assert.equal(noDash("träns – Brun (2004—2010)"), "träns, Brun (2004-2010)");
+  assert.ok(files["sv/hastar/index.html"].includes('class="chips fold"') && files["sv/hastar/index.html"].includes('class="foldbtn"'));
+});
+
+test("strukturerad data: giltig JSON, produkt + brödsmulor + lista + FAQ", () => {
+  const { files } = buildFiles(data, names, cfg);
+  const types = new Set();
+  for (const [f, body] of Object.entries(files)) {
+    if (!f.endsWith(".html")) continue;
+    for (const m of body.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)) types.add(JSON.parse(m[1])["@type"]);
+  }
+  for (const t of ["Product", "BreadcrumbList", "ItemList", "WebSite", "Organization", "FAQPage"]) assert.ok(types.has(t), t);
+  assert.ok(files["fi/tietoa/index.html"].includes("Usein kysyttyä") && files["sv/om/index.html"].includes("Vanliga frågor"));
 });

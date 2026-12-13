@@ -89,6 +89,16 @@ await pool(listings, 6, async (l) => {
       saved++;
     } catch {}
   }
+  // Mindre bild till figurkorten (Traderas "preview"-format av första bilden).
+  if (l.image_links[0]) {
+    try {
+      const r = await fetch(l.image_links[0].replace("/images/", "/preview/"), { signal: AbortSignal.timeout(20000) });
+      if (r.ok) {
+        writeFileSync(`site/dist/img/${l.id}/c.jpg`, Buffer.from(await r.arrayBuffer()));
+        l.thumb = `/img/${l.id}/c.jpg`;
+      }
+    } catch {}
+  }
   delete l.image_links;
 });
 console.log("bilder", saved);
