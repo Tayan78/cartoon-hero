@@ -108,6 +108,31 @@
     });
   }
 
+  // --- Infällda rader (hästraserna på startsidan): visa data-rows rader, resten via knappen ---
+  for (const box of document.querySelectorAll(".fold")) {
+    const btn = box.nextElementSibling;
+    const rows = Number(box.dataset.rows) || 3;
+    const tops = [...new Set([...box.children].map((c) => c.offsetTop))];
+    if (tops.length <= rows || !btn) continue;
+    const limit = tops[rows] - tops[0] - 8; // .fold är position:relative, så offsetTop räknas från rutan
+    const close = () => {
+      box.style.maxHeight = `${limit}px`;
+      box.classList.add("folded");
+      btn.textContent = btn.dataset.more;
+      btn.setAttribute("aria-expanded", "false");
+    };
+    close();
+    btn.hidden = false;
+    btn.addEventListener("click", () => {
+      if (box.classList.contains("folded")) {
+        box.style.maxHeight = "";
+        box.classList.remove("folded");
+        btn.textContent = btn.dataset.less;
+        btn.setAttribute("aria-expanded", "true");
+      } else close();
+    });
+  }
+
   // --- Prickar under galleriet (bläddra med fingret) ---
   const gal = document.querySelector(".gal");
   const dots = document.querySelectorAll(".dots span");
