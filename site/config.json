@@ -1,0 +1,21 @@
+{
+  "_note": "Inställningar för Finlandssajten (fas 1). Ändras här tills de finns i appen.",
+  "name": "Figuuritalli",
+  "project": "figuuritalli",
+  "base_url": "https://figuuritalli.pages.dev",
+  "index": false,
+  "go_url": "https://loppis-bevakning.loppis.workers.dev/go",
+  "eur_fallback": 11.5,
+  "sold_days": 120,
+  "max_images": 5,
+  "tradera": { "alias": "Joulupukkin", "user_id": 2898036 },
+  "vinted": {
+    "user": "tayan78",
+    "url": "https://www.vinted.se/member/154696560",
+    "rating": 5.0,
+    "reviews": 573,
+    "positive": 571,
+    "sold": 1238,
+    "updated": "2026-12-13"
+  }
+}
