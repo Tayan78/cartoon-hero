@@ -70,6 +70,7 @@ h2{font-size:21px;line-height:1.2;margin:28px 0 12px}
 .quotes small{display:block;color:var(--soft);font-size:13px}
 .ticks{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:15px}
 .ticks li::before{content:"✓ ";color:var(--green);font-weight:800}
+.protect{font-size:14px;font-weight:600}
 .facts{width:100%;border-collapse:collapse;font-size:15px}
 .facts th{text-align:left;font-weight:500;color:var(--soft);padding:9px 12px 9px 0;width:44%;vertical-align:top}
 .facts td{padding:9px 0;font-weight:600}
