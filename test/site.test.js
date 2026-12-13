@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildProduct, buildSite, finnishName, siteCategory, slugify } from "../lib/site/model.js";
 import { buildFiles } from "../lib/site/build.js";
-import { dateText, esc } from "../lib/site/render.js";
+import { dateText, esc, priceText, searchIndex } from "../lib/site/render.js";
 import { handleGo } from "../worker/src/go.js";
 import { fakeD1 } from "./helpers/fake-d1.js";
 
@@ -58,7 +58,10 @@ test("sajten: sidor, hreflang, såld utan köpknapp, noindex innan lansering", (
   const fi = files["fi/hevoset/schleich-13739-fellponi-ori-cash-765158493/index.html"];
   assert.ok(fi.includes('hreflang="sv"') && fi.includes('hreflang="fi"'));
   assert.ok(fi.includes("Saatavilla 3.2.2027 asti"));
-  assert.ok(fi.includes("Toimitus Suomeen 79 kr (noin 7 €)"));
+  assert.ok(fi.includes("Toimitus Suomeen n. 7,20 € (79 SEK)"));
+  assert.ok(fi.includes("<b>n. 9,00 €</b><span>(99 SEK)</span>"));
+  assert.ok(fi.includes("Ruotsin kruunuina (SEK)"));
+  assert.ok(files["sv/hastar/schleich-13739-fellponny-hingst-765158493/index.html"].includes("<b>99 kr</b>"));
   assert.ok(fi.includes("/go/765158493?l=fi"));
   assert.ok(fi.includes("(153)") && fi.includes("(573)"));
   assert.ok(fi.includes("Otroligt välpackat"));
@@ -82,7 +85,7 @@ test("escape och datum", () => {
   assert.equal(dateText("2027-02-03T21:22:00", "fi"), "3.2.2027");
   assert.equal(dateText("2027-02-03T21:22:00", "sv"), "3 februari 2027");
   const evil = { ...data, listings: [L({ id: "700000009", title: "<script>alert(1)</script>", model: null, accepted: 4 })] };
-  const html = Object.values(buildFiles(evil, names, cfg).files).join("");
+  const html = Object.entries(buildFiles(evil, names, cfg).files).filter(([f]) => f.endsWith(".html")).map(([, v]) => v).join("");
   assert.ok(!html.includes("<script>alert"));
 });
 
@@ -105,4 +108,25 @@ test("köpknappen /go räknar klick och skickar bara till tradera.com", async ()
   assert.equal(r.headers.get("Location"), "https://www.tradera.com/");
   const rows = (await db.prepare("SELECT item_id, lang, clicks FROM site_clicks ORDER BY item_id").all()).results;
   assert.deepEqual(rows.map((x) => [x.item_id, x.lang, x.clicks]), [["765158493", "fi", 2], ["765158494", "fi", 1]]);
+});
+
+test("pris: euro först på finska (tiotal cent), kronor på svenska", () => {
+  assert.equal(priceText(99, 11.2785, "fi"), "n. 8,80 € (99 SEK)");
+  assert.equal(priceText(1250, 11.2785, "fi"), "n. 110,80 € (1250 SEK)");
+  assert.equal(priceText(99, 11.2785, "sv"), "99 kr");
+});
+
+test("sök och filter: index med alias, kön och nummer; filterknappar och meny", () => {
+  const { files, sites } = buildFiles(data, names, cfg);
+  const idx = JSON.parse(files["fi/search.json"]);
+  const fell = idx.find((x) => x.m === "13739");
+  assert.ok(fell.k.includes("fellponi") && fell.k.includes("ori") && fell.k.includes("fellponny") && fell.k.includes("cash"));
+  assert.equal(fell.p, "n. 9,00 € (99 SEK)");
+  assert.equal(idx.length, sites.fi.active.length);
+  assert.ok(files["fi/haku/index.html"].includes('id="sres"') && files["sv/sok/index.html"]);
+  const cat = files["fi/hevoset/index.html"];
+  assert.ok(cat.includes('class="menu"') && cat.includes('aria-current="page"'));
+  assert.ok(cat.includes('data-breed="fellponi"'));
+  assert.ok(files["sv/hastar/index.html"].includes('id="sort"') && files["sv/hastar/index.html"].includes('data-group="breed"'));
+  assert.ok(searchIndex(sites.sv, "sv", 11).every((x) => x.p.endsWith(" kr")));
 });

@@ -6,12 +6,16 @@ import { buildFiles } from "../lib/site/build.js";
 
 const read = (p) => JSON.parse(readFileSync(p, "utf8"));
 const data = read(process.argv[2] ?? "site/build/data.json");
-const { files, urls, sites } = buildFiles(data, read("site/fi-names.json"), read("site/config.json"));
+// SITE_PREVIEW=1: förhandsversionen är alltid dold för sökmotorer, och köpknappen går
+// direkt till Tradera (klicken räknas bara på den riktiga sajten).
+const cfg = { ...read("site/config.json"), ...(process.env.SITE_PREVIEW ? { index: false, go_url: null } : {}) };
+const { files, urls, sites } = buildFiles(data, read("site/fi-names.json"), cfg);
 for (const [path, body] of Object.entries(files)) {
   const out = join("site/dist", path);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, body);
 }
 mkdirSync("site/dist/assets", { recursive: true });
-copyFileSync("site/assets/site.css", "site/dist/assets/site.css");
+for (const f of ["site.css", "site.js"]) copyFileSync(`site/assets/${f}`, `site/dist/assets/${f}`);
+if (process.env.SITE_PREVIEW) writeFileSync("site/dist/_headers", files._headers + "/*\n  X-Robots-Tag: noindex, nofollow\n");
 console.log(`sidor ${Object.keys(files).length}, i sitemap ${urls.length}, fi-produkter ${sites.fi.products.length}, sv-produkter ${sites.sv.products.length}`);
