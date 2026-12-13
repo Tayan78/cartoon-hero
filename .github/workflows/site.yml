@@ -13,6 +13,13 @@ on:
       - lib/site/**
       - scripts/site-*.mjs
       - .github/workflows/site.yml
+  # På PR: hämta och bygg med riktig data men publicera inte (provkörning).
+  pull_request:
+    paths:
+      - site/**
+      - lib/site/**
+      - scripts/site-*.mjs
+      - .github/workflows/site.yml
   workflow_dispatch:
 
 permissions:
@@ -42,9 +49,11 @@ jobs:
           TRADERA_APP_ID: ${{ secrets.TRADERA_APP_ID }}
           TRADERA_APP_KEY: ${{ secrets.TRADERA_APP_KEY }}
       - name: Bygg sidorna
-        run: node scripts/site-build.mjs
+        run: node scripts/site-build.mjs && find site/dist -name '*.html' | wc -l && du -sh site/dist
       # Projektet skapas första gången (finns det redan går steget vidare).
       - name: Pages-projektet
+        if: github.event_name != 'pull_request'
         run: npx --yes wrangler@4.150.0 pages project create "$(node -p 'require("./site/config.json").project')" --production-branch=main || true
       - name: Publicera
+        if: github.event_name != 'pull_request'
         run: npx --yes wrangler@4.150.0 pages deploy site/dist --project-name="$(node -p 'require("./site/config.json").project')" --branch=main --commit-dirty=true
