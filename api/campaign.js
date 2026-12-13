@@ -26,7 +26,7 @@ export async function POST(request) {
         return json({ ok: true, ...res });
       }
       case "publish": // en godkänd annons direkt på Tradera (i stället för ProLister-exporten)
-        return json({ ok: true, ...(await publishAd(String(body.id ?? ""), { settings: body.settings ?? {}, origin: new URL(request.url).origin })) });
+        return json({ ok: true, ...(await publishAd(String(body.id ?? ""), { settings: body.settings ?? {}, eu: body.eu === true, origin: new URL(request.url).origin })) });
       case "dashboard":
         return json({ ok: true, ...(await ownDashboard()) });
       case "apply":
