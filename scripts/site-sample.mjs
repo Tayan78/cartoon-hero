@@ -4,7 +4,7 @@ const q = (sql) => JSON.parse(execFileSync("npx", ["--yes", "wrangler@4.150.0", 
 const act = q(`SELECT id,title,model_number,price,type,shipping,condition,url,end_at,image_count FROM listings WHERE seller='Joulupukkin' AND status='Aktiv' ORDER BY price DESC`);
 console.log("AKTIVA", act.length);
 for (const r of act) console.log([r.id, r.model_number, r.price, r.type, r.shipping, r.image_count, r.end_at, r.title].join(" | "));
-const pick = act.filter((r) => /^\d{5}$/.test(r.model_number ?? "") && /häst|hingst|sto\b|föl|ponny|valack/i.test(r.title)).slice(0, 4);
+const pick = act.filter((r) => r.id === "765158493");
 for (const p of pick) {
   const d = q(`SELECT raw, description, condition, url FROM listings WHERE id='${p.id}'`)[0];
   console.log("\n=== DETALJ", p.id, p.title);
