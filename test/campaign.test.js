@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyCampaign, checkQueued, lowerPrice, normalizeItem, plan, sellerItems, undoCampaign } from "../lib/campaign.js";
+import { applyCampaign, checkQueued, lowerPrice, normalizeItem, ownDashboard, plan, sellerItems, undoCampaign } from "../lib/campaign.js";
 import { campaigns } from "../worker/src/campaigns.js";
 import { fakeD1 } from "./helpers/fake-d1.js";
 
@@ -143,4 +143,20 @@ test("Visningar och bevakningar: per annons, sparas per dag, utveckling mot för
   const r = await sellerItems({ ...broken, now });
   assert.equal(r.items.length, 2);
   assert.match(r.stats_error, /500/);
+});
+
+test("Mina annonser: försäljningen räknas, och ett fel visas som fel (inte som 0 sålda)", async () => {
+  process.env.TRADERA_APP_ID = "1";
+  process.env.TRADERA_APP_KEY = "k";
+  const t = fakeTradera([item({ id: 1 })]);
+  const base = deps(t);
+  const categories = { kinds: async () => ({ kinds: [] }), catalog: async () => ({ found: {} }) };
+  const sale = { item_id: "9", title: "Schleich Arabhingst 13811", unit_price: 69, quantity: 1, at: new Date().toISOString() };
+  let calls = 0;
+  const own = async (b) => (b.op === "sales_since" ? (calls++ ? { sales: [sale] } : Promise.reject(new Error("tillfälligt"))) : base.own(b));
+  const ok = await ownDashboard({ ...base, own, categories });
+  assert.equal(ok.summary.all.sold, 1);
+  assert.equal(ok.sales_error, null);
+  const broken = await ownDashboard({ ...base, own: async (b) => (b.op === "sales_since" ? Promise.reject(new Error("Databasen: 500")) : base.own(b)), categories });
+  assert.equal(broken.sales_error, "Databasen: 500");
 });

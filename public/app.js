@@ -4470,7 +4470,12 @@ async function openMyDash() {
 
 function renderMyDash(d) {
   const cats = [d.summary.all, ...d.summary.categories];
-  $("md-status").textContent = d.stats_error ? `⚠️ Visningar och bevakningar kunde inte hämtas: ${d.stats_error}` : "";
+  $("md-status").textContent = [
+    d.stats_error && `⚠️ Visningar och bevakningar kunde inte hämtas: ${d.stats_error}`,
+    d.sales_error && "⚠️ Försäljningen kunde inte hämtas just nu. Öppna vyn igen för att försöka på nytt.",
+  ]
+    .filter(Boolean)
+    .join(" ");
   $("md-cats").replaceChildren(
     ...cats.filter((c) => c.id === "alla" || c.active || c.sold).map((c) => {
       const b = Object.assign(document.createElement("button"), { type: "button", className: `chip${c.id === mdCat ? " on" : ""}` });
@@ -4486,13 +4491,13 @@ function renderMyDash(d) {
   const s = cats.find((c) => c.id === mdCat) ?? d.summary.all;
   $("md-metrics").hidden = false;
   $("md-m-active").textContent = nfs(s.active);
-  $("md-m-value").textContent = s.active ? `${nfs(s.value)} kr utlagt` : "";
+  $("md-m-value").textContent = s.active ? `till salu för ${nfs(s.value)} kr` : "";
   $("md-m-vpd").textContent = s.views_per_day == null ? "–" : String(s.views_per_day).replace(".", ",");
   $("md-m-views").textContent = s.views ? `${nfs(s.views)} visningar${s.has_7d ? ` · +${nfs(s.views_7d)} senaste 7 d` : ""}` : "";
   $("md-m-w100").textContent = s.wish_per_100 == null ? "–" : String(s.wish_per_100).replace(".", ",");
   $("md-m-wish").textContent = s.views ? `${nfs(s.wishlist)} bevakningar · ${s.watched} annonser bevakas` : "";
-  $("md-m-sold").textContent = nfs(s.sold);
-  $("md-m-rev").textContent = s.sold ? `${nfs(s.revenue)} kr · snitt ${nfs(s.avg_sold)} kr` : "inga sålda senaste 30 dagarna";
+  $("md-m-sold").textContent = d.sales_error ? "–" : nfs(s.sold);
+  $("md-m-rev").textContent = d.sales_error ? "kunde inte hämtas" : s.sold ? `${nfs(s.revenue)} kr · snitt ${nfs(s.avg_sold)} kr` : "inga sålda senaste 30 dagarna";
   // Jämförelse: alla kategorier, stapel för visningar per annons och dag.
   const rows = d.summary.categories.filter((c) => c.active || c.sold);
   const maxV = Math.max(1, ...rows.map((c) => c.views_per_day ?? 0));
