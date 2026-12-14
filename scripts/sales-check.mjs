@@ -12,3 +12,7 @@ const since = new Date(Date.now() - 30 * 864e5).toISOString();
 const r = await fetch("https://loppis-bevakning.loppis.workers.dev/data/own", { method: "POST", headers: { "Content-Type": "application/json", "x-app-token": process.env.APP_TOKEN ?? "" }, body: JSON.stringify({ op: "sales_since", since }) });
 const t = await r.text();
 console.log("WORKER", r.status, t.slice(0, 300).replace(/"title":"[^"]*"/g, '"title":"…"'));
+// Samma anrop som appens vy Mina annonser (Vercel).
+const v = await fetch("https://cartoon-hero-theta.vercel.app/api/campaign", { method: "POST", headers: { "Content-Type": "application/json", "x-app-token": process.env.APP_TOKEN ?? "" }, body: JSON.stringify({ action: "dashboard" }) });
+const vd = await v.json().catch(() => ({}));
+console.log("VERCEL", v.status, JSON.stringify({ ok: vd.ok, error: vd.error, items: vd.items?.length, sales: vd.sales?.length, sold: vd.summary?.all?.sold, revenue: vd.summary?.all?.revenue, value: vd.summary?.all?.value }));
