@@ -1,6 +1,6 @@
 // Finlandssajten: bygger site/dist/ från site/build/data.json (se site-export.mjs).
 // Lokalt: node scripts/site-build.mjs [data.json]
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { buildFiles } from "../lib/site/build.js";
 
@@ -19,5 +19,10 @@ mkdirSync("site/dist/assets", { recursive: true });
 for (const f of ["site.css", "site.js"]) copyFileSync(`site/assets/${f}`, `site/dist/assets/${f}`);
 mkdirSync("site/dist/assets/fonts", { recursive: true });
 for (const f of ["nunito.woff2", "OFL.txt"]) copyFileSync(`site/assets/fonts/${f}`, `site/dist/assets/fonts/${f}`);
+// Fasta kategoribilder (config.covers pekar på /assets/covers/<fil>).
+if (existsSync("site/assets/covers")) {
+  mkdirSync("site/dist/assets/covers", { recursive: true });
+  for (const f of readdirSync("site/assets/covers")) copyFileSync(`site/assets/covers/${f}`, `site/dist/assets/covers/${f}`);
+}
 if (process.env.SITE_PREVIEW) writeFileSync("site/dist/_headers", files._headers + "/*\n  X-Robots-Tag: noindex, nofollow\n");
 console.log(`sidor ${Object.keys(files).length}, i sitemap ${urls.length}, fi-produkter ${sites.fi.products.length}, sv-produkter ${sites.sv.products.length}`);

@@ -7,7 +7,8 @@
     "arabi hevonen",
     "arabianhevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Arabiskt fullblod"
   },
   "Hanoverian": {
    "fi": "hannoverin hevonen",
@@ -15,19 +16,22 @@
     "hannoverinhevonen",
     "hannover"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Hannoveranare"
   },
   "Trakehner": {
    "fi": "trakehnenin hevonen",
    "aliases": [
     "trakehner"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Trakehnare"
   },
   "Pinto": {
    "fi": "pinto hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Pinto"
   },
   "Andalusian": {
    "fi": "andalusian hevonen",
@@ -35,7 +39,8 @@
     "andalusianhevonen",
     "andalusialainen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Andalusier"
   },
   "Icelandic Horse": {
    "fi": "islanninhevonen",
@@ -43,45 +48,52 @@
     "islannin hevonen",
     "islanninponi"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Islandshäst"
   },
   "Tennessee Walking Horse": {
    "fi": "tennessee walker hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Tennessee walking horse"
   },
   "Haflinger": {
    "fi": "haflinger hevonen",
    "aliases": [
     "haflinginhevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Haflinger"
   },
   "Lipizzaner": {
    "fi": "lipizzan hevonen",
    "aliases": [
     "lipizzalainen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Lipizzaner"
   },
   "Quarter Horse": {
    "fi": "quarter hevonen",
    "aliases": [
     "quarterhevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Quarter horse"
   },
   "Appaloosa": {
    "fi": "appaloosa hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Appaloosa"
   },
   "Shetland Pony": {
    "fi": "shetlanninponi",
    "aliases": [
     "shetlannin poni"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Shetlandsponny"
   },
   "Thoroughbred": {
    "fi": "englannintäysiverinen",
@@ -89,250 +101,292 @@
     "englannin täysiverinen",
     "täysverinen"
    ],
-   "status": "kontrollera"
+   "status": "kontrollera",
+   "sv": "Engelskt fullblod"
   },
   "Friesian": {
    "fi": "friisiläinen hevonen",
    "aliases": [
     "friisiläishevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Frieser"
   },
   "Mustang": {
    "fi": "mustangi",
    "aliases": [
     "mustang"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Mustang"
   },
   "Gypsy Cob (Tinker)": {
    "fi": "tinker hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Tinker"
   },
   "Knabstrupper": {
    "fi": "knabstrupper",
    "aliases": [
     "knabstrupin hevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Knabstrupper"
   },
   "Paint Horse": {
    "fi": "paint hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Paint horse"
   },
   "Camargue": {
    "fi": "camargue hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Camargue"
   },
   "Shire": {
    "fi": "shire hevonen",
    "aliases": [
     "shiren hevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Shire"
   },
   "Norwegian Fjord": {
    "fi": "vuonohevonen",
    "aliases": [
     "norjan vuonohevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Fjordhäst"
   },
   "Holsteiner": {
    "fi": "holsteinin hevonen",
    "aliases": [
     "holsteininhevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Holsteinare"
   },
   "Black Forest Horse": {
    "fi": "schwarzwaldin hevonen",
    "aliases": [
     "black forest hevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Schwarzwälder"
   },
   "Clydesdale": {
    "fi": "clydesdale hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Clydesdale"
   },
   "Lusitano": {
    "fi": "lusitano hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Lusitano"
   },
   "Pura Raza Española": {
    "fi": "espanjalainen hevonen (PRE)",
    "aliases": [
     "pura raza española"
    ],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "PRE"
   },
   "American Saddlebred": {
    "fi": "american saddlebred hevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "American saddlebred"
   },
   "Falabella": {
    "fi": "falabella hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Falabella"
   },
   "Percheron": {
    "fi": "percheron hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Percheron"
   },
   "Dartmoor Pony": {
    "fi": "dartmoorinponi",
    "aliases": [
     "dartmoor poni"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Dartmoorponny"
   },
   "Akhal-Teke": {
    "fi": "ahaltekinhevonen",
    "aliases": [
     "ahaltek"
    ],
-   "status": "kontrollera"
+   "status": "kontrollera",
+   "sv": "Achaltekeer"
   },
   "Selle Français": {
    "fi": "ranskanpuoliverinen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Selle français"
   },
   "Marwari": {
    "fi": "marwari hevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Marwari"
   },
   "Morgan": {
    "fi": "morganinhevonen",
    "aliases": [
     "morganin hevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Morgan"
   },
   "Fell Pony": {
    "fi": "fellponi",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Fellponny"
   },
   "Pintabian": {
    "fi": "pintabian hevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Pintabian"
   },
   "Welsh Pony": {
    "fi": "welshponi",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Welshponny"
   },
   "Oldenburger": {
    "fi": "oldenburgin hevonen",
    "aliases": [
     "oldenburginhevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Oldenburgare"
   },
   "Criollo": {
    "fi": "criollo hevonen",
    "aliases": [
     "criollo definitivo"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Criollo"
   },
   "Peruvian Paso": {
    "fi": "paso peruano",
    "aliases": [
     "perunpaso"
    ],
-   "status": "kontrollera"
+   "status": "kontrollera",
+   "sv": "Peruansk paso"
   },
   "Württemberger (Marbach)": {
    "fi": "württembergin hevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Württemberger"
   },
   "Ardennes": {
    "fi": "ardennienhevonen",
    "aliases": [
     "ardennes hevonen"
    ],
-   "status": "kontrollera"
+   "status": "kontrollera",
+   "sv": "Ardenner"
   },
   "Bashkir Curly": {
    "fi": "bashkir curly hevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Bashkir curly"
   },
   "German Riding Pony": {
    "fi": "saksalainen ratsuponi",
    "aliases": [
     "ratsuponi"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Tysk ridponny"
   },
   "Paso Fino": {
    "fi": "paso fino hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Paso fino"
   },
   "Palomino": {
    "fi": "palomino hevonen",
    "aliases": [],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Palomino"
   },
   "Connemara": {
    "fi": "connemaranponi",
    "aliases": [
     "connemara"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "Connemaraponny"
   },
   "Sorraia": {
    "fi": "sorraia hevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Sorraia"
   },
   "Belgian draught horse": {
    "fi": "belgialainen työhevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Belgisk kallblodshäst"
   },
   "Noriker": {
    "fi": "norikinhevonen",
    "aliases": [
     "noriker"
    ],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Noriker"
   },
   "Camarillo White Horse": {
    "fi": "camarillo hevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Camarillo"
   },
   "Mangalarga Marchador": {
    "fi": "mangalarga marchador hevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Mangalarga marchador"
   },
   "KWPN": {
    "fi": "hollannin puoliverinen (KWPN)",
    "aliases": [
     "kwpn hevonen"
    ],
-   "status": "sedd"
+   "status": "sedd",
+   "sv": "KWPN"
   },
   "North Swedish Horse": {
    "fi": "pohjoisruotsalainen työhevonen",
    "aliases": [],
-   "status": "förslag"
+   "status": "förslag",
+   "sv": "Nordsvensk brukshäst"
   }
  },
  "sex": {

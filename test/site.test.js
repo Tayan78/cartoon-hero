@@ -149,3 +149,22 @@ test("strukturerad data: giltig JSON, produkt + brödsmulor + lista + FAQ", () =
   for (const t of ["Product", "BreadcrumbList", "ItemList", "WebSite", "Organization", "FAQPage"]) assert.ok(types.has(t), t);
   assert.ok(files["fi/tietoa/index.html"].includes("Usein kysyttyä") && files["sv/om/index.html"].includes("Vanliga frågor"));
 });
+
+test("delar ur set: hästen styr kategori, ras och titel (katalogen orörd)", async () => {
+  const { titleBreed, partKind } = await import("../lib/site/model.js");
+  assert.equal(titleBreed("Schleich Arabsto 13761", names), "Arabian");
+  assert.equal(titleBreed("Schleich Pintabian hingst 13840", names), "Pintabian");
+  assert.equal(titleBreed("Schleich Pinto sto 42024 (2006-10)", names), "Pinto");
+  assert.equal(titleBreed("Schleich Hannoveraner hingst 13649", names), "Hanoverian");
+  const SET = { base_number: 42024, name_en: "Western set", animal_group: "People", name_sv: "Westernset med ryttare", item_type: "set", release_year: 2006, retired_year: 2010, status_norm: "retired" };
+  assert.equal(partKind("Schleich Pinto sto 42024 (2006-10)", SET), "horse");
+  assert.equal(partKind("Schleich ryttare Peppiina 42021", RIDER), null);
+  const p = buildProduct(L({ id: "759167421", title: "Schleich Pinto sto 42024 (2006-10)", model: "42024", accepted: 4 }), SET, names);
+  assert.equal(p.category, "hevoset");
+  assert.equal(p.langs.fi.title, "Schleich Pinto hevonen, tamma setistä 42024 (2006-2010)");
+  assert.equal(p.langs.sv.title, "Schleich Pinto sto 42024 (2006-10)");
+  assert.equal(p.breed, "Pinto");
+  assert.equal(p.sex_sv, "sto");
+  const cafe = buildProduct(L({ id: "759167390", title: "Schleich Cafébord och stolar med växter 42519", model: "42519", accepted: 4 }), { base_number: 42519, item_type: "set", animal_group: "Other", name_sv: "Ridcafé" }, names);
+  assert.equal(cafe.category, "tarvikkeet");
+});
