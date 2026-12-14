@@ -78,7 +78,7 @@ Worker `loppis-bevakning` (`worker/`, konfig i `worker/wrangler.toml`).
 | Durable Object | `Watcher` | Bevakning av nya Köp nu-partier (Miniatyrer & leksaksfigurer) |
 | Cron | `* * * * *` | Startar om bevakningstimern om den stannat |
 | Worker-route | `/go/<id>?l=fi` | Finlandssajtens köpknapp: räknar klicket (`site_clicks`) och skickar vidare till annonsen på Tradera. Öppen (ingen token), bara länkar till tradera.com |
-| Pages | `figuuritalli` | Finlandssajten (statiska sidor, se nedan). Ingen kostnad per besök |
+| Pages | `figuuritalli` | Finlandssajten **Lelutalli** på `lelutalli.fi` (domänen registrerad hos Nordweb, DNS hos Cloudflare). Statiska sidor, ingen kostnad per besök |
 
 **Tabeller i D1** (migrations `0001`–`0012`, körs automatiskt vid deploy):
 `sellers`, `listings` (Tradera-annonser), `price_history`, `runs` (körlogg/Drift), `usage`, `products`, `listing_products`, `listing_snapshots`, `categories`, `purchases` (inköp), `own_items`, `own_sales` (din försäljning), `app_secrets`, `ads` (appens annonser i DB-läge), `exports` (sparade ProLister-filer), `campaigns` + `campaign_items` (priskampanjer). Mer i [DATABAS.md](DATABAS.md).
