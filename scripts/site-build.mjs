@@ -17,5 +17,7 @@ for (const [path, body] of Object.entries(files)) {
 }
 mkdirSync("site/dist/assets", { recursive: true });
 for (const f of ["site.css", "site.js"]) copyFileSync(`site/assets/${f}`, `site/dist/assets/${f}`);
+mkdirSync("site/dist/assets/fonts", { recursive: true });
+for (const f of ["nunito.woff2", "OFL.txt"]) copyFileSync(`site/assets/fonts/${f}`, `site/dist/assets/fonts/${f}`);
 if (process.env.SITE_PREVIEW) writeFileSync("site/dist/_headers", files._headers + "/*\n  X-Robots-Tag: noindex, nofollow\n");
 console.log(`sidor ${Object.keys(files).length}, i sitemap ${urls.length}, fi-produkter ${sites.fi.products.length}, sv-produkter ${sites.sv.products.length}`);
