@@ -7,3 +7,8 @@ console.log("PER_MANAD", JSON.stringify(q("SELECT substr(COALESCE(paid_at, creat
 console.log("SYNC", JSON.stringify(q("SELECT value FROM app_secrets WHERE key = 'orders_sync'")));
 console.log("AUTH", JSON.stringify(q("SELECT json_extract(value, '$.expires') AS expires, json_extract(value, '$.connected_at') AS connected_at FROM app_secrets WHERE key = 'tradera_user'")));
 console.log("SALDA_LISTINGS_30D", JSON.stringify(q("SELECT COUNT(*) n FROM listings WHERE seller = 'Joulupukkin' AND status = 'Såld' AND COALESCE(sold_seen, end_at) >= date('now','-30 day')")));
+// Samma anrop som appen gör mot workern.
+const since = new Date(Date.now() - 30 * 864e5).toISOString();
+const r = await fetch("https://loppis-bevakning.loppis.workers.dev/data/own", { method: "POST", headers: { "Content-Type": "application/json", "x-app-token": process.env.APP_TOKEN ?? "" }, body: JSON.stringify({ op: "sales_since", since }) });
+const t = await r.text();
+console.log("WORKER", r.status, t.slice(0, 300).replace(/"title":"[^"]*"/g, '"title":"…"'));
