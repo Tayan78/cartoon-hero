@@ -77,6 +77,8 @@ Worker `loppis-bevakning` (`worker/`, konfig i `worker/wrangler.toml`).
 | R2 | `loppis-bilder` | Annonsbilder, publika via `IMAGE_BASE` (`pub-…r2.dev`) så att ProLister kan hämta dem |
 | Durable Object | `Watcher` | Bevakning av nya Köp nu-partier (Miniatyrer & leksaksfigurer) |
 | Cron | `* * * * *` | Startar om bevakningstimern om den stannat |
+| Worker-route | `/go/<id>?l=fi` | Finlandssajtens köpknapp: räknar klicket (`site_clicks`) och skickar vidare till annonsen på Tradera. Öppen (ingen token), bara länkar till tradera.com |
+| Pages | `figuuritalli` | Finlandssajten (statiska sidor, se nedan). Ingen kostnad per besök |
 
 **Tabeller i D1** (migrations `0001`–`0012`, körs automatiskt vid deploy):
 `sellers`, `listings` (Tradera-annonser), `price_history`, `runs` (körlogg/Drift), `usage`, `products`, `listing_products`, `listing_snapshots`, `categories`, `purchases` (inköp), `own_items`, `own_sales` (din försäljning), `app_secrets`, `ads` (appens annonser i DB-läge), `exports` (sparade ProLister-filer), `campaigns` + `campaign_items` (priskampanjer). Mer i [DATABAS.md](DATABAS.md).
@@ -139,7 +141,15 @@ Fotot jämförs med bilderna ur Schleichs byggbeskrivningar (2 871 delar) med en
   - `verify-secrets.yml` – kontrollerar att hemligheterna finns.
   - `bi-preview.yml` – läsdiagnostik mot D1 (driftstatus).
   - `probe-search.yml` – testsökning mot Tradera.
+  - `site.yml` – Finlandssajten: varje natt (03:23 UTC), vid ändring av sajtens kod på `master` eller för hand. `scripts/site-export.mjs` läser dina Schleich-annonser (D1), katalogen, Traderas objektdata (EU-öppen? EU-frakt), dina omdömen och bilderna; `scripts/site-build.mjs` bygger `site/dist/` med `lib/site/`; sedan `wrangler pages deploy`.
 - **Secrets** i GitHub: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `APP_TOKEN`, `TRADERA_APP_ID`, `TRADERA_APP_KEY`, `NTFY_TOPIC`, `NTFY_TOKEN`, `TELEGRAM_BOT_TOKEN` (+ chatt-id).
+
+### Finlandssajten (fas 1)
+
+- Sidor på finska (`/fi/`) och svenska (`/sv/`) med egna adresser och hreflang. Finsk sida byggs bara för annonser som är öppna för EU-köpare (Traderas `acceptedBuyerId` 3 eller 4); svenska sidor för alla.
+- Inställningar i `site/config.json`: namn, adress, `index` (false = `noindex` och `Disallow` tills du säger till), Vinted-siffrorna (fylls i för hand – Vinted har inget API och skrapas inte).
+- Finska namn: `site/fi-names.json`, kopierad från ordlistorna i `schleich-databas` (`data/work/names_fi_*.csv`).
+- Sålda annonser ligger kvar som "Myyty"/"Såld" i `sold_days` dagar (noindex, ingen köpknapp).
 
 ## 7. Viktiga flöden
 

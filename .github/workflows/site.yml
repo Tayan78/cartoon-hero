@@ -1,0 +1,60 @@
+# Finlandssajten: hämtar dina annonser, bygger sidorna och publicerar på Cloudflare Pages.
+# Varje natt, när sajtens kod ändras på master, eller för hand (Actions → Bygg sajten).
+# Statiska sidor på Pages kostar inget per besök (ingen risk för överdebitering).
+name: Bygg sajten
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  push:
+    branches: [master]
+    paths:
+      - site/**
+      - lib/site/**
+      - scripts/site-*.mjs
+      - .github/workflows/site.yml
+  # På PR: bygg med riktig data och publicera som förhandsversion (grenen "preview",
+  # https://preview.<projekt>.pages.dev) – alltid noindex. Huvudadressen rörs inte.
+  pull_request:
+    paths:
+      - site/**
+      - lib/site/**
+      - scripts/site-*.mjs
+      - .github/workflows/site.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Hämta annonser, katalog, omdömen och bilder
+        run: node scripts/site-export.mjs
+        env:
+          TRADERA_APP_ID: ${{ secrets.TRADERA_APP_ID }}
+          TRADERA_APP_KEY: ${{ secrets.TRADERA_APP_KEY }}
+      - name: Bygg sidorna
+        env:
+          SITE_PREVIEW: ${{ github.event_name == 'pull_request' && '1' || '' }}
+        run: node scripts/site-build.mjs && find site/dist -name '*.html' | wc -l && du -sh site/dist
+      # Projektet skapas första gången (finns det redan går steget vidare).
+      - name: Pages-projektet
+        run: npx --yes wrangler@4.150.0 pages project create "$(node -p 'require("./site/config.json").project')" --production-branch=main || true
+      - name: Publicera
+        run: npx --yes wrangler@4.150.0 pages deploy site/dist --project-name="$(node -p 'require("./site/config.json").project')" --branch="${{ github.event_name == 'pull_request' && 'preview' || 'main' }}" --commit-dirty=true
