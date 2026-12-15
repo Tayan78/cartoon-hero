@@ -1,7 +1,10 @@
 // Finlandssajten: /go/<annons-id>?l=fi räknar klicket på köpknappen och skickar vidare till
 // annonsen på Tradera. Öppen adress (ingen token) – därför bara siffror som id, bara
 // länkar till tradera.com ur databasen (ingen öppen omdirigering) och inga personuppgifter.
+// Ägarens egna klick (own=1) skickas vidare men räknas inte.
 const FALLBACK = "https://www.tradera.com/";
+
+const redirect = (target) => new Response(null, { status: 302, headers: { Location: target, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 
 export async function handleGo(env, url) {
   const id = url.pathname.split("/")[2] ?? "";
@@ -11,6 +14,8 @@ export async function handleGo(env, url) {
   try {
     const row = (await env.DB.prepare("SELECT url FROM listings WHERE id = ?1").bind(id).all()).results?.[0];
     if (row?.url && /^https?:\/\/(www\.)?tradera\.com\//.test(row.url)) target = row.url.replace(/^http:/, "https:");
+    // own=1: klicket kommer från ägarens egen enhet (markerad med ?mina=1 på sajten) och räknas inte.
+    if (url.searchParams.get("own") === "1") return redirect(target);
     const day = new Date().toISOString().slice(0, 10);
     await env.DB.prepare(
       "INSERT INTO site_clicks (day, item_id, lang, clicks) VALUES (?1, ?2, ?3, 1) ON CONFLICT(day, item_id, lang) DO UPDATE SET clicks = clicks + 1",
@@ -18,5 +23,5 @@ export async function handleGo(env, url) {
       .bind(day, id, lang)
       .run();
   } catch {}
-  return new Response(null, { status: 302, headers: { Location: target, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+  return redirect(target);
 }

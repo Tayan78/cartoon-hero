@@ -193,3 +193,12 @@ test("introtexter: startsidans ruta och egna texter per kategori och ras, utan t
   assert.ok(files["fi/hevoset/fellponi/index.html"].includes("Schleich fellponi, käytettyjä figuureja: oreja"));
   for (const [f, body] of Object.entries(files)) if (f.endsWith(".html")) assert.ok(!/[–—]/.test(body), f);
 });
+
+test("köpknappen: ägarens klick (own=1) skickas vidare men räknas inte", async () => {
+  const db = fakeD1();
+  await db.prepare("INSERT INTO listings (id, url) VALUES ('765158493', 'https://www.tradera.com/item/1000532/765158493/x')").run();
+  const r = await handleGo({ DB: db }, new URL("https://w.dev/go/765158493?l=fi&own=1"));
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("Location"), "https://www.tradera.com/item/1000532/765158493/x");
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM site_clicks").all()).results[0].n, 0);
+});

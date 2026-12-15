@@ -2,6 +2,24 @@
 // kategorisidor och prickar under bildgalleriet. Sidorna fungerar utan skriptet.
 (() => {
   const lang = document.documentElement.lang === "sv" ? "sv" : "fi";
+
+  // --- Ägarens egna enheter: ?mina=1 markerar enheten, ?mina=0 tar bort markeringen.
+  // Köpknapparna får då own=1 och klicken räknas inte i statistiken. Bara i den här webbläsaren.
+  const KEY = "lelutalli_owner";
+  try {
+    const mine = new URLSearchParams(location.search).get("mina");
+    if (mine === "1") localStorage.setItem(KEY, "1");
+    if (mine === "0") localStorage.removeItem(KEY);
+    if (localStorage.getItem(KEY) === "1") {
+      for (const a of document.querySelectorAll("a.buy")) {
+        if (a.href.includes("/go/")) a.href += (a.href.includes("?") ? "&" : "?") + "own=1";
+      }
+      if (mine === "1") {
+        const note = Object.assign(document.createElement("p"), { className: "owner-note", textContent: "✓ Den här enheten är markerad som din. Dina klick räknas inte." });
+        document.querySelector("main")?.prepend(note);
+      }
+    }
+  } catch {}
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const norm = (s) =>
     String(s ?? "")
