@@ -64,7 +64,9 @@ h2{font-size:22px;font-weight:800;line-height:1.25;margin:32px 0 14px}
 
 /* Startsidan: mjuka pastellformer bakom rubriken */
 .hero{position:relative;padding-block:18px 8px;isolation:isolate}
-.hero::before{display:none;content:"";position:absolute;z-index:-1;inset:-10px -40px auto auto;width:min(520px,80vw);height:260px;background:radial-gradient(closest-side,#fbd5e2 0%,transparent 100%),radial-gradient(closest-side at 30% 60%,#e2d8fb 0%,transparent 100%);opacity:.8;filter:blur(8px);border-radius:50%}
+/* Startsidans block får aldrig bli bredare än skärmen (Safari). */
+.hero,.welcome,.tiles,.hometrust,.fold{max-width:100%;overflow-x:clip}
+.welcome h1,.welcome p,.tt b{overflow-wrap:anywhere}
 .welcome{position:relative;background:linear-gradient(135deg,var(--rose) 0%,#fdf0f5 45%,var(--lav) 100%);border-radius:28px;padding:clamp(20px,4vw,36px);margin-top:8px}
 .welcome h1{margin:0 0 10px;color:var(--ink)}
 .welcome p{margin:0;max-width:68ch;font-size:17px;line-height:1.6}
