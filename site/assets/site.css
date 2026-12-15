@@ -59,7 +59,12 @@ h2{font-size:22px;font-weight:800;line-height:1.25;margin:32px 0 14px}
 
 /* Startsidan: mjuka pastellformer bakom rubriken */
 .hero{position:relative;padding-block:18px 8px;isolation:isolate}
-.hero::before{content:"";position:absolute;z-index:-1;inset:-10px -40px auto auto;width:min(520px,80vw);height:260px;background:radial-gradient(closest-side,#fbd5e2 0%,transparent 100%),radial-gradient(closest-side at 30% 60%,#e2d8fb 0%,transparent 100%);opacity:.8;filter:blur(8px);border-radius:50%}
+.hero::before{display:none;content:"";position:absolute;z-index:-1;inset:-10px -40px auto auto;width:min(520px,80vw);height:260px;background:radial-gradient(closest-side,#fbd5e2 0%,transparent 100%),radial-gradient(closest-side at 30% 60%,#e2d8fb 0%,transparent 100%);opacity:.8;filter:blur(8px);border-radius:50%}
+.welcome{position:relative;background:linear-gradient(135deg,var(--rose) 0%,#fdf0f5 45%,var(--lav) 100%);border-radius:28px;padding:clamp(20px,4vw,36px);margin-top:8px}
+.welcome h1{margin:0 0 10px;color:var(--ink)}
+.welcome p{margin:0;max-width:68ch;font-size:17px;line-height:1.6}
+.badges{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.badges li{background:#fff;border-radius:999px;padding:7px 14px;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(176,70,111,.1)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px;margin-top:18px}
 .tile{display:grid;border-radius:var(--r);overflow:hidden;background:var(--rose);text-decoration:none;color:var(--ink);transition:transform .2s,box-shadow .2s}
 .tile:nth-child(5n+2){background:var(--lav)}.tile:nth-child(5n+3){background:var(--mint)}.tile:nth-child(5n+4){background:var(--peach)}.tile:nth-child(5n+5){background:var(--sky)}

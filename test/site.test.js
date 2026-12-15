@@ -181,3 +181,15 @@ test("favicon och hemskärmsikon på alla sidor", () => {
   assert.ok(html.includes('rel="icon" href="/favicon.ico"') && html.includes('href="/assets/icons/favicon.svg"') && html.includes('rel="apple-touch-icon"'));
   assert.equal(JSON.parse(files["site.webmanifest"]).name, cfg.name);
 });
+
+test("introtexter: startsidans ruta och egna texter per kategori och ras, utan tankstreck", async () => {
+  const { categoryIntro, homeIntro } = await import("../lib/site/render.js");
+  const { files, sites } = buildFiles(data, names, cfg);
+  assert.match(homeIntro(sites.fi, "fi"), /Juuri nyt myynnissä on \d+ figuuria, joista \d+ hevosta\./);
+  assert.ok(files["fi/index.html"].includes('class="welcome"') && files["fi/index.html"].includes("Traderan ostajansuoja"));
+  const hev = categoryIntro("hevoset", sites.fi.cats.find((c) => c.id === "hevoset").items, "fi");
+  assert.match(hev, /^Käytettyjä Schleich-hevosia: oreja/);
+  assert.ok(files["fi/hevoset/index.html"].includes(hev));
+  assert.ok(files["fi/hevoset/fellponi/index.html"].includes("Schleich fellponi, käytettyjä figuureja: oreja"));
+  for (const [f, body] of Object.entries(files)) if (f.endsWith(".html")) assert.ok(!/[–—]/.test(body), f);
+});
