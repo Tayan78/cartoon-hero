@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f29bbb"/>
+      <stop offset="1" stop-color="#b9a2ee"/>
+    </linearGradient>
+  </defs>
+  <!-- Samma mjuka form som loggan: rund med ett spetsigare hörn nere till vänster -->
+  <path d="M32 2a30 30 0 0 1 30 30a30 30 0 0 1-30 30H12A10 10 0 0 1 2 52V32A30 30 0 0 1 32 2z" fill="url(#g)"/>
+  <path d="M25 17v28h16" fill="none" stroke="#fff" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

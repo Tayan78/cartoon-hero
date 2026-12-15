@@ -174,3 +174,10 @@ test("pages.dev-adresserna är alltid dolda för sökmotorer", () => {
   assert.ok(files._headers.includes("https://:project.pages.dev/*\n  X-Robots-Tag: noindex"));
   assert.ok(files._headers.includes("https://:version.:project.pages.dev/*\n  X-Robots-Tag: noindex"));
 });
+
+test("favicon och hemskärmsikon på alla sidor", () => {
+  const { files } = buildFiles(data, names, cfg);
+  const html = files["fi/index.html"];
+  assert.ok(html.includes('rel="icon" href="/favicon.ico"') && html.includes('href="/assets/icons/favicon.svg"') && html.includes('rel="apple-touch-icon"'));
+  assert.equal(JSON.parse(files["site.webmanifest"]).name, cfg.name);
+});
