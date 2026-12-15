@@ -168,3 +168,9 @@ test("delar ur set: hästen styr kategori, ras och titel (katalogen orörd)", as
   const cafe = buildProduct(L({ id: "759167390", title: "Schleich Cafébord och stolar med växter 42519", model: "42519", accepted: 4 }), { base_number: 42519, item_type: "set", animal_group: "Other", name_sv: "Ridcafé" }, names);
   assert.equal(cafe.category, "tarvikkeet");
 });
+
+test("pages.dev-adresserna är alltid dolda för sökmotorer", () => {
+  const { files } = buildFiles(data, names, { ...cfg, index: true });
+  assert.ok(files._headers.includes("https://:project.pages.dev/*\n  X-Robots-Tag: noindex"));
+  assert.ok(files._headers.includes("https://:version.:project.pages.dev/*\n  X-Robots-Tag: noindex"));
+});
