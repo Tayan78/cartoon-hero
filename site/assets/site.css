@@ -4,7 +4,12 @@
 @font-face{font-family:"Nunito";src:url(/assets/fonts/nunito.woff2) format("woff2");font-weight:200 1000;font-style:normal;font-display:swap}
 :root{color-scheme:light;--bg:#fff;--ink:#3b2f3f;--soft:#7d6f80;--line:#f0e4ec;--panel:#fdf4f7;--rose:#fbe4ec;--lav:#efe8fb;--mint:#e3f5ee;--peach:#fff0e3;--sky:#e6f1fb;--berry:#b0466f;--berrydk:#963a5e;--lavdk:#7b5fb0;--gold:#e8a93c;--r:22px}
 *{box-sizing:border-box;min-width:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.6 Nunito,ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif;margin:0;overflow-x:clip}
+/* Ingen sidledsscroll på telefonen: Safari på iPhone kan förstora text automatiskt och
+   panorera sidan om något sticker ut. Låst textstorlek, klippt bredd på både html och body,
+   och långa ord bryts. Bildgalleriet har sin egen scroll och påverkas inte. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:hidden;max-width:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Nunito,ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif;margin:0;overflow-x:clip;max-width:100%;overflow-wrap:break-word}
+.gal{touch-action:pan-x pan-y}
 a{color:var(--berry)}
 img{max-width:100%}
 [hidden]{display:none!important}
@@ -59,7 +64,9 @@ h2{font-size:22px;font-weight:800;line-height:1.25;margin:32px 0 14px}
 
 /* Startsidan: mjuka pastellformer bakom rubriken */
 .hero{position:relative;padding-block:18px 8px;isolation:isolate}
-.hero::before{display:none;content:"";position:absolute;z-index:-1;inset:-10px -40px auto auto;width:min(520px,80vw);height:260px;background:radial-gradient(closest-side,#fbd5e2 0%,transparent 100%),radial-gradient(closest-side at 30% 60%,#e2d8fb 0%,transparent 100%);opacity:.8;filter:blur(8px);border-radius:50%}
+/* Startsidans block får aldrig bli bredare än skärmen (Safari). */
+.hero,.welcome,.tiles,.hometrust,.fold{max-width:100%;overflow-x:clip}
+.welcome h1,.welcome p,.tt b{overflow-wrap:anywhere}
 .welcome{position:relative;background:linear-gradient(135deg,var(--rose) 0%,#fdf0f5 45%,var(--lav) 100%);border-radius:28px;padding:clamp(20px,4vw,36px);margin-top:8px}
 .welcome h1{margin:0 0 10px;color:var(--ink)}
 .welcome p{margin:0;max-width:68ch;font-size:17px;line-height:1.6}
