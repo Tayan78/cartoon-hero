@@ -4,7 +4,7 @@
   "project": "figuuritalli",
   "_project_note": "Pages-projektets namn kan inte bytas; sajten nås på lelutalli.fi (egen domän) och figuuritalli.pages.dev.",
   "base_url": "https://lelutalli.fi",
-  "index": false,
+  "index": true,
   "go_url": "https://loppis-bevakning.loppis.workers.dev/go",
   "eur_fallback": 11.5,
   "sold_days": 120,
