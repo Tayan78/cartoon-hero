@@ -30,13 +30,6 @@ const RULE_FIELDS = [
   ["small_yellow", "Småfigur: gul från multipel"],
   ["small_price", "Småfigur: utpris under (kr)"],
 ];
-// Tomt värde = serverns standard (ID_MODEL / SEARCH_MODEL i Vercel).
-const MODEL_OPTIONS = [
-  ["", "Standard (servern)"],
-  ["claude-opus-5-5", "Opus 5.5 – bäst, dyrast"],
-  ["claude-sonnet-5-5", "Sonnet 5.5 – mellan"],
-  ["claude-haiku-5-5", "Haiku 5.5 – billigast"],
-];
 const MAX_PHOTOS = 4;
 const MAX_SIDE = 1500;
 const JPEG_QUALITY = 0.82;
@@ -67,10 +60,7 @@ const getSettings = () => {
   return {
     platforms: { ...structuredClone(DEFAULT_SETTINGS.platforms), ...(s?.platforms ?? {}) },
     fx: { ...DEFAULT_SETTINGS.fx, ...(s?.fx ?? {}) },
-    models: { identify: s?.models?.identify ?? "", search: s?.models?.search ?? "" },
     vision: s?.vision ?? true,
-    gemini: s?.gemini ?? true,
-    mode: s?.mode ?? "simple",
     lens: s?.lens ?? true,
     tradera: s?.tradera ?? true,
     decision: { ...DEFAULT_SETTINGS.decision, ...(s?.decision ?? {}) },
@@ -81,7 +71,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "lego", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -91,7 +81,6 @@ const TITLES = {
   groups: "Annonser",
   review: "Granska annons",
   settings: "Inställningar",
-  lego: "Lego i bulk",
   seller: "Konkurrenter",
   market: "Säljare och insamling",
   lots: "Fynd",
@@ -107,7 +96,7 @@ const TITLES = {
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 const TAB_ROOTS = ["home", "capture", "groups", "hub", "ops"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", lego: "home", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 function markTab(name) {
   const tab = name === "result" ? (historyIndex >= 0 ? "history" : "scan") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -1889,12 +1878,6 @@ function numberInput(value) {
   });
 }
 
-function modelOptions(selected, extra = []) {
-  return [...MODEL_OPTIONS, ...extra].map(([value, label]) =>
-    Object.assign(document.createElement("option"), { value, textContent: label, selected: value === selected }),
-  );
-}
-
 function openSettings(message = "") {
   const visible = views.find((v) => !$(`view-${v}`).hidden);
   if (visible && visible !== "settings") viewBeforeSettings = visible;
@@ -1926,10 +1909,6 @@ function openSettings(message = "") {
       return label;
     }),
   );
-  $("s-model-id").replaceChildren(...modelOptions(s.models.identify));
-  $("s-model-search").replaceChildren(
-    ...modelOptions(s.models.search, [["gemini", "Gemini + Google-sökning"]]),
-  );
   $("s-rules").replaceChildren(
     ...RULE_FIELDS.map(([key, text]) => {
       const label = Object.assign(document.createElement("label"), { className: "field" });
@@ -1958,8 +1937,6 @@ function openSettings(message = "") {
   $("s-eu-text").value = s.listing.eu_shipping_text ?? "";
   $("s-eu-default").checked = Boolean(s.listing.eu_default);
   $("s-vision").checked = s.vision;
-  $("s-gemini").checked = s.gemini;
-  $("s-mode").value = s.mode;
   $("s-lens").checked = s.lens;
   $("s-tradera").checked = s.tradera;
   const month = store.get("costs", {})[new Date().toISOString().slice(0, 7)];
@@ -2290,10 +2267,7 @@ $("btn-settings-save").addEventListener("click", () => {
     s.platforms[input.dataset.platform][input.dataset.key] = Number(input.value) || 0;
   }
   for (const input of $("s-fx").querySelectorAll("input")) s.fx[input.dataset.fx] = Number(input.value) || 0;
-  s.models = { identify: $("s-model-id").value, search: $("s-model-search").value };
   s.vision = $("s-vision").checked;
-  s.gemini = $("s-gemini").checked;
-  s.mode = $("s-mode").value;
   s.lens = $("s-lens").checked;
   s.tradera = $("s-tradera").checked;
   for (const input of $("s-rules").querySelectorAll("input[data-rule]")) {
@@ -2329,168 +2303,22 @@ $("btn-test").addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Fel ${res.status}`);
     store.set("token", token);
-    const label = (id) => data.models[id] ?? id;
     const c = data.checks;
     const line = (name, check, configured) =>
       c ? `${check.ok ? "✓" : "✗"} ${name}: ${check.detail}` : `${configured ? "✓" : "–"} ${name}: ${configured ? "konfigurerat" : "inte konfigurerat"}`;
     $("s-test").textContent = [
       "✓ Lösenordet stämmer.",
-      line("Claude", c?.claude, data.api_key),
       line(`Gemini (${data.gemini_model})`, c?.gemini, data.gemini),
       line("Google Lens (SerpApi)", c?.lens, data.lens),
       line("Tradera", c?.tradera, data.tradera),
       line("Bildsök (Cloud Vision)", c?.vision, data.vision),
       line("Google Sheet", c?.sheet, data.storage),
-      `Standard: identifiering ${label(data.defaults.identify)}, prissök ${label(data.defaults.search)}.` +
-        (data.mock ? " (testläge)" : ""),
+      data.mock ? "(testläge)" : "",
     ].join("\n");
   } catch (err) {
     $("s-test").textContent = `✗ ${err.message}`;
   }
 });
-
-// ---------- Lego i bulk ----------
-// Kilopris från sålda Tradera-partier. Senaste hämtningen sparas i telefonen och
-// visas direkt; ny hämtning när den är äldre än 12 timmar eller när du ber om det.
-let lego = store.get("lego", null);
-let legoPeriod = "d90";
-let legoShown = 50;
-const kgText = (kg) => `${String(kg).replace(".", ",")} kg`;
-
-async function legoApi(body) {
-  const res = await fetch("/api/lego", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-app-token": getToken() },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
-  return data;
-}
-
-function openLego() {
-  show("lego");
-  renderLego();
-  if (!lego || Date.now() - Date.parse(lego.fetched_at) > 12 * 60 * 60 * 1000) fetchLego();
-}
-
-async function fetchLego() {
-  $("l-status").textContent = "Hämtar sålda partier från Tradera…";
-  $("l-refresh").disabled = true;
-  try {
-    lego = await legoApi({ action: "stats" });
-    store.set("lego", lego);
-    renderLego();
-  } catch (err) {
-    $("l-status").textContent = `⚠️ Kunde inte hämta: ${err.message}`;
-  } finally {
-    $("l-refresh").disabled = false;
-  }
-}
-
-const spread = (s) => (s?.n ? `${s.p25}–${s.p75} kr/kg · ${s.n} partier` : "för få partier");
-
-function renderLego() {
-  for (const b of document.querySelectorAll("#l-period .chip")) b.classList.toggle("on", b.dataset.period === legoPeriod);
-  if (!lego) return;
-  const p = lego.stats[legoPeriod];
-  const when = new Date(lego.fetched_at).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
-  $("l-status").textContent = `Kilopris från sålda auktioner på Tradera (med bud). Hämtat ${when}.`;
-  $("l-plain").textContent = p.plain.n ? `${p.plain.median} kr/kg` : "–";
-  $("l-plain-note").textContent = spread(p.plain);
-  $("l-figs").textContent = p.figs.n ? `${p.figs.median} kr/kg` : "–";
-  $("l-figs-note").textContent = spread(p.figs);
-  $("l-sizes").replaceChildren(
-    ...Object.entries(p.sizes).map(([name, s]) => {
-      const tr = document.createElement("tr");
-      for (const text of [name, s.n ? `${s.median} kr/kg` : "–", s.n ? `${s.p25}–${s.p75}` : "", String(s.n)]) tr.append(Object.assign(document.createElement("td"), { textContent: text }));
-      return tr;
-    }),
-  );
-  const ex = Object.entries(lego.excluded ?? {}).map(([why, n]) => `${n} ${why}`).join(", ");
-  $("l-info").textContent =
-    `${lego.used} sålda partier används (sedan ${String(lego.oldest).slice(0, 10)}). ` +
-    `${lego.unsold} avslutades utan bud och räknas inte` +
-    (ex ? `. Bortsorterade: ${ex}.` : ".") +
-    " Tryck på ett parti för att se det på Tradera.";
-  const since = { d30: 30, d90: 90 }[legoPeriod];
-  const list = lego.lots.filter((l) => !since || Date.now() - Date.parse(l.end) <= since * 86400000);
-  $("l-lots").replaceChildren(
-    ...list.slice(0, legoShown).map((l) => {
-      const li = document.createElement("li");
-      const a = Object.assign(document.createElement("a"), { href: l.url, target: "_blank", rel: "noopener" });
-      const t = Object.assign(document.createElement("div"), { className: "t" });
-      t.append(
-        Object.assign(document.createElement("b"), { textContent: l.title }),
-        Object.assign(document.createElement("small"), {
-          textContent: `${String(l.end).slice(0, 10)} · ${l.bids} bud · ${kgText(l.kg)}${l.figs ? " · figurer/tema" : ""}`,
-        }),
-      );
-      const k = Object.assign(document.createElement("div"), { className: "k", textContent: `${l.kr_per_kg} kr/kg` });
-      k.append(Object.assign(document.createElement("small"), { textContent: kr(l.price) }));
-      a.append(t, k);
-      li.append(a);
-      return li;
-    }),
-  );
-  $("l-more").hidden = list.length <= legoShown;
-  calcLego();
-}
-
-// Räknaren använder kilopriset för partier utan figurer i samma storlek (minst 8
-// partier), annars alla utan figurer – för vald period.
-let calcSeq = 0;
-async function calcLego() {
-  const weight = Number($("l-weight").value.replace(",", "."));
-  const price = Number($("l-price").value) || 0;
-  if (!lego || !(weight > 0)) {
-    $("l-result").hidden = true;
-    $("l-basis").textContent = lego ? "Skriv in vikten för att räkna." : "";
-    return;
-  }
-  const p = lego.stats[legoPeriod];
-  // Samma gränser som SIZES i lib/lego.js.
-  const size = weight < 3 ? "1–3 kg" : weight < 10 ? "3–10 kg" : "10 kg+";
-  const bySize = p.sizes[size];
-  const basis = bySize?.n >= 8 ? { s: bySize, text: `partier ${size} utan figurer` } : { s: p.plain, text: "alla partier utan figurer" };
-  if (!basis.s.n) {
-    $("l-result").hidden = true;
-    $("l-basis").textContent = "För få sålda partier för att räkna.";
-    return;
-  }
-  const seq = ++calcSeq;
-  try {
-    const r = await legoApi({ action: "calc", weight, price, kr_per_kg: basis.s.median, settings: getSettings() });
-    if (seq !== calcSeq) return;
-    const d = r.decision;
-    $("l-result").hidden = false;
-    $("l-result").className = `decision ${d.color}`;
-    $("l-verdict").textContent = d.verdict;
-    $("l-numbers").textContent =
-      `Värt ca ${kr(r.sale)} (${r.kr_per_kg} kr/kg × ${kgText(r.kg)}), netto ${kr(r.net)} efter avgift` +
-      (d.known ? ` · vinst ${kr(d.profit)}` : "");
-    $("l-basis").textContent =
-      `Räknat på median för ${basis.text} (${basis.s.n} st, spann ${basis.s.p25}–${basis.s.p75} kr/kg). ` +
-      "Köparen betalar frakten. Figurer du sorterar ut är en extra vinst ovanpå.";
-  } catch (err) {
-    if (seq === calcSeq) $("l-basis").textContent = `⚠️ ${err.message}`;
-  }
-}
-
-$("l-refresh").addEventListener("click", fetchLego);
-$("l-weight").addEventListener("input", calcLego);
-$("l-price").addEventListener("input", calcLego);
-$("l-more").addEventListener("click", () => {
-  legoShown += 50;
-  renderLego();
-});
-for (const b of document.querySelectorAll("#l-period .chip")) {
-  b.addEventListener("click", () => {
-    legoPeriod = b.dataset.period;
-    legoShown = 50;
-    renderLego();
-  });
-}
 
 // ---------- Fynd: Schleich-partier ----------
 // Aktiva partier jämförda med vad partier sålts för per figur. Senaste
@@ -3179,38 +3007,6 @@ for (const b of document.querySelectorAll("#k-sort .chip")) {
   });
 }
 
-// Test: söker avslutade "lego kg"-partier på Tradera och visar vad som går att få ut.
-$("btn-test-lego").addEventListener("click", async () => {
-  const out = $("s-test-lego");
-  out.textContent = "Söker på Tradera…";
-  try {
-    const res = await fetch("/api/ping?probe=lego", { headers: { "x-app-token": $("s-token").value.trim() } });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `Fel ${res.status}`);
-    const variant = (v) =>
-      v.error
-        ? `✗ ${v.name}: ${v.error}`
-        : `${v.ended ? "✓" : "–"} ${v.name}: ${v.count} träffar (totalt ${v.total}), ${v.ended} avslutade, ${v.sold} med bud, ${v.with_kg} med vikt` +
-          (v.median_kr_per_kg ? `, median ${v.median_kr_per_kg} kr/kg (${v.priced} st)` : "") +
-          (v.errors?.length ? ` · fel: ${JSON.stringify(v.errors).slice(0, 120)}` : "");
-    const lot = (l) =>
-      `• ${l.title.slice(0, 60)} – ${l.price ? kr(l.price) : "inget pris"}, ${l.bids} bud, ${l.kg ? `${String(l.kg).replace(".", ",")} kg` : "vikt?"}` +
-      (l.kr_per_kg ? ` = ${l.kr_per_kg} kr/kg` : "") +
-      ` (${String(l.end).slice(0, 10)}${l.sold ? ", såld" : ""})`;
-    const fields = data.variants.find((v) => v.fields?.length)?.fields ?? [];
-    out.textContent = [
-      `Sökning: "${data.query}"`,
-      ...data.variants.map(variant),
-      data.sample.length ? `\nAvslutade (${data.best}):` : "\nInga avslutade annonser hittades.",
-      ...data.sample.map(lot),
-      fields.length ? `\nFält: ${fields.join(", ")}` : "",
-    ].join("\n");
-  } catch (err) {
-    out.textContent = `✗ ${err.message}`;
-  }
-});
-
-
 // ---------- Drift: körningar, anrop och databasen ----------
 const RUN_INFO = {
   marknad: { label: "Nattlig säljarinsamling", every: 26 },
@@ -3231,7 +3027,6 @@ const USAGE_INFO = [
   { api: "gemini", label: "Gemini (AI)" },
   { api: "serpapi", label: "Google Lens (SerpApi)" },
   { api: "vision", label: "Google Vision" },
-  { api: "claude", label: "Claude (AI)" },
   { api: "notis_telegram", label: "Notiser via Telegram" },
   { api: "notis_ntfy", label: "Notiser via ntfy (reserv)" },
   { api: "fel_notis", label: "Notiser som inte gick fram", bad: true },
@@ -4446,7 +4241,7 @@ function openHub() {
     .catch(() => {});
   loadSite()
     .then((d) => {
-      $("hub-k-site").textContent = `${d.totals.d7} klick 7 d`;
+      $("hub-k-site").textContent = `${d.visits?.d7 ?? 0} besök · ${d.totals.d7} klick 7 d`;
     })
     .catch(() => {});
 }
@@ -4480,10 +4275,37 @@ async function openSite() {
   }
 }
 
+const SITE_SOURCES = { google: "Google", bing: "Bing", duckduckgo: "DuckDuckGo", facebook: "Facebook", instagram: "Instagram", pinterest: "Pinterest", tradera: "Tradera", vinted: "Vinted", chatgpt: "ChatGPT", direkt: "Direkt (adress, bokmärke, app)", annan: "Andra sajter" };
+const SITE_COUNTRIES = { FI: "🇫🇮 Finland", SE: "🇸🇪 Sverige", NO: "🇳🇴 Norge", DK: "🇩🇰 Danmark", DE: "🇩🇪 Tyskland", EE: "🇪🇪 Estland", US: "🇺🇸 USA", XX: "Okänt" };
+
 function renderSite(d) {
   const t = d.totals;
+  const v = d.visits ?? { d7: 0, d30: 0, views30: 0, countries: [], sources: [], landing: [] };
+  $("st-vmetrics").hidden = false;
+  $("st-v-d7").textContent = String(v.d7);
+  $("st-v-d30").textContent = String(v.d30);
+  $("st-v-views").textContent = `${v.views30} sidvisningar${v.d30 ? ` · ${Math.round((100 * t.d30) / v.d30)} klick per 100 besök` : ""}`;
+  const vmax = Math.max(1, ...d.days.map((x) => x.visits ?? 0));
+  $("st-vbars").replaceChildren(
+    ...d.days.map((x) => {
+      const col = Object.assign(document.createElement("span"), { className: "st-day", title: `${x.day}: ${x.visits ?? 0} besök, ${x.views ?? 0} sidvisningar` });
+      const bar = Object.assign(document.createElement("i"), { className: "vis" });
+      bar.style.height = `${(100 * (x.visits ?? 0)) / vmax}%`;
+      col.append(bar);
+      return col;
+    }),
+  );
+  const row = (label, note) => {
+    const li = document.createElement("li");
+    li.append(Object.assign(document.createElement("strong"), { textContent: label }), Object.assign(document.createElement("span"), { textContent: note }));
+    return li;
+  };
+  const none = () => Object.assign(document.createElement("li"), { className: "hint", textContent: "Inga besök ännu" });
+  $("st-sources").replaceChildren(...(v.sources.length ? v.sources.map((x) => row(SITE_SOURCES[x.source] ?? x.source, `${x.visits} besök`)) : [none()]));
+  $("st-countries").replaceChildren(...(v.countries.length ? v.countries.map((x) => row(SITE_COUNTRIES[x.country] ?? x.country, `${x.visits} besök · ${x.views} sidvisningar`)) : [none()]));
+  $("st-landing").replaceChildren(...(v.landing.length ? v.landing.map((x) => row(x.path, `${x.visits} besök · ${x.views} sidvisningar`)) : [none()]));
   const kr = (n) => `${Number(n).toLocaleString("sv-SE")} kr`;
-  $("st-status").textContent = t.d30 ? "" : "Inga klick ännu. De syns här när besökare trycker på köpknappen på lelutalli.fi.";
+  $("st-status").textContent = t.d30 || v.d30 ? "" : "Inga besök eller klick ännu. De syns här när någon hittar lelutalli.fi.";
   $("st-metrics").hidden = false;
   $("st-m-d7").textContent = String(t.d7);
   $("st-m-d7n").textContent = "på köpknappen";

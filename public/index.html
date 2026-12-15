@@ -395,52 +395,6 @@
     </section>
 
     <!-- Inställningar -->
-    <!-- Lego i bulk: kilopris från sålda Tradera-partier -->
-    <section id="view-lego" class="view" hidden>
-      <div class="hist-head">
-        <h2>Lego i bulk</h2>
-        <button id="l-refresh" type="button" class="chip">↻ Hämta igen</button>
-      </div>
-      <p id="l-status" class="hint">Kilopris från sålda auktioner på Tradera (med bud).</p>
-      <div id="l-period" class="chips" role="group" aria-label="Period">
-        <button type="button" class="chip" data-period="d30">30 dagar</button>
-        <button type="button" class="chip on" data-period="d90">90 dagar</button>
-        <button type="button" class="chip" data-period="all">Allt</button>
-      </div>
-      <div class="metrics">
-        <div class="metric">
-          <span class="metric-label">Utan figurer</span>
-          <span id="l-plain" class="metric-value big-number">–</span>
-          <span id="l-plain-note" class="metric-note"></span>
-        </div>
-        <div class="metric">
-          <span class="metric-label">Med figurer/tema</span>
-          <span id="l-figs" class="metric-value big-number">–</span>
-          <span id="l-figs-note" class="metric-note"></span>
-        </div>
-      </div>
-      <table class="fees lego-sizes">
-        <thead><tr><th>Utan figurer</th><th>Median</th><th>Spann</th><th>Antal</th></tr></thead>
-        <tbody id="l-sizes"></tbody>
-      </table>
-
-      <h3>Räknare för ett parti</h3>
-      <div class="inline-field">
-        <label class="field"><span>Vikt (kg)</span><input id="l-weight" type="text" inputmode="decimal" placeholder="t.ex. 5"></label>
-        <label class="field"><span>Pris (kr, valfritt)</span><input id="l-price" type="number" inputmode="numeric" min="0" placeholder="t.ex. 300"></label>
-      </div>
-      <div id="l-result" class="decision" hidden>
-        <div id="l-verdict" class="verdict-text"></div>
-        <div id="l-numbers" class="decision-numbers"></div>
-      </div>
-      <p id="l-basis" class="hint"></p>
-
-      <h3>Sålda partier</h3>
-      <p id="l-info" class="hint"></p>
-      <ul id="l-lots" class="lego-lots"></ul>
-      <button id="l-more" class="secondary" hidden>Visa fler</button>
-    </section>
-
     <!-- Konkurrent: en säljares annonser på Tradera per modellnummer -->
     <section id="view-seller" class="view" hidden>
       <div class="inline-field">
@@ -778,6 +732,17 @@
     <!-- Sajten (Lelutalli): klick på köpknappen och sålt efter klick -->
     <section id="view-site" class="view" hidden>
       <p id="st-status" class="hint"></p>
+      <div id="st-vmetrics" class="metrics" hidden>
+        <div class="metric"><span class="metric-label">Besök senaste 7 dagarna</span><span id="st-v-d7" class="metric-value big-number">–</span><span class="metric-note">utan dina egna</span></div>
+        <div class="metric"><span class="metric-label">Besök 30 dagar</span><span id="st-v-d30" class="metric-value big-number">–</span><span id="st-v-views" class="metric-note"></span></div>
+      </div>
+      <h3>Besök per dag</h3>
+      <div id="st-vbars" class="st-bars" aria-label="Besök per dag, senaste 30 dagarna"></div>
+      <div class="k-interest">
+        <div><h3>Varifrån de kommer</h3><ol id="st-sources" class="k-top"></ol></div>
+        <div><h3>Länder</h3><ol id="st-countries" class="k-top"></ol></div>
+        <div><h3>Första sidan de landar på</h3><ol id="st-landing" class="k-top"></ol></div>
+      </div>
       <div id="st-metrics" class="metrics" hidden>
         <div class="metric"><span class="metric-label">Klick senaste 7 dagarna</span><span id="st-m-d7" class="metric-value big-number">–</span><span id="st-m-d7n" class="metric-note"></span></div>
         <div class="metric"><span class="metric-label">Klick 30 dagar</span><span id="st-m-d30" class="metric-value big-number">–</span><span id="st-m-lang" class="metric-note"></span></div>
@@ -790,7 +755,7 @@
         <div><h3>Mest klickade</h3><ol id="st-top" class="k-top"></ol></div>
         <div><h3>Sålda efter klick</h3><ol id="st-sold" class="k-top"></ol></div>
       </div>
-      <p class="hint">Ett klick räknas när någon trycker på köpknappen på lelutalli.fi och skickas till Tradera. "Sålda efter klick" är figurer som sålts efter att någon klickat på dem på sajten, en uppskattning, inte exakt. Besökare och Googles sökord kopplas i nästa steg.</p>
+      <p class="hint">Ett klick räknas när någon trycker på köpknappen på lelutalli.fi och skickas till Tradera. "Sålda efter klick" är figurer som sålts efter att någon klickat på dem på sajten, en uppskattning, inte exakt. Ett besök räknas när någon kommer till sajten utifrån; sidvisningar är alla sidor de tittar på. Inga cookies och inget som identifierar besökaren, botar och dina markerade enheter räknas inte.</p>
       <div class="st-links">
         <a class="primary big" href="https://lelutalli.fi/fi/" target="_blank" rel="noopener">🌸 Öppna lelutalli.fi</a>
         <a class="secondary big" href="https://search.google.com/search-console?resource_id=sc-domain:lelutalli.fi" target="_blank" rel="noopener">🔎 Search Console</a>
@@ -884,33 +849,13 @@
       <p id="s-ads-db-status" class="hint">Kopieringen läser bara från Google – arket och Drive lämnas orörda.</p>
       <button id="btn-test" class="secondary">Testa anslutning</button>
       <p id="s-test" class="hint"></p>
-      <button id="btn-test-lego" class="secondary" hidden>Testa Tradera: sålda Lego-partier</button>
-      <p id="s-test-lego" class="hint" hidden></p>
 
       <details class="fold">
       <summary>Avancerat</summary>
-      <h3>Läge</h3>
-      <label class="field">
-        <span>Hur skanningen görs</span>
-        <select id="s-mode">
-          <option value="simple">Enkelt – Vision + Gemini, annonser till salu i Sverige</option>
-          <option value="advanced">Avancerat – Claude, sålda priser</option>
-        </select>
-      </label>
-      <p class="hint">Modellvalen nedan gäller bara avancerat läge.</p>
-
-      <h3>Modeller</h3>
-      <label class="field">
-        <span>Identifiering (ser bilderna)</span>
-        <select id="s-model-id"></select>
-      </label>
-      <label class="field">
-        <span>Prissökning (söker Tradera/eBay)</span>
-        <select id="s-model-search"></select>
-      </label>
+      <h3>Skanningen</h3>
       <label class="check">
         <input id="s-lens" type="checkbox">
-        <span>Använd Google Lens (SerpApi) – ersätter bildsöket i enkelt läge</span>
+        <span>Använd Google Lens (SerpApi) – ersätter bildsöket</span>
       </label>
       <label class="check">
         <input id="s-tradera" type="checkbox">
@@ -919,10 +864,6 @@
       <label class="check">
         <input id="s-vision" type="checkbox">
         <span>Använd Googles bildsök (Cloud Vision)</span>
-      </label>
-      <label class="check">
-        <input id="s-gemini" type="checkbox">
-        <span>Använd Gemini med Google-sökning</span>
       </label>
 
       <h3>Annonser</h3>

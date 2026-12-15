@@ -8,7 +8,6 @@
 //   { action: "campaigns" }                               loggen
 //   { action: "campaign", campaign_id }                   en kampanj med alla annonser
 //   { action: "undo", campaign_id }                       tillbaka till gamla priser (25 åt gången)
-//   { action: "check" }                                   butiksannonsernas kö hos Tradera
 import { addCategories, applyCampaign, checkQueued, ownDashboard, sellerItems, undoCampaign } from "../lib/campaign.js";
 import { dbCampaigns, dbConfigured, dbSite } from "../lib/db.js";
 import { publishAd } from "../lib/publish.js";
@@ -41,8 +40,6 @@ export async function POST(request) {
         return json({ ok: true, ...(await dbCampaigns({ op: "get", campaign_id: body.campaign_id })) });
       case "undo":
         return json({ ok: true, ...(await undoCampaign(Number(body.campaign_id))) });
-      case "check":
-        return json({ ok: true, ...(await checkQueued()) });
       default:
         return json({ error: "Okänd action" }, 400);
     }

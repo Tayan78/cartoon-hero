@@ -15,7 +15,7 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
   │                                ├──▶ SerpAPI (Google Lens)
   │                                ├──▶ Gemini (Google AI)
   │                                ├──▶ Tradera REST API v4
-  │                                └──▶ (Avancerat läge) Claude, Cloud Vision
+  │                                └──▶ Cloud Vision (reserv när Lens saknas)
   └── bilder visas från R2 (r2.dev) eller Drive via /bild/…
  GitHub: kod, tester (Actions), deploy av workern
  Telegram / ntfy: notiser från bevakningen
@@ -47,7 +47,7 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
 | `api/home.js` | Hem-skärmens siffror (SerpAPI-saldo, försäljning, topplista) |
 | `api/catalog.js` | Modellkatalogen: din Schleich-katalog med försäljningsdata, CSV och Sheets-länk |
 | `api/campaign.js` | Kampanjverktyget: dina aktiva Tradera-annonser, prissänkning i klump, logg och Ångra |
-| `api/seller.js`, `api/lego.js` | Säljaranalys och Lego-partiräknare via Tradera |
+| `api/seller.js` | Säljaranalys via Tradera |
 | `api/save.js` | Spara skanning/lager till Google Sheet |
 | `api/image.js` | Proxy för Drive-bilder (ger filändelse till ProLister) |
 | `api/ping.js` | Hälsokontroll av nycklar och tjänster |
@@ -62,8 +62,8 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
 | `SERPAPI_API_KEY` | Google Lens via SerpAPI |
 | `GEMINI_API_KEY` | Gemini |
 | `TRADERA_APP_ID`, `TRADERA_APP_KEY`, `TRADERA_PUBLIC_KEY` | Tradera API och inloggning mot ditt konto |
-| `ANTHROPIC_API_KEY`, `GOOGLE_VISION_API_KEY` | Bara Avancerat läge / reserv |
-| Valfria | `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `ID_MODEL`, `SEARCH_MODEL`, `*_USD` (kostnadsberäkning), `MAX_SEARCHES`, `MAX_FETCHES`, `TRADERA_BASE_URL`, `MOCK=1` (testläge utan nycklar) |
+| `GOOGLE_VISION_API_KEY` | Bildsök som reserv när Lens saknas |
+| Valfria | `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `*_USD` (kostnadsberäkning), `TRADERA_BASE_URL`, `MOCK=1` (testläge utan nycklar) |
 
 ## 3. Cloudflare (Workers Paid, 5 USD/mån)
 
@@ -106,7 +106,6 @@ Worker `loppis-bevakning` (`worker/`, konfig i `worker/wrangler.toml`).
 | **Tradera REST v4** (`api.tradera.com`) | Säljares annonser, sök, objektdetaljer, ditt kontos ordrar (token-inloggning) | Gratis, med anropsgräns |
 | **SerpAPI** (`serpapi.com`) | Google Lens-bildsök på huvudbilden | Per sökning (saldo på Hem) |
 | **Gemini** (`generativelanguage.googleapis.com`) | Identifiera föremål, skriva rubrik/beskrivning | Per token |
-| **Claude** (Anthropic) | Avancerat läge: identifiering och prissökning | Per token, används sällan |
 | **Cloud Vision** | Reserv för bildsök utan SerpAPI | Per bild |
 | **Telegram** / **ntfy.sh** | Push-notiser från bevakningen | Gratis |
 | **ProLister** | Tar emot CSV-exporten och lägger upp på Tradera (manuell import) | Eget abonnemang |

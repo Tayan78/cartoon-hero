@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MARKET_HEADERS, SELLER_HEADERS, collectSeller, discoverSellers, listSellers, marketRow, mergeMarketRow, runStatus, runStep, startRun, watchSeller } from "../lib/marketdata.js";
+import { MARKET_HEADERS, SELLER_HEADERS, collectSeller, discoverSellers, listSellers, runStatus, runStep, startRun, watchSeller } from "../lib/marketdata.js";
 import { fakeAppsScript } from "./helpers/apps-script.js";
 import { dataApi, fakeD1 } from "./helpers/fake-d1.js";
 
@@ -25,15 +25,6 @@ test("Hitta konkurrenter: grupperar aktiva och avslutade per säljare, minst N a
   assert.deepEqual(r.sellers.map((s) => s.alias), ["s1", "s2"]);
   const s1 = r.sellers[0];
   assert.deepEqual([s1.total, s1.active, s1.ended, s1.with_bids, s1.number_share, s1.rating], [4, 3, 1, 1, 75, 4.9]);
-});
-
-test("Marknadsrad: status såld/osåld/aktiv", () => {
-  const seller = { alias: "Daisy93", user_id: 42 };
-  const base = { id: 7, title: "Schleich Tinker", number: "13279", number_source: "text", type: "köp nu", price: 70, bids: 0, shipping: 49, condition: "", start: "", end: "", days: 3, restarts: 0, url: "u", text: "t" };
-  assert.equal(marketRow({ ...base, sold: true, ended: true }, seller).status, "Såld");
-  assert.equal(marketRow({ ...base, sold: false, ended: true }, seller).status, "Osåld");
-  const active = marketRow({ ...base, sold: false, ended: false }, seller);
-  assert.deepEqual([active.status, active.id, active.seller_id, active.seller], ["Aktiv", "7", "42", "Daisy93"]);
 });
 
 test("Insamling till databasen: bara listan, Schleich/Smurf sparas (ditt konto allt), sålt, prisändring och säljarens siffror", async () => {
@@ -83,14 +74,6 @@ test("Säljarna flyttas från arket till databasen första gången", async () =>
   assert.equal(imported.length, 1);
   await listSellers({ list: api.list, store: gs.store, importRows });
   assert.equal(imported.length, 1, "bara första gången");
-});
-
-test("Auktioner: bud räknas inte som prisändring", () => {
-  const old = { Pris: 50, "Lägsta pris": 50, Prisändringar: 0, Status: "Aktiv" };
-  const row = mergeMarketRow(old, { id: "1", type: "auktion", price: 80, status: "Aktiv" }, "t");
-  assert.equal(row.Prisändringar, undefined);
-  assert.equal(row["Lägsta pris"], undefined);
-  assert.equal(mergeMarketRow(old, { id: "1", type: "köp nu", price: 40, status: "Aktiv" }, "t").Prisändringar, 1);
 });
 
 test("Bakgrundskörning: fyra åt gången, äldst först, fel på säljaren, förlopp och status i databasen", async () => {

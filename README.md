@@ -23,17 +23,6 @@ iPhone (PWA) ──1–4 bilder + ev. info──▶ Vercel /api/scan
 - "Sverige": svenska sökord och sajter i prompten, plus Stockholms koordinater och `sv_SE` i `toolConfig.retrievalConfig` (dokumenterat för kartsökning; avvisas det körs anropet utan).
 - **Visa rådata** längst ned på kortet visar Googles svar (Vision och Gemini) med en kopieringsknapp. Rådatan sparas inte i Sheet.
 
-**Avancerat läge** (⚙︎ → Läge): den tidigare kedjan nedan, med Claude och försök att hitta sålda priser.
-
-- **Identifieringen syns direkt** efter steg 2; priser och källor fylls på när sökningen är klar.
-- **Prissökning med Gemini:** under ⚙︎ → Prissökning finns även *Gemini + Google-sökning*. Samma instruktioner som Claudes prissteg, men Googles index i stället för Claudes webbsökning (kan inte låsas till vissa sajter; prompten styr mot Tradera/eBay och andra källor filtreras bort).
-- **Modell per steg** väljs i appens inställningar (eller `ID_MODEL` / `SEARCH_MODEL` i Vercel). Bildsöket kan slås av där också. Jämför kostnad och träffsäkerhet i Sheet.
-- **Artikelnummer först:** nummer som återkommer i bildsökets träffar lyfts fram, identifieringen ger upp till 3 kandidater, och prissteget söker på märke + artikelnummer.
-- **Färdiga söksidor:** servern bygger adresser till Tradera avslutade objekt, eBay sålda objekt och Tradera till salu nu, som modellen läser direkt (web_fetch, bara eBay sålda eftersom Tradera blockerar hämtning; max 2 sidor à 4000 token, `MAX_FETCHES`). Går de inte att läsa används webbsökning. Länkarna visas också på resultatkortet så att du kan kontrollera själv.
-- **Till salu nu** visas som eget intervall men påverkar aldrig medianen.
-- **Prispanelen** högst upp på kortet: *Lägg ut för* = lägsta pris till salu just nu (utan annonser: sålt median, annars uppskattningen). *Bud ned till* = sålt median när det finns sålda jämförelser. En prislinje visar annonserna som prickar och det sålda spannet som grönt fält. Netto och köpbeslut räknas på utpriset; nettot vid budgränsen visas bredvid.
-- **Info om föremålet** (valfritt textfält, t.ex. märke, modell, storlek från etiketten) skickas till Gemini (används i Google-sökningarna), till identifieringen (räknas som avläst på föremålet) och till prissökningen. Sparas i Sheet. Cloud Vision tar bara bild och använder inte texten.
-- **Bara två källor:** webbsökningen är låst till `tradera.com` och `ebay.*` (max 4 sökningar, `MAX_SEARCHES`). Bara sålda priser räknas. eBay-priser redovisas separat som internationellt pris.
 - **Köpbeslutet räknas av servern** (`lib/decision.js`), aldrig av AI:n. Trösklarna ställs in under ⚙︎ → Köpregler.
   - Vinst = netto efter avgift och frakt − inköp. Multipel = netto / inköp.
   - Vanliga föremål: **Köp** (grön) om vinst ≥ 100 kr och (multipel ≥ 2,0 eller inköp ≥ 200 kr). **Tveksamt** (gul) om vinst > 0. **Låt bli** (röd) annars.
@@ -52,7 +41,7 @@ iPhone (PWA) ──1–4 bilder + ev. info──▶ Vercel /api/scan
   - Servern kontrollerar alltid texten: "egen samling" och påståenden om rökfritt/djurfritt hem tas bort, och rubriken är högst 80 tecken.
 - **Avgifter, frakt och växelkurser** ställs in i appen (⚙︎) per plattform. Inget är hårdkodat; standardvärdena i `lib/settings.js` är bara utgångsvärden. Kolla särskilt Traderas avgift mot dina faktiska villkor.
 - **Kostnad per skanning** loggas i Sheet och visas under resultatkortet, uppdelad på bildsök, identifiering och prissök. Bildsöket räknas alltid som betalt, även inom de 1000 gratis bilderna per månad.
-- **Extra vinklar** (baksida, stämpel, etikett) kostar ungefär 0,006 $ per bild med Opus eftersom bara identifieringen ser bilderna. Bara huvudbilden sparas i Drive.
+- **Extra vinklar** (baksida, stämpel, etikett) skickas till Gemini. Bara huvudbilden sparas i Drive.
 
 ## Projektstruktur
 
@@ -60,10 +49,9 @@ iPhone (PWA) ──1–4 bilder + ev. info──▶ Vercel /api/scan
 api/scan.js           POST: skanning, strömmar status → prelim → result → logged
 api/save.js           POST: "Spara till lager" (fliken Lager i Sheet)
 api/ping.js           GET: testa lösenord och konfiguration
-lib/claude.js         Anrop till Claude: identifiering + prissökning (web search, pause_turn, fallback)
 lib/vision.js         Google Cloud Vision Web Detection (bildsök)
-lib/models.js         Tillåtna modeller, priser och vad de stöder
-lib/prompt.js         Instruktioner och JSON-scheman till modellerna
+lib/gemini.js         Gemini med Google-sökning (identifiering, annonser, motivering)
+lib/models.js         Pris för bildsöket i kostnadsberäkningen
 lib/economics.js      Ekonomi, ärlighetsregler, kostnad, JSON-tolkning
 lib/settings.js       Standardvärden för avgifter/frakt/växelkurser
 lib/storage.js        Anrop till Apps Script
@@ -122,15 +110,11 @@ Gemini söker på Google med bilden och föreslår modell och artikelnummer. Ett
 
    | Namn | Värde |
    |---|---|
-   | `ANTHROPIC_API_KEY` | din API-nyckel |
    | `APP_TOKEN` | ditt personliga lösenord till appen (lång slumpad sträng) |
    | `APPS_SCRIPT_URL` | webbappens URL från steg 2.5 |
    | `APPS_SCRIPT_SECRET` | samma värde som `SECRET` i steg 2.3 |
    | `GOOGLE_VISION_API_KEY` | nyckeln från steg 2b |
    | `GEMINI_API_KEY` | nyckeln från steg 2c |
-   | `ID_MODEL` | *(valfritt)* standard `claude-opus-5-5` |
-   | `SEARCH_MODEL` | *(valfritt)* standard `claude-haiku-5-5` |
-   | `MAX_SEARCHES` | *(valfritt)* standard `4` |
 
 3. **Deploy** (eller Redeploy efter att du lagt in variablerna). Du får en adress som `https://loppisskannern-xxx.vercel.app`.
 
@@ -138,7 +122,7 @@ API-nyckeln finns bara på servern och skickas aldrig till telefonen.
 
 ### 4. Spara appen på hemskärmen (iPhone 15)
 1. Öppna adressen i **Safari** (måste vara Safari för hemskärmsappar på iOS).
-2. Appen öppnar inställningarna första gången: skriv in ditt `APP_TOKEN`, tryck **Testa anslutning** (ska visa ✓, API-nyckel: ja, Bildsök: ja, Google Sheet: ja) och **Spara**.
+2. Appen öppnar inställningarna första gången: skriv in ditt `APP_TOKEN`, tryck **Testa anslutning** (ska visa ✓ för Gemini, Google Lens, Tradera och Google Sheet) och **Spara**.
 3. Tryck på **Dela-knappen → Lägg till på hemskärmen → Lägg till**.
 4. Starta appen från ikonen. Första gången du fotar frågar iOS om kameraåtkomst.
 
@@ -156,9 +140,7 @@ npm run dev              # riktiga anrop
 
 ## Fart och kostnad
 
-Enkelt läge (standard): Google Lens + Gemini + Tradera, ca 0,1–0,4 kr per skanning eller annons. Lens är gratis inom 250 sökningar per månad, och Tradera API är gratis. Exakt kostnad per skanning loggas i Sheet och visas under kortet. En skanning tar ungefär 10–25 s. Annonsläget tar ungefär en annons per minut i bakgrunden.
-
-Avancerat läge (Claude) är kvar som tillval men används normalt inte.
+Google Lens + Gemini + Tradera: ca 0,1–0,4 kr per skanning eller annons. Lens är gratis inom 250 sökningar per månad, och Tradera API är gratis. Exakt kostnad per skanning loggas i Sheet och visas under kortet. En skanning tar ungefär 10–25 s. Annonsläget tar ungefär en annons per minut i bakgrunden.
 
 ## Status och backlog
 

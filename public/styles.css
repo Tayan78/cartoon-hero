@@ -327,10 +327,6 @@ button:disabled { opacity: .4; }
 .seller-models .sub a { padding: 6px 0; }
 
 /* Lego i bulk */
-.lego-sizes { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
-.lego-sizes th { text-align: left; color: var(--muted); font-weight: 600; font-size: 13px; padding: 4px 0; }
-.lego-sizes td { padding: 6px 0; border-top: 1px solid var(--line); }
-.lego-sizes td + td, .lego-sizes th + th { text-align: right; }
 #l-result.none { background: var(--surface); }
 #view-lego .metric-value.big-number { font-size: 26px; white-space: nowrap; }
 .lego-lots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -656,3 +652,4 @@ button:disabled { opacity: .4; }
 .st-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 8px; vertical-align: -1px; }
 .st-legend i.fi { background: #e58fb0; }
 .st-legend i.sv { background: var(--accent); }
+.st-day i.vis { background: #b9a2ee; }

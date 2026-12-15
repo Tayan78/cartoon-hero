@@ -7,7 +7,7 @@ export async function site(db, body = {}, now = new Date()) {
     case "summary": {
       const days = Math.min(Math.max(Number(body.days) || 30, 1), 90);
       const since = iso(new Date(now.getTime() - (days - 1) * 864e5));
-      const [perDay, top, sold] = await db.batch([
+      const [perDay, top, sold, vDay, vCountry, vSource, vLanding] = await db.batch([
         db.prepare("SELECT day, lang, SUM(clicks) AS clicks FROM site_clicks WHERE day >= ?1 GROUP BY day, lang ORDER BY day").bind(since),
         db
           .prepare(
@@ -27,14 +27,19 @@ export async function site(db, body = {}, now = new Date()) {
              ORDER BY at DESC LIMIT 50`,
           )
           .bind(since),
+        db.prepare("SELECT day, SUM(views) AS views, SUM(entrances) AS visits FROM site_views WHERE day >= ?1 GROUP BY day").bind(since),
+        db.prepare("SELECT country, SUM(entrances) AS visits, SUM(views) AS views FROM site_views WHERE day >= ?1 GROUP BY country ORDER BY visits DESC, views DESC LIMIT 8").bind(since),
+        db.prepare("SELECT source, SUM(entrances) AS visits FROM site_views WHERE day >= ?1 AND source <> 'intern' GROUP BY source ORDER BY visits DESC").bind(since),
+        db.prepare("SELECT path, SUM(entrances) AS visits, SUM(views) AS views FROM site_views WHERE day >= ?1 GROUP BY path ORDER BY visits DESC, views DESC LIMIT 10").bind(since),
       ]);
+      const views = new Map(vDay.results.map((r) => [r.day, r]));
       const byDay = new Map();
       for (let i = 0; i < days; i++) byDay.set(iso(new Date(now.getTime() - (days - 1 - i) * 864e5)), { fi: 0, sv: 0 });
       for (const r of perDay.results) {
         const d = byDay.get(r.day);
         if (d) d[r.lang === "sv" ? "sv" : "fi"] += r.clicks;
       }
-      const series = [...byDay].map(([day, v]) => ({ day, ...v, total: v.fi + v.sv }));
+      const series = [...byDay].map(([day, v]) => ({ day, ...v, total: v.fi + v.sv, visits: views.get(day)?.visits ?? 0, views: views.get(day)?.views ?? 0 }));
       const sum = (list) => list.reduce((s, d) => s + d.total, 0);
       const soldRows = sold.results;
       return {
@@ -48,6 +53,14 @@ export async function site(db, body = {}, now = new Date()) {
           items: top.results.length,
         },
         top: top.results,
+        visits: {
+          d7: series.slice(-7).reduce((s, d) => s + d.visits, 0),
+          d30: series.reduce((s, d) => s + d.visits, 0),
+          views30: series.reduce((s, d) => s + d.views, 0),
+          countries: vCountry.results,
+          sources: vSource.results,
+          landing: vLanding.results,
+        },
         sold: {
           count: soldRows.reduce((s, r) => s + r.quantity, 0),
           revenue: soldRows.reduce((s, r) => s + (r.unit_price ?? 0) * r.quantity, 0),

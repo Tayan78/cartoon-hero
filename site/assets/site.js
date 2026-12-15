@@ -20,6 +20,29 @@
       }
     }
   } catch {}
+
+  // --- Besöksräknare: en sidvisning per sida, utan cookies och utan att spara något i
+  // webbläsaren. e=1 när besöket kommer utifrån (då skickas bara källans domän, t.ex.
+  // google.com). Ägarens enheter och förhandsversionen räknas inte.
+  try {
+    const hit = document.querySelector('meta[name="lt-hit"]')?.content;
+    const owner = (() => {
+      try {
+        return localStorage.getItem(KEY) === "1";
+      } catch {
+        return false;
+      }
+    })();
+    if (hit && !owner && navigator.sendBeacon) {
+      let ref = "";
+      try {
+        ref = document.referrer ? new URL(document.referrer).hostname : "";
+      } catch {}
+      const entrance = !ref || ref !== location.hostname;
+      const q = new URLSearchParams({ p: location.pathname, e: entrance ? "1" : "0", r: entrance ? ref : "" });
+      navigator.sendBeacon(`${hit}?${q}`);
+    }
+  } catch {}
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const norm = (s) =>
     String(s ?? "")
