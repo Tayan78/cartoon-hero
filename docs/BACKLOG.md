@@ -41,14 +41,6 @@ Saker vi har pratat om men som **inte** finns i Alpha v1 ([ALPHA-v1.md](ALPHA-v1
 | ⚪ | **Ordning och huvudbild** | Byt ordning på bilder och välj huvudbild i efterhand. I dag är bild 1 alltid huvudbild. |
 | ⚪ | **Mappar per serie** | Alternativ B/C från diskussionen om mappar: `Schleich Hästar 2026-10` osv. Valdes bort till förmån för datum + typ. |
 
-## D. Tradera direkt (fas 4)
-
-| | Punkt | Bakgrund |
-|---|---|---|
-| ⚪ | **Publicera direkt via Traderas API** | `AddItem`, `AddItemImage` och `AddItemCommit` i stället för ProLister-filen. Kräver användartoken (token-login), Accept/Reject Return URL på Tradera-sidan och `TRADERA_PUBLIC_KEY` (redan i Vercel). |
-| ⚪ | **Status såld** | Hämta sålda objekt (`GetSellerTransactions`/`GetSellerItems`) och markera dem som sålda i Lager. Visa faktisk vinst per figur. |
-| ⚪ | **Omstart och prissänkning** | Föreslå sänkt pris eller omstart för annonser som legat ute länge. |
-
 ## E. Kostnad och drift
 
 | | Punkt | Bakgrund |
@@ -56,7 +48,6 @@ Saker vi har pratat om men som **inte** finns i Alpha v1 ([ALPHA-v1.md](ALPHA-v1
 | 🟡 | **Gemini utan Google-sökning när Lens finns** | Gemini har sökning påslagen även när Lens redan gett träffar, vilket kan kosta extra per anrop. Stäng av den i Lens-läget om träffsäkerheten håller. |
 | ⚪ | **Tydligare varning för Lens-kvoten** | Kvoten visas på startsidan och mätaren blir gul/röd. Kvar: en varning i själva skanningen när det är få sökningar kvar. |
 | 🟡 | **Kostnadsöversikt** | Saldot för Google Cloud visas på startsidan. Kvar: summa per vecka och månad, och per annons, från Sheet. |
-| ⚪ | **Förenkla: ta bort avancerat läge (Claude)** | Används inte längre i praktiken. Mindre kod och färre inställningar. |
 | ⚪ | **Vision-ledtråd** | Använd Visions "visuellt liknande bilder" (domäner som schleich-s.com) som märkesledtråd när Lens saknas. |
 | ⚪ | **Städa Drive** | Ta bort bilder för sålda eller raderade annonser efter en tid. |
 
@@ -66,7 +57,6 @@ Saker vi har pratat om men som **inte** finns i Alpha v1 ([ALPHA-v1.md](ALPHA-v1
 |---|---|---|
 | 🟡 | **Historik på flera enheter** | Historiken och ej skickade annonser finns bara i telefonen. De kan synkas via Sheet. |
 | ⚪ | **Kamerakvalitet** | Utvärdera kameran i appen mot iPhones egen kamera. Eventuellt en inställning för vilken som ska vara standard. |
-| ⚪ | **Ta bort `test.html`** | Gammal fil från repots början, används inte av appen. |
 
 ## G. Säkerhet
 
@@ -88,4 +78,4 @@ Saker vi har pratat om men som **inte** finns i Alpha v1 ([ALPHA-v1.md](ALPHA-v1
 
 ## Klart (för spårbarhet)
 
-Punkter från tidigare diskussioner som nu är byggda: startsida med budget och mått, ProLister-import verifierad (frakt, mapp, bilder), godkänn flera på en gång, köpbeslut med regler (PR A), historik (PR B), annonsläge C1–C3, 8 bilder per annons, bakgrundsuppladdning, Schleich-mall, egen avslutning, ProLister-export med `skick` och `Mapp`, Tradera-sökning, Lens med Vision som reserv.
+Punkter från tidigare diskussioner som nu är byggda: startsida med budget och mått, ProLister-import verifierad (frakt, mapp, bilder), godkänn flera på en gång, köpbeslut med regler (PR A), historik (PR B), annonsläge C1–C3, 8 bilder per annons, bakgrundsuppladdning, Schleich-mall, egen avslutning, ProLister-export med `skick` och `Mapp`, Tradera-sökning, Lens med Vision som reserv, publicering direkt via Traderas API (med EU-köpare), sålda objekt från dina Tradera-ordrar (Mina annonser), prissänkning i Kampanj, figurigenkänning (Liknande figurer), Finlandssajten Lelutalli. Borttaget i december 2026: avancerat läge (Claude), Lego i bulk och test.html.
