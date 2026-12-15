@@ -739,6 +739,10 @@
         <button type="button" class="hub-card" data-go="purchases"><span class="hub-ico">💰</span><span class="hub-text"><strong>Inköp och break-even</strong><small>Hur dina partier betalar sig</small></span><span class="hub-kpi"></span></button>
       </div>
       <div class="hub-group">
+        <h3>Sajten</h3>
+        <button type="button" class="hub-card" data-go="site"><span class="hub-ico">🌸</span><span class="hub-text"><strong>Lelutalli.fi</strong><small>Klick på köpknappen och sålt efter klick</small></span><span id="hub-k-site" class="hub-kpi"></span></button>
+      </div>
+      <div class="hub-group">
         <h3>Marknaden</h3>
         <button type="button" class="hub-card" data-go="bi"><span class="hub-ico">📈</span><span class="hub-text"><strong>Schleich på Tradera</strong><small>Försäljning, priser och säsong</small></span><span class="hub-kpi"></span></button>
         <button type="button" class="hub-card" data-go="models"><span class="hub-ico">📚</span><span class="hub-text"><strong>Modeller</strong><small>Din katalog med försäljningsdata – vad ska man hålla utkik efter?</small></span><span class="hub-kpi"></span></button>
@@ -769,6 +773,28 @@
         <div><h3>Visas men ingen bevakar</h3><ol id="md-top-cold" class="k-top"></ol></div>
       </div>
       <button id="md-to-campaign" type="button" class="primary big">🏷️ Öppna urvalet i Kampanj</button>
+    </section>
+
+    <!-- Sajten (Lelutalli): klick på köpknappen och sålt efter klick -->
+    <section id="view-site" class="view" hidden>
+      <p id="st-status" class="hint"></p>
+      <div id="st-metrics" class="metrics" hidden>
+        <div class="metric"><span class="metric-label">Klick senaste 7 dagarna</span><span id="st-m-d7" class="metric-value big-number">–</span><span id="st-m-d7n" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Klick 30 dagar</span><span id="st-m-d30" class="metric-value big-number">–</span><span id="st-m-lang" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Sålda efter klick</span><span id="st-m-sold" class="metric-value big-number">–</span><span id="st-m-rev" class="metric-note"></span></div>
+        <div class="metric"><span class="metric-label">Figurer som klickats</span><span id="st-m-items" class="metric-value big-number">–</span><span class="metric-note">senaste 30 dagarna</span></div>
+      </div>
+      <h3>Klick per dag <small class="st-legend"><i class="fi"></i> Finland <i class="sv"></i> Sverige</small></h3>
+      <div id="st-bars" class="st-bars" aria-label="Klick per dag, senaste 30 dagarna"></div>
+      <div class="k-interest">
+        <div><h3>Mest klickade</h3><ol id="st-top" class="k-top"></ol></div>
+        <div><h3>Sålda efter klick</h3><ol id="st-sold" class="k-top"></ol></div>
+      </div>
+      <p class="hint">Ett klick räknas när någon trycker på köpknappen på lelutalli.fi och skickas till Tradera. "Sålda efter klick" är figurer som sålts efter att någon klickat på dem på sajten, en uppskattning, inte exakt. Besökare och Googles sökord kopplas i nästa steg.</p>
+      <div class="st-links">
+        <a class="primary big" href="https://lelutalli.fi/fi/" target="_blank" rel="noopener">🌸 Öppna lelutalli.fi</a>
+        <a class="secondary big" href="https://search.google.com/search-console?resource_id=sc-domain:lelutalli.fi" target="_blank" rel="noopener">🔎 Search Console</a>
+      </div>
     </section>
 
     <!-- Kampanjverktyget: sänk priser på dina Tradera-annonser -->

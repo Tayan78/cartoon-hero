@@ -10,6 +10,7 @@ import { purchases } from "./purchases.js";
 import { campaigns } from "./campaigns.js";
 import { catalog } from "./catalog.js";
 import { figrefs } from "./figrefs.js";
+import { site } from "./site.js";
 import { addUsage, competitors, dashboard, productStats, recordRun, weekStats } from "./monitor.js";
 
 export const LISTING_COLUMNS = [
@@ -262,6 +263,7 @@ export async function handleData(request, env, path, extra = {}) {
     if (path === "/data/ads") return Response.json({ ok: true, ...(await ads(env, body)) });
     if (path === "/data/seller-list") return Response.json({ ok: true, ...(await sellerList(env.DB, body)) });
     if (path === "/data/own") return Response.json({ ok: true, ...(await own(env.DB, body)) });
+    if (path === "/data/site") return Response.json({ ok: true, ...(await site(env.DB, body)) });
     if (path === "/data/model") return Response.json({ ok: true, ...(await modelStats(env.DB, body)) });
     if (path === "/data/league") return Response.json({ ok: true, ...(await league(env.DB, body)) });
     if (path === "/data/week") return Response.json({ ok: true, ...(await weekStats(env.DB, body)) });

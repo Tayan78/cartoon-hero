@@ -643,3 +643,16 @@ button:disabled { opacity: .4; }
 @media (max-width: 420px) { .md-table { font-size: 13px; } .md-table th, .md-table td { padding: 8px 5px; } }
 .g-api { display: flex; flex-direction: column; gap: 10px; }
 #g-api-results a { color: var(--accent); }
+
+/* Sajten (Lelutalli): klick per dag, finska (rosa) och svenska (blå) staplade */
+.st-bars { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 3px; align-items: end; height: 110px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.st-day { display: flex; flex-direction: column-reverse; height: 100%; }
+.st-day i { display: block; width: 100%; border-radius: 3px 3px 0 0; }
+.st-day i.fi { background: #e58fb0; }
+.st-day i.sv { background: var(--accent, #4f8cff); }
+.st-links { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.st-links a { text-decoration: none; text-align: center; flex: 1 1 200px; }
+.st-legend { font-weight: 500; color: var(--muted); font-size: 12px; margin-left: 8px; }
+.st-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 8px; vertical-align: -1px; }
+.st-legend i.fi { background: #e58fb0; }
+.st-legend i.sv { background: var(--accent); }

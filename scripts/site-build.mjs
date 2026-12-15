@@ -19,6 +19,11 @@ mkdirSync("site/dist/assets", { recursive: true });
 for (const f of ["site.css", "site.js"]) copyFileSync(`site/assets/${f}`, `site/dist/assets/${f}`);
 mkdirSync("site/dist/assets/fonts", { recursive: true });
 for (const f of ["nunito.woff2", "OFL.txt"]) copyFileSync(`site/assets/fonts/${f}`, `site/dist/assets/fonts/${f}`);
+// Favicon och hemskärmsikoner (favicon.ico och apple-touch-icon.png ska ligga i roten).
+mkdirSync("site/dist/assets/icons", { recursive: true });
+for (const f of readdirSync("site/assets/icons")) copyFileSync(`site/assets/icons/${f}`, `site/dist/assets/icons/${f}`);
+copyFileSync("site/assets/icons/favicon.ico", "site/dist/favicon.ico");
+copyFileSync("site/assets/icons/apple-touch-icon.png", "site/dist/apple-touch-icon.png");
 // Fasta kategoribilder (config.covers pekar på /assets/covers/<fil>).
 if (existsSync("site/assets/covers")) {
   mkdirSync("site/dist/assets/covers", { recursive: true });
