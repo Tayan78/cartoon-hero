@@ -33,3 +33,27 @@ test("Sajten: tomt läge utan klick", async () => {
   assert.equal(r.top.length, 0);
   assert.equal(r.sold.count, 0);
 });
+
+test("Besöksräknaren: räknar sidvisningar och besök per källa och land, hoppar över botar och ägaren", async () => {
+  const { handleHit, sourceOf } = await import("../worker/src/hit.js");
+  const db = fakeD1();
+  const hit = (q, ua = "Mozilla/5.0 (iPhone)", country = "FI") => {
+    const req = new Request(`https://w.dev/hit?${q}`, { method: "POST", headers: { "user-agent": ua } });
+    Object.defineProperty(req, "cf", { value: { country } });
+    return handleHit(req, { DB: db }, new URL(req.url));
+  };
+  await hit("p=/fi/&e=1&r=www.google.fi");
+  await hit("p=/fi/hevoset/&e=0");
+  await hit("p=/fi/&e=1&r=", undefined, "SE");
+  await hit("p=/fi/&e=1&r=www.google.fi", "Googlebot/2.1");
+  await hit("p=/fi/&e=1&own=1");
+  await hit("p=https://evil.example/&e=1");
+  assert.equal(sourceOf("www.google.fi"), "google");
+  assert.equal(sourceOf(""), "direkt");
+  const r = await site(db, { op: "summary" }, new Date());
+  assert.equal(r.visits.d30, 2);
+  assert.equal(r.visits.views30, 3);
+  assert.deepEqual(r.visits.sources.map((s) => [s.source, s.visits]).sort(), [["direkt", 1], ["google", 1]]);
+  assert.equal(r.visits.countries[0].country, "FI");
+  assert.equal(r.visits.landing[0].path, "/fi/");
+});

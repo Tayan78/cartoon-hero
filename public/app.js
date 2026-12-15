@@ -4446,7 +4446,7 @@ function openHub() {
     .catch(() => {});
   loadSite()
     .then((d) => {
-      $("hub-k-site").textContent = `${d.totals.d7} klick 7 d`;
+      $("hub-k-site").textContent = `${d.visits?.d7 ?? 0} besök · ${d.totals.d7} klick 7 d`;
     })
     .catch(() => {});
 }
@@ -4480,10 +4480,37 @@ async function openSite() {
   }
 }
 
+const SITE_SOURCES = { google: "Google", bing: "Bing", duckduckgo: "DuckDuckGo", facebook: "Facebook", instagram: "Instagram", pinterest: "Pinterest", tradera: "Tradera", vinted: "Vinted", chatgpt: "ChatGPT", direkt: "Direkt (adress, bokmärke, app)", annan: "Andra sajter" };
+const SITE_COUNTRIES = { FI: "🇫🇮 Finland", SE: "🇸🇪 Sverige", NO: "🇳🇴 Norge", DK: "🇩🇰 Danmark", DE: "🇩🇪 Tyskland", EE: "🇪🇪 Estland", US: "🇺🇸 USA", XX: "Okänt" };
+
 function renderSite(d) {
   const t = d.totals;
+  const v = d.visits ?? { d7: 0, d30: 0, views30: 0, countries: [], sources: [], landing: [] };
+  $("st-vmetrics").hidden = false;
+  $("st-v-d7").textContent = String(v.d7);
+  $("st-v-d30").textContent = String(v.d30);
+  $("st-v-views").textContent = `${v.views30} sidvisningar${v.d30 ? ` · ${Math.round((100 * t.d30) / v.d30)} klick per 100 besök` : ""}`;
+  const vmax = Math.max(1, ...d.days.map((x) => x.visits ?? 0));
+  $("st-vbars").replaceChildren(
+    ...d.days.map((x) => {
+      const col = Object.assign(document.createElement("span"), { className: "st-day", title: `${x.day}: ${x.visits ?? 0} besök, ${x.views ?? 0} sidvisningar` });
+      const bar = Object.assign(document.createElement("i"), { className: "vis" });
+      bar.style.height = `${(100 * (x.visits ?? 0)) / vmax}%`;
+      col.append(bar);
+      return col;
+    }),
+  );
+  const row = (label, note) => {
+    const li = document.createElement("li");
+    li.append(Object.assign(document.createElement("strong"), { textContent: label }), Object.assign(document.createElement("span"), { textContent: note }));
+    return li;
+  };
+  const none = () => Object.assign(document.createElement("li"), { className: "hint", textContent: "Inga besök ännu" });
+  $("st-sources").replaceChildren(...(v.sources.length ? v.sources.map((x) => row(SITE_SOURCES[x.source] ?? x.source, `${x.visits} besök`)) : [none()]));
+  $("st-countries").replaceChildren(...(v.countries.length ? v.countries.map((x) => row(SITE_COUNTRIES[x.country] ?? x.country, `${x.visits} besök · ${x.views} sidvisningar`)) : [none()]));
+  $("st-landing").replaceChildren(...(v.landing.length ? v.landing.map((x) => row(x.path, `${x.visits} besök · ${x.views} sidvisningar`)) : [none()]));
   const kr = (n) => `${Number(n).toLocaleString("sv-SE")} kr`;
-  $("st-status").textContent = t.d30 ? "" : "Inga klick ännu. De syns här när besökare trycker på köpknappen på lelutalli.fi.";
+  $("st-status").textContent = t.d30 || v.d30 ? "" : "Inga besök eller klick ännu. De syns här när någon hittar lelutalli.fi.";
   $("st-metrics").hidden = false;
   $("st-m-d7").textContent = String(t.d7);
   $("st-m-d7n").textContent = "på köpknappen";

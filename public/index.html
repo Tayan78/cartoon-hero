@@ -778,6 +778,17 @@
     <!-- Sajten (Lelutalli): klick på köpknappen och sålt efter klick -->
     <section id="view-site" class="view" hidden>
       <p id="st-status" class="hint"></p>
+      <div id="st-vmetrics" class="metrics" hidden>
+        <div class="metric"><span class="metric-label">Besök senaste 7 dagarna</span><span id="st-v-d7" class="metric-value big-number">–</span><span class="metric-note">utan dina egna</span></div>
+        <div class="metric"><span class="metric-label">Besök 30 dagar</span><span id="st-v-d30" class="metric-value big-number">–</span><span id="st-v-views" class="metric-note"></span></div>
+      </div>
+      <h3>Besök per dag</h3>
+      <div id="st-vbars" class="st-bars" aria-label="Besök per dag, senaste 30 dagarna"></div>
+      <div class="k-interest">
+        <div><h3>Varifrån de kommer</h3><ol id="st-sources" class="k-top"></ol></div>
+        <div><h3>Länder</h3><ol id="st-countries" class="k-top"></ol></div>
+        <div><h3>Första sidan de landar på</h3><ol id="st-landing" class="k-top"></ol></div>
+      </div>
       <div id="st-metrics" class="metrics" hidden>
         <div class="metric"><span class="metric-label">Klick senaste 7 dagarna</span><span id="st-m-d7" class="metric-value big-number">–</span><span id="st-m-d7n" class="metric-note"></span></div>
         <div class="metric"><span class="metric-label">Klick 30 dagar</span><span id="st-m-d30" class="metric-value big-number">–</span><span id="st-m-lang" class="metric-note"></span></div>
@@ -790,7 +801,7 @@
         <div><h3>Mest klickade</h3><ol id="st-top" class="k-top"></ol></div>
         <div><h3>Sålda efter klick</h3><ol id="st-sold" class="k-top"></ol></div>
       </div>
-      <p class="hint">Ett klick räknas när någon trycker på köpknappen på lelutalli.fi och skickas till Tradera. "Sålda efter klick" är figurer som sålts efter att någon klickat på dem på sajten, en uppskattning, inte exakt. Besökare och Googles sökord kopplas i nästa steg.</p>
+      <p class="hint">Ett klick räknas när någon trycker på köpknappen på lelutalli.fi och skickas till Tradera. "Sålda efter klick" är figurer som sålts efter att någon klickat på dem på sajten, en uppskattning, inte exakt. Ett besök räknas när någon kommer till sajten utifrån; sidvisningar är alla sidor de tittar på. Inga cookies och inget som identifierar besökaren, botar och dina markerade enheter räknas inte.</p>
       <div class="st-links">
         <a class="primary big" href="https://lelutalli.fi/fi/" target="_blank" rel="noopener">🌸 Öppna lelutalli.fi</a>
         <a class="secondary big" href="https://search.google.com/search-console?resource_id=sc-domain:lelutalli.fi" target="_blank" rel="noopener">🔎 Search Console</a>

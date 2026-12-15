@@ -656,3 +656,4 @@ button:disabled { opacity: .4; }
 .st-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 8px; vertical-align: -1px; }
 .st-legend i.fi { background: #e58fb0; }
 .st-legend i.sv { background: var(--accent); }
+.st-day i.vis { background: #b9a2ee; }
