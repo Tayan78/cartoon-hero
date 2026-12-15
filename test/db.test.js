@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DB_CHUNK, dbMarketRows, dbWrite, toDbListing, toDbSeller } from "../lib/db.js";
 import { loadMarketRows } from "../lib/lots.js";
-import { copyToDb, MARKET_HEADERS, SELLER_HEADERS } from "../lib/marketdata.js";
+import { MARKET_HEADERS, SELLER_HEADERS } from "../lib/marketdata.js";
 import { fakeAppsScript } from "./helpers/apps-script.js";
 
 test("Arkets rader → databasens fält: tal, datum, Ja/Nej, tomma tal blir null", () => {
@@ -30,19 +30,6 @@ test("Skrivning: delas upp i delar, skickar token och kastar fel från databasen
   assert.equal(calls[0].init.headers["x-app-token"], "hemligt");
   const failing = async () => new Response(JSON.stringify({ ok: false, error: "D1 nere" }), { status: 500 });
   await assert.rejects(dbWrite("sellers", [{ "Säljar-ID": "1" }], { fetchImpl: failing }), /Databasen: D1 nere/);
-});
-
-test("Kopiering från arket: säljare första gången, annonserna i delar tills allt är kopierat", async () => {
-  const gs = fakeAppsScript();
-  await gs.store("sheetUpsert", { sheet: "Säljare", headers: SELLER_HEADERS, key: "Säljar-ID", rows: [{ "Säljar-ID": "42", Alias: "Daisy93" }] });
-  await gs.store("sheetUpsert", { sheet: "Marknad", headers: MARKET_HEADERS, key: "Annons-ID", rows: ["1", "2", "3"].map((id) => ({ "Annons-ID": id, Rubrik: "Schleich" })) });
-  const written = [];
-  const db = async (table, rows) => written.push([table, rows.map((r) => String(r["Annons-ID"] ?? r["Säljar-ID"]))]);
-  const first = await copyToDb({ store: gs.store, db, limit: 2 });
-  assert.deepEqual([first.total, first.copied, first.done, first.next, first.sellers], [3, 2, false, 2, 1]);
-  const second = await copyToDb({ store: gs.store, db, limit: 2, offset: first.next });
-  assert.deepEqual([second.copied, second.done, second.sellers], [3, true, null]);
-  assert.deepEqual(written, [["sellers", ["42"]], ["listings", ["1", "2"]], ["listings", ["3"]]]);
 });
 
 test("Styckpriserna läses från databasen i arkets format; svarar den inte används arket", async (t) => {

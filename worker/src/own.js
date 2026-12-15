@@ -16,9 +16,6 @@ export async function own(db, body = {}, now = new Date().toISOString()) {
       await db.prepare("INSERT INTO app_secrets (key, value, updated_at) VALUES ('tradera_user', ?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(value, now).run();
       return { saved: true };
     }
-    case "auth_delete":
-      await db.prepare("DELETE FROM app_secrets WHERE key = 'tradera_user'").run();
-      return { deleted: true };
     case "sales_upsert": {
       const rows = (Array.isArray(body.rows) ? body.rows : []).filter((r) => r && r.order_id != null && r.item_id).slice(0, 500);
       if (rows.length) {

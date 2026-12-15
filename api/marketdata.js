@@ -2,7 +2,6 @@
 // Logiken ligger i lib/marketdata.js; Apps Script läser och skriver bara flikar.
 //   Från appen (x-app-token):
 //     { action: "discover" }                föreslå konkurrenter (många Schleich-annonser)
-//     { action: "sellers" }                 bevakade säljare och deras siffror
 //     { action: "watch", seller, watch }    bevaka eller sluta bevaka (seller: { id?, alias })
 //     { action: "collect_all", only? }     starta insamling i bakgrunden (alla, eller only = [id])
 //     { action: "status" }                  pågående insamling + säljarna
@@ -10,7 +9,6 @@
 //     { action: "lots_check", link }        varför saknas ett parti? filter + vilka sökningar som hittar det
 //     { action: "lots", niche }             partier (djur/smurfar): kr per figur inkl. frakt och fynd (lib/lots.js)
 //     { action: "db_status" }               databasen (Cloudflare D1): antal annonser, sålda, säljare
-//     { action: "db_copy", offset }         kopiera Säljare + Marknad från arket till databasen
 //     { action: "sweep" }                   all Schleich på Tradera till databasen (i bakgrunden)
 //     { action: "sweep_status" }            hur den senaste Schleich-insamlingen gick
 //     { action: "dashboard" }               översikten: körningar, anrop per dygn, databasen
@@ -21,7 +19,6 @@
 //     { action: "purchases" }               dina inköp (med antal fotade objekt) och ditt eget konto
 //     { action: "purchase_lookup", link }   förslag på inköp från en Tradera-länk
 //     { action: "purchase_save", purchase } spara/ändra ett inköp
-//     { action: "own_account" }             ditt eget Tradera-konto (fast: OWN_ALIAS) – samlas in, men är ingen konkurrent
 //     { action: "tradera_status" }          kopplingen till ditt Tradera-konto + det appen behöver för inloggningen
 //     { action: "tradera_connect", skey }   efter att du godkänt hos Tradera: hämta och spara nyckeln, hämta ordrarna
 //     { action: "tradera_sync" }            hämta dina ordrar nu
@@ -39,7 +36,7 @@ import { checkAuth, json } from "../lib/http.js";
 import { dbCompetitors, dbConfigured, dbLatestRun, dbLeague, dbOwn, dbWeek, dbDashboard, dbMarket, dbProducts, dbStatus } from "../lib/db.js";
 import { relinkProducts, syncCategories } from "../lib/productsync.js";
 import { OWN_ALIAS, lookupPurchase, purchasesCall } from "../lib/purchases.js";
-import { collectSeller, copyToDb, discoverSellers, listSellers, runStatus, runStep, startRun, watchSeller } from "../lib/marketdata.js";
+import { collectSeller, discoverSellers, listSellers, runStatus, runStep, startRun, watchSeller } from "../lib/marketdata.js";
 import { checkLot, findLots, singlesForNiches } from "../lib/lots.js";
 import { runSweep, sweepStatus } from "../lib/sweep.js";
 import { detailStep } from "../lib/detail.js";
@@ -122,7 +119,7 @@ export async function POST(request) {
   if (fromScript && !["nightly", "continue", "sweep_bg", "details_bg"].includes(body.action)) return json({ ok: false, error: "Inte tillåtet" }, 403);
   const origin = new URL(request.url).origin;
   if (!traderaConfigured()) return json({ ok: false, error: "Tradera är inte konfigurerat" }, 400);
-  if (!["discover", "lots", "lots_check", "db_status", "dashboard", "competitors", "week", "league", "tradera_status", "tradera_connect", "tradera_sync", "own_refresh", "league_refresh", "products", "products_relink", "market", "purchases", "purchase_lookup", "purchase_save", "status", "sellers", "watch", "collect", "collect_all", "nightly", "continue", "own_account", "sweep", "sweep_bg", "details_bg", "sweep_status"].includes(body.action) && !storageConfigured()) return json({ ok: false, error: "Google Sheet är inte konfigurerat" }, 400);
+  if (!["discover", "lots", "lots_check", "db_status", "dashboard", "competitors", "week", "league", "tradera_status", "tradera_connect", "tradera_sync", "own_refresh", "league_refresh", "products", "products_relink", "market", "purchases", "purchase_lookup", "purchase_save", "status", "watch", "collect", "collect_all", "nightly", "continue", "sweep", "sweep_bg", "details_bg", "sweep_status"].includes(body.action) && !storageConfigured()) return json({ ok: false, error: "Google Sheet är inte konfigurerat" }, 400);
 
   try {
     switch (body.action) {
@@ -207,8 +204,6 @@ export async function POST(request) {
         ]);
         return json({ ok: true, listings: listings.items, sync });
       }
-      case "own_account":
-        return json({ ok: true, seller: await ensureOwnAccount(new URL(request.url).origin) });
       case "market":
         if (!dbConfigured()) return json({ ok: false, error: "APP_TOKEN saknas på servern" }, 400);
         return json({ ok: true, ...(await dbMarket({ days: body.days === "all" ? null : body.days })) });
@@ -219,8 +214,6 @@ export async function POST(request) {
         const [linked, categories] = await Promise.all([relinkProducts(), syncCategories().catch((err) => ({ error: err.message }))]);
         return json({ ok: true, ...linked, categories });
       }
-      case "db_copy":
-        return json({ ok: true, ...(await copyToDb({ offset: Number(body.offset) || 0 })) });
       case "sweep": {
         const st = await sweepStatus();
         if (st?.running) return json({ ok: true, started: false, sweep: st });
@@ -237,8 +230,6 @@ export async function POST(request) {
         return json({ ok: true });
       case "sweep_status":
         return json({ ok: true, sweep: await sweepStatus() });
-      case "sellers":
-        return json({ ok: true, sellers: await listSellers() });
       case "watch": {
         const seller = await resolve({ ...(body.seller ?? {}) });
         const saved = await watchSeller(seller, body.watch !== false, { url: new URL(request.url).origin + "/api/marketdata" });
