@@ -81,7 +81,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "lego", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "lego", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -102,11 +102,12 @@ const TITLES = {
   models: "Modeller",
   hub: "Analys",
   mydash: "Mina annonser",
+  site: "Lelutalli",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 const TAB_ROOTS = ["home", "capture", "groups", "hub", "ops"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", lego: "home", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", lego: "home", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 function markTab(name) {
   const tab = name === "result" ? (historyIndex >= 0 ? "history" : "scan") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -1987,7 +1988,7 @@ function goBack() {
   if (currentView === "settings" && viewBeforeSettings !== "home") return viewBeforeSettings === "ops" ? openOps() : show(viewBeforeSettings);
   if (currentView === "market") return openOps();
   if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
-  if (["bi", "lots", "seller", "models", "mydash"].includes(currentView)) return openHub();
+  if (["bi", "lots", "seller", "models", "mydash", "site"].includes(currentView)) return openHub();
   if (currentView === "purchases" && purchasesFrom === "hub") return openHub();
   openHome();
 }
@@ -4443,15 +4444,81 @@ function openHub() {
       $("hub-k-campaign").textContent = old ? `${old} ute ≥ 30 d` : "";
     })
     .catch(() => {});
+  loadSite()
+    .then((d) => {
+      $("hub-k-site").textContent = `${d.totals.d7} klick 7 d`;
+    })
+    .catch(() => {});
 }
 for (const card of document.querySelectorAll("#view-hub .hub-card")) {
   card.addEventListener("click", () => {
     const go = card.dataset.go;
     if (go === "mydash") return openMyDash();
+    if (go === "site") return openSite();
     if (go === "campaign") return openCampaign("hub");
     if (go === "purchases") return openPurchases("hub");
     openAnalytics(go);
   });
+}
+
+// ---------- Sajten (Lelutalli): klick på köpknappen och sålt efter klick ----------
+let siteData = null;
+async function loadSite(force = false) {
+  if (!force && siteData && Date.now() - siteData.at < 5 * 60 * 1000) return siteData.data;
+  const data = await campaignApi({ action: "site" });
+  siteData = { at: Date.now(), data };
+  return data;
+}
+
+async function openSite() {
+  show("site");
+  $("st-status").textContent = siteData ? "" : "Hämtar klicken…";
+  try {
+    renderSite(await loadSite());
+  } catch (err) {
+    $("st-status").textContent = `⚠️ ${err.message}`;
+  }
+}
+
+function renderSite(d) {
+  const t = d.totals;
+  const kr = (n) => `${Number(n).toLocaleString("sv-SE")} kr`;
+  $("st-status").textContent = t.d30 ? "" : "Inga klick ännu. De syns här när besökare trycker på köpknappen på lelutalli.fi.";
+  $("st-metrics").hidden = false;
+  $("st-m-d7").textContent = String(t.d7);
+  $("st-m-d7n").textContent = "på köpknappen";
+  $("st-m-d30").textContent = String(t.d30);
+  $("st-m-lang").textContent = `🇫🇮 ${t.fi} · 🇸🇪 ${t.sv}`;
+  $("st-m-sold").textContent = String(d.sold.count);
+  $("st-m-rev").textContent = d.sold.count ? kr(d.sold.revenue) : "inga än";
+  $("st-m-items").textContent = String(t.items);
+  // Stapel per dag: finska och svenska klick staplade.
+  const max = Math.max(1, ...d.days.map((x) => x.total));
+  $("st-bars").replaceChildren(
+    ...d.days.map((x) => {
+      const col = Object.assign(document.createElement("span"), { className: "st-day", title: `${x.day}: ${x.total} klick (fi ${x.fi}, sv ${x.sv})` });
+      const fi = Object.assign(document.createElement("i"), { className: "fi" });
+      const sv = Object.assign(document.createElement("i"), { className: "sv" });
+      fi.style.height = `${(100 * x.fi) / max}%`;
+      sv.style.height = `${(100 * x.sv) / max}%`;
+      col.append(sv, fi);
+      return col;
+    }),
+  );
+  const item = (title, url, note) => {
+    const li = document.createElement("li");
+    const a = Object.assign(document.createElement(url ? "a" : "strong"), { textContent: title || "Okänd annons" });
+    if (url) Object.assign(a, { href: url, target: "_blank", rel: "noopener" });
+    li.append(a, Object.assign(document.createElement("span"), { textContent: note }));
+    return li;
+  };
+  const empty = (text) => Object.assign(document.createElement("li"), { className: "hint", textContent: text });
+  $("st-top").replaceChildren(
+    ...(d.top.length
+      ? d.top.map((x) => item(x.title, x.url, `${x.clicks} klick${x.fi ? ` (${x.fi} från Finland)` : ""} · ${x.status === "Såld" ? "såld" : x.price ? kr(x.price) : ""}`))
+      : [empty("Inga klick ännu")]),
+  );
+  $("st-sold").replaceChildren(...(d.sold.items.length ? d.sold.items.map((x) => item(x.title, null, `${kr(x.unit_price ?? 0)} · ${String(x.at).slice(0, 10)}`)) : [empty("Inga än")]));
 }
 
 // ---------- Mina annonser: visningar, bevakningar och försäljning per kategori ----------

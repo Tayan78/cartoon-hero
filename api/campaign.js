@@ -1,6 +1,7 @@
 // POST /api/campaign – kampanjverktyget för dina Tradera-annonser (lib/campaign.js):
 //   { action: "items" }                                   dina aktiva annonser (med kategori)
 //   { action: "publish", id, settings }                   publicera en godkänd annons via Traderas API
+//   { action: "site" }                                    Finlandssajten: klick och sålt efter klick (30 dagar)
 //   { action: "dashboard" }                               annonser + försäljning 30 dagar per kategori
 //   { action: "apply", items: [{ id, price }], percent, min_price, rounding, label, campaign_id? }
 //                                                         sänker upp till 25 åt gången
@@ -9,7 +10,7 @@
 //   { action: "undo", campaign_id }                       tillbaka till gamla priser (25 åt gången)
 //   { action: "check" }                                   butiksannonsernas kö hos Tradera
 import { addCategories, applyCampaign, checkQueued, ownDashboard, sellerItems, undoCampaign } from "../lib/campaign.js";
-import { dbCampaigns, dbConfigured } from "../lib/db.js";
+import { dbCampaigns, dbConfigured, dbSite } from "../lib/db.js";
 import { publishAd } from "../lib/publish.js";
 import { checkAuth, json } from "../lib/http.js";
 
@@ -29,6 +30,8 @@ export async function POST(request) {
         return json({ ok: true, ...(await publishAd(String(body.id ?? ""), { settings: body.settings ?? {}, eu: body.eu === true, origin: new URL(request.url).origin })) });
       case "dashboard":
         return json({ ok: true, ...(await ownDashboard()) });
+      case "site": // Finlandssajten: klick på köpknappen och sålt efter klick
+        return json({ ok: true, ...(await dbSite({ op: "summary", days: 30 })) });
       case "apply":
         return json({ ok: true, ...(await applyCampaign(body)) });
       case "campaigns":
