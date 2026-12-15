@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { costUsd, extractJson, finalizeResult } from "../lib/economics.js";
+import { extractJson, finalizeResult } from "../lib/economics.js";
 import { mergeSettings } from "../lib/settings.js";
 
 const settings = mergeSettings({});
@@ -87,27 +87,6 @@ test("inställningar från appen slås ihop och saneras", () => {
 test("hittar JSON även med text eller kodstaket runt", () => {
   assert.deepEqual(extractJson('Här:\n```json\n{"a": {"b": "}"}}\n```'), { a: { b: "}" } });
   assert.throws(() => extractJson("inget här"));
-});
-
-test("kostnad per skanning", () => {
-  const usd = costUsd("claude-opus-5-5", {
-    input_tokens: 1_000_000, output_tokens: 100_000, cache_read_tokens: 0, cache_write_tokens: 0, web_searches: 3,
-  });
-  assert.equal(Number(usd.toFixed(4)), 4 + 2 + 0.03);
-});
-
-test("modellval från appen: bara tillåtna modeller, annars standard", async () => {
-  const s = mergeSettings({ models: { identify: "claude-sonnet-5-5", search: "gpt-x" }, vision: false });
-  assert.equal(s.models.identify, "claude-sonnet-5-5");
-  assert.equal(s.models.search, "claude-haiku-5-5");
-  assert.equal(s.vision, false);
-  assert.equal(mergeSettings({ models: { identify: "" } }).models.identify, "claude-opus-5-5");
-});
-
-test("kostnad räknas med rätt modellpris", () => {
-  const u = { input_tokens: 1_000_000, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, web_searches: 0 };
-  assert.equal(costUsd("claude-haiku-5-5", u), 0.1);
-  assert.equal(costUsd("claude-sonnet-5-5", u), 2);
 });
 
 test("annonser till salu visas separat och räknas inte som sålda", () => {

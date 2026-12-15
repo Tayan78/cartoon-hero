@@ -852,28 +852,10 @@
 
       <details class="fold">
       <summary>Avancerat</summary>
-      <h3>Läge</h3>
-      <label class="field">
-        <span>Hur skanningen görs</span>
-        <select id="s-mode">
-          <option value="simple">Enkelt – Vision + Gemini, annonser till salu i Sverige</option>
-          <option value="advanced">Avancerat – Claude, sålda priser</option>
-        </select>
-      </label>
-      <p class="hint">Modellvalen nedan gäller bara avancerat läge.</p>
-
-      <h3>Modeller</h3>
-      <label class="field">
-        <span>Identifiering (ser bilderna)</span>
-        <select id="s-model-id"></select>
-      </label>
-      <label class="field">
-        <span>Prissökning (söker Tradera/eBay)</span>
-        <select id="s-model-search"></select>
-      </label>
+      <h3>Skanningen</h3>
       <label class="check">
         <input id="s-lens" type="checkbox">
-        <span>Använd Google Lens (SerpApi) – ersätter bildsöket i enkelt läge</span>
+        <span>Använd Google Lens (SerpApi) – ersätter bildsöket</span>
       </label>
       <label class="check">
         <input id="s-tradera" type="checkbox">
@@ -882,10 +864,6 @@
       <label class="check">
         <input id="s-vision" type="checkbox">
         <span>Använd Googles bildsök (Cloud Vision)</span>
-      </label>
-      <label class="check">
-        <input id="s-gemini" type="checkbox">
-        <span>Använd Gemini med Google-sökning</span>
       </label>
 
       <h3>Annonser</h3>

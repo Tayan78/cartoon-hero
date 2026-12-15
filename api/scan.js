@@ -1,6 +1,6 @@
 // POST /api/scan  { images: [dataURL, …] (1–4 vinklar), buyPrice?: number, note?: string, settings?: {...} }
-// Enkelt läge (standard): Googles bildsök → Gemini (identifiering + annonser till salu i Sverige).
-// Avancerat läge: bildsök + Gemini → identifiering med Claude → prissökning (bara text).
+// Google Lens (annars Cloud Vision) → Gemini (identifiering + annonser till salu i Sverige)
+// → Traderas egen sökning → beslut och motivering.
 // Svarar med NDJSON (en JSON per rad) så att appen kan visa delresultat:
 //   {"type":"status","text":"…"}      – vad som händer just nu
 //   {"type":"prelim","item":{…}}      – identifieringen, innan priserna är klara
@@ -8,21 +8,19 @@
 //   {"type":"logged",…}               – raden är sparad i Google Sheet
 //   {"type":"error","error":"…"}
 import { randomBytes } from "node:crypto";
-import { identify, priceSearch } from "../lib/claude.js";
-import { addUsage, costUsd, emptyUsage, finalizeResult } from "../lib/economics.js";
+import { emptyUsage, finalizeResult } from "../lib/economics.js";
 import { checkAuth, json, parseDataUrl } from "../lib/http.js";
-import { geminiArticle, geminiConfigured, geminiSentence, geminiIdentify, geminiPriceSearch, geminiText } from "../lib/gemini.js";
-import { DEFAULT_SEARCH_MODEL } from "../lib/models.js";
-import { mockGemini, mockGeminiPrice, mockIdentify, mockLens, mockPrice, mockSentence, mockSimple, mockTradera, mockVision, mockVisionRaw } from "../lib/mock.js";
+import { geminiConfigured, geminiSentence } from "../lib/gemini.js";
+import { mockLens, mockSentence, mockSimple, mockTradera, mockVisionRaw } from "../lib/mock.js";
 import { checkExplanation, explainPrompt } from "../lib/decision.js";
 import { debugData, geminiScan, simpleLinks, toPriceRaw, verifyArticle } from "../lib/simple.js";
 import { findOnTradera, mergeListings, traderaConfigured } from "../lib/tradera.js";
 import { LENS_USD, lensConfigured, lensListings, lensRetail, lensSearch, lensText } from "../lib/lens.js";
 import { VISION_USD_PER_IMAGE } from "../lib/models.js";
-import { dropUnverifiedArticle, formatArticle, marketUrls, pickArticle, searchTerms } from "../lib/market.js";
+import { formatArticle } from "../lib/market.js";
 import { mergeSettings } from "../lib/settings.js";
 import { callAppsScript } from "../lib/storage.js";
-import { visionConfigured, visionText, webDetect, webDetectRaw } from "../lib/vision.js";
+import { visionConfigured, visionText, webDetectRaw } from "../lib/vision.js";
 
 const MOCK = process.env.MOCK === "1";
 const MAX_IMAGES = 4;
@@ -66,28 +64,23 @@ export async function POST(request) {
       const flags = [];
 
       try {
-        const simple = settings.mode === "simple" && (MOCK || geminiConfigured());
-        if (settings.mode === "simple" && !simple) flags.push("Gemini är inte konfigurerat – avancerat läge användes.");
+        if (!(MOCK || geminiConfigured())) throw new Error("Gemini är inte konfigurerat (GEMINI_API_KEY saknas i Vercel).");
         const ctx = { images, note, buyPrice, settings, send, steps, flags, scanId };
-        const { result, modelLabel: model } = await (simple ? runSimple(ctx) : runAdvanced(ctx));
+        const { result, modelLabel: model } = await runSimple(ctx);
         await explain(result, steps, send);
 
         const totals = emptyUsage();
         for (const s of steps) {
-          if (s.usages) for (const u of s.usages) addUsage(totals, u);
-          // Gemini- och Lens-steg har egna räknare i stället för Claude-usage.
-          else if (s.model?.startsWith("gemini") || s.model?.startsWith("serpapi") || s.model?.startsWith("tradera")) {
-            totals.input_tokens += s.tokens_in ?? 0;
-            totals.output_tokens += s.tokens_out ?? 0;
-            totals.web_searches += s.searches ?? 0;
-          }
+          totals.input_tokens += s.tokens_in ?? 0;
+          totals.output_tokens += s.tokens_out ?? 0;
+          totals.web_searches += s.searches ?? 0;
         }
         const usd = steps.reduce((sum, s) => sum + s.usd, 0);
         const cost = {
           usd: round(usd, 4),
           sek: round(usd * settings.fx.USD, 2),
           ...totals,
-          steps: steps.map(({ usages, ...s }) => ({ ...s, usd: round(s.usd, 4), sek: round(s.usd * settings.fx.USD, 2) })),
+          steps: steps.map((s) => ({ ...s, usd: round(s.usd, 4), sek: round(s.usd * settings.fx.USD, 2) })),
         };
         const durationMs = Date.now() - started;
         send({ type: "result", scan_id: scanId, result, cost, model, images: images.length, duration_ms: durationMs });
@@ -116,100 +109,6 @@ export async function POST(request) {
   return new Response(stream, {
     headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
   });
-}
-
-// Avancerat läge: Vision + Gemini (identifiering) → Claude granskar → prissökning
-// med Claude eller Gemini, inklusive sålda priser.
-async function runAdvanced({ images, note, buyPrice, settings, send, steps, flags, scanId }) {
-  // 1. Bildsök (Cloud Vision) och Gemini med Google-sökning, parallellt
-  const useVision = settings.vision && (MOCK || visionConfigured());
-  const useGemini = settings.gemini && (MOCK || geminiConfigured());
-  send({ type: "status", text: useGemini ? "Söker på Google…" : useVision ? "Bildsök…" : "Identifierar…", scan_id: scanId });
-
-  const visionJob = !useVision
-    ? null
-    : (MOCK ? mockVision() : webDetect(images))
-        .then((v) => {
-          steps.push({ step: "Bildsök", model: "google-vision", images: images.length, usd: images.length * VISION_USD_PER_IMAGE });
-          return v;
-        })
-        .catch((err) => {
-          console.warn("Vision misslyckades:", err.message);
-          flags.push(`Bildsöket misslyckades (${err.message}).`);
-          return null;
-        });
-  const geminiJob = !useGemini
-    ? null
-    : (MOCK ? mockGemini() : geminiIdentify(images, note))
-        .then((g) => {
-          steps.push({ step: "Gemini", model: g.model, tokens_in: g.tokensIn, tokens_out: g.tokensOut, searches: g.queries.length, usd: g.usd });
-          if (!g.grounded) flags.push("Gemini sökte inte på Google trots två försök – dess förslag användes bara som ledtråd.");
-          const article = geminiArticle(g);
-          if (g.raw.name) send({ type: "prelim", item: { name: g.raw.name, brand: g.raw.brand, model: article || g.raw.model } });
-          return g;
-        })
-        .catch((err) => {
-          console.warn("Gemini misslyckades:", err.message);
-          flags.push(`Gemini-sökningen misslyckades (${err.message}).`);
-          return null;
-        });
-  const [vision, gemini] = await Promise.all([visionJob, geminiJob]);
-
-  // Ledtrådar till modellerna, och det som räknas som belagt för artikelnummer.
-  const hints = [useVision ? visionText(vision) : "Bildsök: används inte.", geminiText(gemini)].filter(Boolean).join("\n\n");
-  const evidence = [useVision ? visionText(vision) : "", geminiArticle(gemini)].join("\n");
-
-  // 2. Identifiering
-  send({ type: "status", text: images.length > 1 ? `Identifierar (${images.length} bilder)…` : "Identifierar…", scan_id: scanId });
-  const id = await (MOCK ? mockIdentify : identify)(images, hints, settings.models.identify, note);
-  steps.push(stepCost("Identifiering", id));
-  send({ type: "prelim", item: id.raw.item ?? {} });
-
-  // 3. Prissökning – färdiga söksidor på artikelnummer/sökord
-  dropUnverifiedArticle(id.raw, evidence);
-  const urls = marketUrls(searchTerms(id.raw, evidence));
-  const priceInput = { identification: id.raw, vision: hints, urls, buyPrice, settings, note };
-  const onStatus = (text) => send({ type: "status", text });
-  let searchModel = settings.models.search;
-  if (searchModel === "gemini" && !(MOCK || geminiConfigured())) {
-    flags.push("Gemini är inte konfigurerat – prissökningen gjordes med Claude.");
-    searchModel = DEFAULT_SEARCH_MODEL;
-  }
-  let price;
-  if (searchModel === "gemini") {
-    // Gemini med Google-sökning
-    const g = await (MOCK ? mockGeminiPrice : geminiPriceSearch)(priceInput, onStatus);
-    price = { raw: g.raw, model: g.model, googleSources: g.sources };
-    steps.push({ step: "Prissök", model: g.model, tokens_in: g.tokensIn, tokens_out: g.tokensOut, searches: g.queries.length, usd: g.usd });
-    if (!g.grounded) flags.push("Gemini sökte inte på Google för priset – siffrorna är osäkra.");
-  } else {
-    send({ type: "status", text: "Hämtar sålda objekt…" });
-    price = await (MOCK ? mockPrice : priceSearch)(priceInput, searchModel, onStatus);
-    steps.push(stepCost("Prissök", price));
-  }
-
-  const result = finalizeResult(
-    { ...price.raw, item: id.raw.item, evidence: id.raw.evidence, candidates: id.raw.candidates },
-    { buyPrice, settings },
-  );
-  result.search_urls = urls;
-  result.note = note;
-  if (price.googleSources?.length) result.price_google_sources = price.googleSources;
-  result.article = pickArticle({ item: id.raw.item, gemini, vision });
-  result.flags.push(...flags);
-  if (vision) result.vision = vision;
-  if (gemini) {
-    result.gemini = {
-      name: gemini.raw.name ?? "",
-      article_number: geminiArticle(gemini),
-      confidence: gemini.raw.confidence ?? "",
-      sources: gemini.sources,
-    };
-  }
-  return {
-    result,
-    modelLabel: `ID ${id.model} · Sök ${price.model}${vision ? " · Vision" : ""}${gemini ? ` · ${gemini.model}` : ""}`,
-  };
 }
 
 // Enkelt läge: Vision → ett Gemini-anrop (identifiering + annonser till salu i
@@ -325,27 +224,10 @@ async function explain(result, steps, send) {
   }
 }
 
-// Summerar token och kostnad för ett steg (ett eller flera API-anrop).
-function stepCost(step, { usages, model }) {
-  const usage = emptyUsage();
-  for (const u of usages) addUsage(usage, u);
-  return {
-    step,
-    model,
-    usages,
-    tokens_in: usage.input_tokens,
-    tokens_out: usage.output_tokens,
-    searches: usage.web_searches,
-    fetches: usage.web_fetches,
-    usd: costUsd(model, usage),
-  };
-}
-
 function friendlyError(err) {
   if (err?.source === "gemini") return `Gemini: ${err.message}`;
   const status = err?.status;
-  if (status === 401) return "Fel API-nyckel på servern (ANTHROPIC_API_KEY).";
   if (status === 429) return "För många anrop just nu – vänta en stund och försök igen.";
-  if (status === 529 || status >= 500) return "Claude är överbelastat just nu – försök igen.";
+  if (status >= 500) return "Tjänsten är överbelastad just nu – försök igen.";
   return err?.message || "Något gick fel.";
 }

@@ -30,13 +30,6 @@ const RULE_FIELDS = [
   ["small_yellow", "Småfigur: gul från multipel"],
   ["small_price", "Småfigur: utpris under (kr)"],
 ];
-// Tomt värde = serverns standard (ID_MODEL / SEARCH_MODEL i Vercel).
-const MODEL_OPTIONS = [
-  ["", "Standard (servern)"],
-  ["claude-opus-5-5", "Opus 5.5 – bäst, dyrast"],
-  ["claude-sonnet-5-5", "Sonnet 5.5 – mellan"],
-  ["claude-haiku-5-5", "Haiku 5.5 – billigast"],
-];
 const MAX_PHOTOS = 4;
 const MAX_SIDE = 1500;
 const JPEG_QUALITY = 0.82;
@@ -67,10 +60,7 @@ const getSettings = () => {
   return {
     platforms: { ...structuredClone(DEFAULT_SETTINGS.platforms), ...(s?.platforms ?? {}) },
     fx: { ...DEFAULT_SETTINGS.fx, ...(s?.fx ?? {}) },
-    models: { identify: s?.models?.identify ?? "", search: s?.models?.search ?? "" },
     vision: s?.vision ?? true,
-    gemini: s?.gemini ?? true,
-    mode: s?.mode ?? "simple",
     lens: s?.lens ?? true,
     tradera: s?.tradera ?? true,
     decision: { ...DEFAULT_SETTINGS.decision, ...(s?.decision ?? {}) },
@@ -1888,12 +1878,6 @@ function numberInput(value) {
   });
 }
 
-function modelOptions(selected, extra = []) {
-  return [...MODEL_OPTIONS, ...extra].map(([value, label]) =>
-    Object.assign(document.createElement("option"), { value, textContent: label, selected: value === selected }),
-  );
-}
-
 function openSettings(message = "") {
   const visible = views.find((v) => !$(`view-${v}`).hidden);
   if (visible && visible !== "settings") viewBeforeSettings = visible;
@@ -1925,10 +1909,6 @@ function openSettings(message = "") {
       return label;
     }),
   );
-  $("s-model-id").replaceChildren(...modelOptions(s.models.identify));
-  $("s-model-search").replaceChildren(
-    ...modelOptions(s.models.search, [["gemini", "Gemini + Google-sökning"]]),
-  );
   $("s-rules").replaceChildren(
     ...RULE_FIELDS.map(([key, text]) => {
       const label = Object.assign(document.createElement("label"), { className: "field" });
@@ -1957,8 +1937,6 @@ function openSettings(message = "") {
   $("s-eu-text").value = s.listing.eu_shipping_text ?? "";
   $("s-eu-default").checked = Boolean(s.listing.eu_default);
   $("s-vision").checked = s.vision;
-  $("s-gemini").checked = s.gemini;
-  $("s-mode").value = s.mode;
   $("s-lens").checked = s.lens;
   $("s-tradera").checked = s.tradera;
   const month = store.get("costs", {})[new Date().toISOString().slice(0, 7)];
@@ -2289,10 +2267,7 @@ $("btn-settings-save").addEventListener("click", () => {
     s.platforms[input.dataset.platform][input.dataset.key] = Number(input.value) || 0;
   }
   for (const input of $("s-fx").querySelectorAll("input")) s.fx[input.dataset.fx] = Number(input.value) || 0;
-  s.models = { identify: $("s-model-id").value, search: $("s-model-search").value };
   s.vision = $("s-vision").checked;
-  s.gemini = $("s-gemini").checked;
-  s.mode = $("s-mode").value;
   s.lens = $("s-lens").checked;
   s.tradera = $("s-tradera").checked;
   for (const input of $("s-rules").querySelectorAll("input[data-rule]")) {
@@ -2328,20 +2303,17 @@ $("btn-test").addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Fel ${res.status}`);
     store.set("token", token);
-    const label = (id) => data.models[id] ?? id;
     const c = data.checks;
     const line = (name, check, configured) =>
       c ? `${check.ok ? "✓" : "✗"} ${name}: ${check.detail}` : `${configured ? "✓" : "–"} ${name}: ${configured ? "konfigurerat" : "inte konfigurerat"}`;
     $("s-test").textContent = [
       "✓ Lösenordet stämmer.",
-      line("Claude", c?.claude, data.api_key),
       line(`Gemini (${data.gemini_model})`, c?.gemini, data.gemini),
       line("Google Lens (SerpApi)", c?.lens, data.lens),
       line("Tradera", c?.tradera, data.tradera),
       line("Bildsök (Cloud Vision)", c?.vision, data.vision),
       line("Google Sheet", c?.sheet, data.storage),
-      `Standard: identifiering ${label(data.defaults.identify)}, prissök ${label(data.defaults.search)}.` +
-        (data.mock ? " (testläge)" : ""),
+      data.mock ? "(testläge)" : "",
     ].join("\n");
   } catch (err) {
     $("s-test").textContent = `✗ ${err.message}`;
@@ -3055,7 +3027,6 @@ const USAGE_INFO = [
   { api: "gemini", label: "Gemini (AI)" },
   { api: "serpapi", label: "Google Lens (SerpApi)" },
   { api: "vision", label: "Google Vision" },
-  { api: "claude", label: "Claude (AI)" },
   { api: "notis_telegram", label: "Notiser via Telegram" },
   { api: "notis_ntfy", label: "Notiser via ntfy (reserv)" },
   { api: "fel_notis", label: "Notiser som inte gick fram", bad: true },

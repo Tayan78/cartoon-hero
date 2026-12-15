@@ -7,12 +7,6 @@ import { geminiScan, toPriceRaw, verifyArticle } from "../lib/simple.js";
 const settings = mergeSettings({});
 const listing = (platform, price_sek, host) => ({ title: "x", url: `https://www.${host}/a/${price_sek}`, platform, price: price_sek, currency: "SEK", price_sek });
 
-test("standardläget är enkelt", () => {
-  assert.equal(settings.mode, "simple");
-  assert.equal(mergeSettings({ mode: "advanced" }).mode, "advanced");
-  assert.equal(mergeSettings({ mode: "annat" }).mode, "simple");
-});
-
 test("artikelnummer: belagt via din info, bildsök eller Google-källa – annars obekräftat", () => {
   assert.deepEqual(verifyArticle({ article: "13695", note: "schleich 13695" }), { number: "13695", source: "din info", verified: true });
   assert.equal(verifyArticle({ article: "13695", visionHints: "Schleich 13695 Pinto" }).source, "bildsök");
