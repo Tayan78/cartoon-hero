@@ -4,7 +4,12 @@
 @font-face{font-family:"Nunito";src:url(/assets/fonts/nunito.woff2) format("woff2");font-weight:200 1000;font-style:normal;font-display:swap}
 :root{color-scheme:light;--bg:#fff;--ink:#3b2f3f;--soft:#7d6f80;--line:#f0e4ec;--panel:#fdf4f7;--rose:#fbe4ec;--lav:#efe8fb;--mint:#e3f5ee;--peach:#fff0e3;--sky:#e6f1fb;--berry:#b0466f;--berrydk:#963a5e;--lavdk:#7b5fb0;--gold:#e8a93c;--r:22px}
 *{box-sizing:border-box;min-width:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.6 Nunito,ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif;margin:0;overflow-x:clip}
+/* Ingen sidledsscroll på telefonen: Safari på iPhone kan förstora text automatiskt och
+   panorera sidan om något sticker ut. Låst textstorlek, klippt bredd på både html och body,
+   och långa ord bryts. Bildgalleriet har sin egen scroll och påverkas inte. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:hidden;max-width:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Nunito,ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif;margin:0;overflow-x:clip;max-width:100%;overflow-wrap:break-word}
+.gal{touch-action:pan-x pan-y}
 a{color:var(--berry)}
 img{max-width:100%}
 [hidden]{display:none!important}
