@@ -160,6 +160,7 @@ h2{font-size:22px;font-weight:800;line-height:1.25;margin:32px 0 14px}
 .faq p{margin:10px 0 0}
 .updated{color:var(--soft);font-size:14px;margin-top:24px}
 
+.owner-note{margin:12px 0 0;padding:10px 14px;border-radius:14px;background:var(--mint);color:#2f6b55;font-weight:700}
 footer{background:var(--panel);padding-block:28px;font-size:14px;color:var(--soft);margin-top:32px;border-radius:32px 32px 0 0}
 footer a{color:var(--berry);font-weight:700}
 footer p{margin:0 0 8px}
