@@ -3,7 +3,7 @@
 // länkar till tradera.com ur databasen (ingen öppen omdirigering) och inga personuppgifter.
 // Ägarens egna klick (own=1), robotar och anrop som inte kommer från en sida på
 // lelutalli.fi (ingen Referer) skickas vidare men räknas inte.
-import { fromSite, isBot } from "./hit.js";
+import { deviceOf, fromSite, isBot, placeOf } from "./hit.js";
 
 const FALLBACK = "https://www.tradera.com/";
 
@@ -20,10 +20,12 @@ export async function handleGo(env, url, request = new Request(url)) {
     // own=1: klicket kommer från ägarens egen enhet (markerad med ?mina=1 på sajten) och räknas inte.
     if (url.searchParams.get("own") === "1" || isBot(request) || !fromSite(request)) return redirect(target);
     const day = new Date().toISOString().slice(0, 10);
+    const { country, city } = placeOf(request);
     await env.DB.prepare(
-      "INSERT INTO site_clicks (day, item_id, lang, clicks) VALUES (?1, ?2, ?3, 1) ON CONFLICT(day, item_id, lang) DO UPDATE SET clicks = clicks + 1",
+      `INSERT INTO site_clicks (day, item_id, lang, device, country, city, clicks) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)
+       ON CONFLICT(day, item_id, lang, device, country, city) DO UPDATE SET clicks = clicks + 1`,
     )
-      .bind(day, id, lang)
+      .bind(day, id, lang, deviceOf(request.headers.get("user-agent")), country, city)
       .run();
   } catch {}
   return redirect(target);

@@ -8,7 +8,7 @@ test("Sajten: klick per dag och språk, mest klickade och sålt efter klick", as
   const now = new Date("2026-12-20T12:00:00Z");
   await db.prepare("INSERT INTO listings (id, title, price, status, url) VALUES ('1', 'Schleich Fellponny hingst 13739', 99, 'Aktiv', 'https://www.tradera.com/item/1'), ('2', 'Schleich Arabsto 13761', 76, 'Såld', 'https://www.tradera.com/item/2')").run();
   await db
-    .prepare("INSERT INTO site_clicks (day, item_id, lang, clicks) VALUES ('2026-12-20', '1', 'fi', 3), ('2026-12-19', '1', 'sv', 1), ('2026-12-15', '2', 'fi', 2), ('2026-10-01', '1', 'fi', 9)")
+    .prepare("INSERT INTO site_clicks (day, item_id, lang, device, country, city, clicks) VALUES ('2026-12-20', '1', 'fi', 'mobil', 'FI', 'Helsinki', 3), ('2026-12-19', '1', 'sv', 'dator', 'SE', 'Stockholm', 1), ('2026-12-15', '2', 'fi', 'mobil', 'FI', 'Tampere', 2), ('2026-10-01', '1', 'fi', 'mobil', 'FI', 'Helsinki', 9)")
     .run();
   // Såld efter klicket räknas, såld före räknas inte.
   await db
@@ -25,6 +25,8 @@ test("Sajten: klick per dag och språk, mest klickade och sålt efter klick", as
   assert.equal(r.sold.count, 1);
   assert.equal(r.sold.revenue, 76);
   assert.equal(r.sold.items[0].item_id, "2");
+  assert.deepEqual(r.clicks.devices.map((d) => [d.device, d.clicks]), [["mobil", 5], ["dator", 1]]);
+  assert.equal(r.clicks.cities[0].city, "Helsinki");
 });
 
 test("Sajten: tomt läge utan klick", async () => {
@@ -59,4 +61,21 @@ test("Besöksräknaren: räknar sidvisningar och besök per källa och land, hop
   assert.deepEqual(r.visits.sources.map((s) => [s.source, s.visits]).sort(), [["direkt", 1], ["google", 1]]);
   assert.equal(r.visits.countries[0].country, "FI");
   assert.equal(r.visits.landing[0].path, "/fi/");
+  assert.equal(r.visits.devices[0].device, "mobil");
+  assert.ok(r.visits.cities.some((c) => c.city === "okänd" || c.city));
+});
+
+test("Besöksräknaren: datacenter räknas som robot, enhet ur webbläsaren", async () => {
+  const { isBot, deviceOf } = await import("../worker/src/hit.js");
+  const req = (ua, org) => {
+    const r = new Request("https://w.dev/hit", { headers: { "user-agent": ua } });
+    Object.defineProperty(r, "cf", { value: { asOrganization: org } });
+    return r;
+  };
+  assert.equal(isBot(req("Mozilla/5.0 (Windows NT 10.0) Chrome/131", "Amazon.com, Inc.")), true);
+  assert.equal(isBot(req("Mozilla/5.0 (iPhone) Safari", "Elisa Oyj")), false);
+  assert.equal(deviceOf("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 Safari"), "mobil");
+  assert.equal(deviceOf("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)"), "surfplatta");
+  assert.equal(deviceOf("Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari"), "mobil");
+  assert.equal(deviceOf("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131"), "dator");
 });
