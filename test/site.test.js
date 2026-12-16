@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildProduct, buildSite, finnishName, siteCategory, slugify } from "../lib/site/model.js";
 import { buildFiles, noDash } from "../lib/site/build.js";
-import { dateText, esc, priceText, searchIndex } from "../lib/site/render.js";
+import { dateText, esc, offerLd, priceText, searchIndex, shipToFi } from "../lib/site/render.js";
 import { handleGo } from "../worker/src/go.js";
 import { fakeD1 } from "./helpers/fake-d1.js";
 
@@ -58,7 +58,7 @@ test("sajten: sidor, hreflang, såld utan köpknapp, noindex innan lansering", (
   const fi = files["fi/hevoset/schleich-13739-fellponi-ori-cash-765158493/index.html"];
   assert.ok(fi.includes('hreflang="sv"') && fi.includes('hreflang="fi"'));
   assert.ok(fi.includes("Saatavilla 3.2.2027 asti"));
-  assert.ok(fi.includes("Toimitus Suomeen n. 7,20 € (79 SEK)"));
+  assert.ok(fi.includes("Toimitus Suomeen alkaen n. 7,20 € (79 SEK)"));
   assert.ok(fi.includes("<b>n. 9,00 €</b><span>(99 SEK)</span>"));
   assert.ok(fi.includes("Ruotsin kruunuina (SEK)"));
   assert.ok(files["sv/hastar/schleich-13739-fellponny-hingst-765158493/index.html"].includes("<b>99 kr</b>"));
@@ -216,4 +216,28 @@ test("köpknappen: robotar och anrop utan Referer från lelutalli.fi räknas int
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM site_clicks").all()).results[0].n, 0);
   await call({ "user-agent": "Mozilla/5.0 (iPhone)", referer: "https://lelutalli.fi/fi/hevoset/" });
   assert.equal((await db.prepare("SELECT SUM(clicks) n FROM site_clicks").all()).results[0].n, 1);
+});
+
+test("offerLd: inga returer, frakt till Finland bara när priset är känt", () => {
+  const cfg = { base_url: "https://lelutalli.fi" };
+  const L = { path: "/fi/hevoset/x-1/" };
+  const o = offerLd({ eu: true, price: 99, ship_fi: 76, end_at: "2027-02-03T21:22:00+01:00", sold: false }, cfg, L);
+  assert.equal(o.hasMerchantReturnPolicy.returnPolicyCategory, "https://schema.org/MerchantReturnNotPermitted");
+  assert.deepEqual(o.hasMerchantReturnPolicy.applicableCountry, ["FI", "SE"]);
+  assert.equal(o.shippingDetails.shippingRate.value, "76");
+  assert.equal(o.shippingDetails.shippingDestination.addressCountry, "FI");
+  assert.equal(o.priceValidUntil, "2027-02-03");
+  const none = offerLd({ eu: false, price: 99, ship_fi: null, sold: true, end_at: "2026-01-01" }, cfg, L);
+  assert.equal(none.shippingDetails, undefined);
+  assert.equal(none.priceValidUntil, undefined);
+  assert.ok(none.hasMerchantReturnPolicy);
+});
+
+test("shipToFi: lägsta av Traderas frakt och eget EU-pris, bara för EU-annonser", () => {
+  const cfg = { ship_fi_from: 115 };
+  assert.equal(shipToFi({ eu: true, ship_fi: null }, cfg), 115);
+  assert.equal(shipToFi({ eu: true, ship_fi: 79 }, cfg), 79);
+  assert.equal(shipToFi({ eu: true, ship_fi: 150 }, cfg), 115);
+  assert.equal(shipToFi({ eu: false, ship_fi: 79 }, cfg), null);
+  assert.equal(shipToFi({ eu: true, ship_fi: null }, {}), null);
 });

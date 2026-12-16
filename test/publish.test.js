@@ -64,14 +64,12 @@ test("Publicera: skapa, bilder, commit, vänta på Tradera, markera som utlagd",
   await assert.rejects(publishAd("G1", { ads: async () => ({ listing: ad({ status: "Exporterad" }) }) }), /inte godkänd/);
 });
 
-test("Köpare i EU: annat fraktsätt med ditt pris och din text, accepterade köpare 4", () => {
-  const settings = { listing: { eu_shipping_cost: 99, eu_shipping_text: "Frakt till Finland och övriga EU: {pris} kr." } };
-  const r = buildItemRequest(ad(), settings, null, { eu: true });
+test("Köpare i EU: accepterade köpare 4, bara Traderas egen frakt", () => {
+  const r = buildItemRequest(ad(), {}, null, { eu: true });
   assert.equal(r.acceptedBidderId, 4);
-  assert.deepEqual(r.shippingOptions.at(-1), { shippingProviderId: 6, shippingProductId: 10, cost: 99, shippingWeight: 0.5 });
-  assert.equal(r.shippingOptions.length, 7, "de svenska fraktvalen finns kvar");
-  assert.equal(r.shippingCondition, "Frakt till Finland och övriga EU: 99 kr.");
-  assert.equal(buildItemRequest(ad(), settings, null).acceptedBidderId, 1, "utan EU: Sverige");
-  assert.match(publishProblem(ad(), {}, { eu: true }), /fraktpris till EU/);
-  assert.equal(publishProblem(ad(), settings, { eu: true }), "");
+  assert.equal(r.shippingOptions.length, 6, "samma fraktval som inom Sverige");
+  assert.ok(!r.shippingOptions.some((o) => o.shippingProviderId === 6), "inget annat fraktsätt");
+  assert.equal(r.shippingCondition, undefined);
+  assert.equal(buildItemRequest(ad(), {}, null).acceptedBidderId, 1, "utan EU: Sverige");
+  assert.equal(publishProblem(ad(), {}, { eu: true }), "");
 });
