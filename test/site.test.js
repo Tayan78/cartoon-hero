@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildProduct, buildSite, finnishName, siteCategory, slugify } from "../lib/site/model.js";
 import { buildFiles, noDash } from "../lib/site/build.js";
-import { dateText, esc, priceText, searchIndex } from "../lib/site/render.js";
+import { dateText, esc, offerLd, priceText, searchIndex } from "../lib/site/render.js";
 import { handleGo } from "../worker/src/go.js";
 import { fakeD1 } from "./helpers/fake-d1.js";
 
@@ -216,4 +216,19 @@ test("köpknappen: robotar och anrop utan Referer från lelutalli.fi räknas int
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM site_clicks").all()).results[0].n, 0);
   await call({ "user-agent": "Mozilla/5.0 (iPhone)", referer: "https://lelutalli.fi/fi/hevoset/" });
   assert.equal((await db.prepare("SELECT SUM(clicks) n FROM site_clicks").all()).results[0].n, 1);
+});
+
+test("offerLd: inga returer, frakt till Finland bara när priset är känt", () => {
+  const cfg = { base_url: "https://lelutalli.fi" };
+  const L = { path: "/fi/hevoset/x-1/" };
+  const o = offerLd({ price: 99, ship_fi: 76, end_at: "2027-02-03T21:22:00+01:00", sold: false }, cfg, L);
+  assert.equal(o.hasMerchantReturnPolicy.returnPolicyCategory, "https://schema.org/MerchantReturnNotPermitted");
+  assert.deepEqual(o.hasMerchantReturnPolicy.applicableCountry, ["FI", "SE"]);
+  assert.equal(o.shippingDetails.shippingRate.value, "76");
+  assert.equal(o.shippingDetails.shippingDestination.addressCountry, "FI");
+  assert.equal(o.priceValidUntil, "2027-02-03");
+  const none = offerLd({ price: 99, ship_fi: null, sold: true, end_at: "2026-01-01" }, cfg, L);
+  assert.equal(none.shippingDetails, undefined);
+  assert.equal(none.priceValidUntil, undefined);
+  assert.ok(none.hasMerchantReturnPolicy);
 });
