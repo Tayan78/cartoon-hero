@@ -16,9 +16,7 @@ const DEFAULT_SETTINGS = {
     schleich_category: "1000532 : Miniatyrer & leksaksfigurer",
     schleich_condition: "Gott skick",
     schleich_shipping: "0.5:2:101:49,0.5:19:100:49,0.5:12:22:59,0.5:12:33:59,0.5:7:1:49,0.5:19:101:49",
-    eu_shipping_cost: 0,
     eu_default: false,
-    eu_shipping_text: "Frakt till Finland och övriga EU: {pris} kr, spårbart. Skickas inom 2 vardagar.",
   },
   decision: { min_profit: 100, min_multiple: 2, big_buy: 200, small_green: 2, small_yellow: 1.3, small_price: 100, small_brands: ["Schleich"] },
 };
@@ -1933,8 +1931,6 @@ function openSettings(message = "") {
   $("s-schleich-category").value = s.listing.schleich_category;
   $("s-schleich-condition").value = s.listing.schleich_condition ?? s.listing.schleich_attributes?.replace(/^\s*\d+\s*:\s*/, "") ?? "";
   $("s-schleich-shipping").value = s.listing.schleich_shipping;
-  $("s-eu-cost").value = s.listing.eu_shipping_cost || "";
-  $("s-eu-text").value = s.listing.eu_shipping_text ?? "";
   $("s-eu-default").checked = Boolean(s.listing.eu_default);
   $("s-vision").checked = s.vision;
   $("s-lens").checked = s.lens;
@@ -2287,8 +2283,6 @@ $("btn-settings-save").addEventListener("click", () => {
   s.listing.schleich_condition = $("s-schleich-condition").value.trim();
   delete s.listing.schleich_attributes;
   s.listing.schleich_shipping = $("s-schleich-shipping").value.replace(/\s+/g, "");
-  s.listing.eu_shipping_cost = Math.max(0, Math.round(Number($("s-eu-cost").value) || 0));
-  s.listing.eu_shipping_text = $("s-eu-text").value.trim() || s.listing.eu_shipping_text;
   s.listing.eu_default = $("s-eu-default").checked;
   s.decision.small_brands = $("s-small-brands").value.split(",").map((b) => b.trim()).filter(Boolean);
   store.set("settings", s);
@@ -4480,11 +4474,8 @@ function renderPublishChoice() {
     $("g-export").textContent = `📄 Exportera ${sel.length} till ProLister`;
     $("g-export").disabled = !sel.length && !$("g-export-all").checked;
   }
-  const euCost = Number(getSettings().listing?.eu_shipping_cost) || 0;
-  $("g-api-eu-label").textContent = euCost ? `Tillåt köpare i EU (frakt ${euCost} kr)` : "Tillåt köpare i EU – ange fraktpris under ⚙︎ → Annonser";
-  $("g-api-eu").disabled = !euCost;
-  if (!euCost) $("g-api-eu").checked = false;
-  else if (!euTouched) $("g-api-eu").checked = Boolean(getSettings().listing?.eu_default);
+  $("g-api-eu-label").textContent = "Tillåt köpare i EU (Tradera räknar frakten per land)";
+  if (!euTouched) $("g-api-eu").checked = Boolean(getSettings().listing?.eu_default);
   const n = sel.length;
   $("g-api-publish").disabled = !adsDb() || !n;
   $("g-api-publish").textContent = n ? `🚀 Publicera ${n} ${n === 1 ? "annons" : "annonser"} på Tradera` : "🚀 Publicera på Tradera";
@@ -4512,7 +4503,7 @@ $("g-api-publish").addEventListener("click", async () => {
   if (!todo.length) return;
   const s = getSettings().listing ?? {};
   const eu = $("g-api-eu").checked;
-  const msg = `Publicera ${todo.length === 1 ? `"${todo[0].title}"` : `${todo.length} annonser`} direkt på Tradera?\n\nKöp nu i 30 dagar · ${s.schleich_category ?? ""} · ${s.schleich_condition ?? ""} · frakt enligt inställningarna.${eu ? `\nKöpare i EU: ja, frakt ${s.eu_shipping_cost} kr (annat fraktsätt).` : "\nKöpare: Sverige."}`;
+  const msg = `Publicera ${todo.length === 1 ? `"${todo[0].title}"` : `${todo.length} annonser`} direkt på Tradera?\n\nKöp nu i 30 dagar · ${s.schleich_category ?? ""} · ${s.schleich_condition ?? ""} · frakt enligt inställningarna.${eu ? "\nKöpare i EU: ja, Tradera räknar frakten per land." : "\nKöpare: Sverige."}`;
   if (!confirm(msg)) return;
   const btn = $("g-api-publish");
   btn.disabled = true;
