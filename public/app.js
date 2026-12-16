@@ -4304,6 +4304,24 @@ function renderSite(d) {
   $("st-sources").replaceChildren(...(v.sources.length ? v.sources.map((x) => row(SITE_SOURCES[x.source] ?? x.source, `${x.visits} besök`)) : [none()]));
   $("st-countries").replaceChildren(...(v.countries.length ? v.countries.map((x) => row(SITE_COUNTRIES[x.country] ?? x.country, `${x.visits} besök · ${x.views} sidvisningar`)) : [none()]));
   $("st-landing").replaceChildren(...(v.landing.length ? v.landing.map((x) => row(x.path, `${x.visits} besök · ${x.views} sidvisningar`)) : [none()]));
+  const DEVICE = { mobil: "📱 Mobil", dator: "💻 Dator", surfplatta: "📲 Surfplatta" };
+  const clicksBy = (list, key) => new Map((list ?? []).map((x) => [key(x), x.clicks]));
+  const cDev = clicksBy(d.clicks?.devices, (x) => x.device);
+  const cCity = clicksBy(d.clicks?.cities, (x) => `${x.city}|${x.country}`);
+  const devices = [...new Set([...(v.devices ?? []).map((x) => x.device), ...cDev.keys()])];
+  $("st-devices").replaceChildren(
+    ...(devices.length
+      ? devices.map((dev) => {
+          const x = (v.devices ?? []).find((y) => y.device === dev);
+          return row(DEVICE[dev] ?? dev, `${x?.visits ?? 0} besök · ${cDev.get(dev) ?? 0} klick`);
+        })
+      : [none()]),
+  );
+  $("st-cities").replaceChildren(
+    ...((v.cities ?? []).length
+      ? v.cities.map((x) => row(`${x.city === "okänd" ? "Okänd ort" : x.city}${x.country && x.country !== "FI" ? ` (${x.country})` : ""}`, `${x.visits} besök · ${cCity.get(`${x.city}|${x.country}`) ?? 0} klick`))
+      : [none()]),
+  );
   const kr = (n) => `${Number(n).toLocaleString("sv-SE")} kr`;
   $("st-status").textContent = t.d30 || v.d30 ? "" : "Inga besök eller klick ännu. De syns här när någon hittar lelutalli.fi.";
   $("st-metrics").hidden = false;

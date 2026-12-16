@@ -33,7 +33,8 @@
         return false;
       }
     })();
-    if (hit && !owner && navigator.sendBeacon) {
+    // navigator.webdriver = automatiserad webbläsare (robot), räknas inte.
+    if (hit && !owner && !navigator.webdriver && navigator.sendBeacon) {
       let ref = "";
       try {
         ref = document.referrer ? new URL(document.referrer).hostname : "";

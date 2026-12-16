@@ -7,7 +7,7 @@ export async function site(db, body = {}, now = new Date()) {
     case "summary": {
       const days = Math.min(Math.max(Number(body.days) || 30, 1), 90);
       const since = iso(new Date(now.getTime() - (days - 1) * 864e5));
-      const [perDay, top, sold, vDay, vCountry, vSource, vLanding] = await db.batch([
+      const [perDay, top, sold, vDay, vCountry, vSource, vLanding, vDevice, vCity, cDevice, cCity] = await db.batch([
         db.prepare("SELECT day, lang, SUM(clicks) AS clicks FROM site_clicks WHERE day >= ?1 GROUP BY day, lang ORDER BY day").bind(since),
         db
           .prepare(
@@ -31,6 +31,10 @@ export async function site(db, body = {}, now = new Date()) {
         db.prepare("SELECT country, SUM(entrances) AS visits, SUM(views) AS views FROM site_views WHERE day >= ?1 GROUP BY country ORDER BY visits DESC, views DESC LIMIT 8").bind(since),
         db.prepare("SELECT source, SUM(entrances) AS visits FROM site_views WHERE day >= ?1 AND source <> 'intern' GROUP BY source ORDER BY visits DESC").bind(since),
         db.prepare("SELECT path, SUM(entrances) AS visits, SUM(views) AS views FROM site_views WHERE day >= ?1 GROUP BY path ORDER BY visits DESC, views DESC LIMIT 10").bind(since),
+        db.prepare("SELECT device, SUM(entrances) AS visits, SUM(views) AS views FROM site_views WHERE day >= ?1 GROUP BY device ORDER BY visits DESC").bind(since),
+        db.prepare("SELECT city, country, SUM(entrances) AS visits, SUM(views) AS views FROM site_views WHERE day >= ?1 GROUP BY city, country ORDER BY visits DESC, views DESC LIMIT 12").bind(since),
+        db.prepare("SELECT device, SUM(clicks) AS clicks FROM site_clicks WHERE day >= ?1 GROUP BY device ORDER BY clicks DESC").bind(since),
+        db.prepare("SELECT city, country, SUM(clicks) AS clicks FROM site_clicks WHERE day >= ?1 GROUP BY city, country ORDER BY clicks DESC LIMIT 12").bind(since),
       ]);
       const views = new Map(vDay.results.map((r) => [r.day, r]));
       const byDay = new Map();
@@ -60,7 +64,10 @@ export async function site(db, body = {}, now = new Date()) {
           countries: vCountry.results,
           sources: vSource.results,
           landing: vLanding.results,
+          devices: vDevice.results,
+          cities: vCity.results,
         },
+        clicks: { devices: cDevice.results, cities: cCity.results },
         sold: {
           count: soldRows.reduce((s, r) => s + r.quantity, 0),
           revenue: soldRows.reduce((s, r) => s + (r.unit_price ?? 0) * r.quantity, 0),
