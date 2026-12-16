@@ -42,6 +42,12 @@ await page.route("**/*", async (route) => {
       return route.fulfill({ json: { ok: true, items: [{ id: "1", title: "Schleich sadel och träns", category: "sadlar", views: 40, wishlist: 2, price: 69, days: 10, link: "#" }], sales: [], summary: { all: cat("alla", "Alla", 3, 140, 4, 2), categories: [cat("hastar", "Hästar", 2, 100, 2, 1), cat("sadlar", "Sadlar & träns", 1, 40, 2, 1)] } } });
     }
     // Verksamheten: startlager och en kostnad med kvitto.
+    if (body.action === "books" && body.op === "sales") {
+      return route.fulfill({ json: { ok: true, year: 2027, sales: [
+        { kind: "tradera", key: "1:701", sold_at: "2027-02-04", platform: "tradera", title: "Schleich häst 13773", price: 120, fee: 12, item_count: 1, private: 0 },
+        { kind: "manual", key: "5", id: 5, sold_at: "2027-02-01", platform: "vinted", title: "Barnvagn", price: 300, fee: 0, item_count: 1, private: 1 },
+      ], sales_totals: { price: 120, fee: 12, item_count: 1, count: 1, private_price: 300, by_platform: { tradera: 120 } } } });
+    }
     if (body.action === "books" && (body.op ?? "list") === "list") {
       return route.fulfill({ json: { ok: true, year: 2027, expenses: [{ id: 1, spent_at: "2027-01-05", amount: 149, category: "förpackning", note: "Bubbelplast", receipt_id: 3 }], expenses_total: 149, by_category: { förpackning: 149 }, opening: [{ year: 2027, value: 11870, item_count: 357 }] } });
     }
@@ -150,6 +156,13 @@ await page.waitForTimeout(500);
 if (!/357 figurer/.test(await page.textContent("#e-opening"))) fail("startlagret syns inte under Kostnader");
 if (!/149 kr/.test(await page.textContent("#e-list"))) fail("kostnaden syns inte i listan");
 if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+// Hem → Verksamheten: försäljningen med Tradera och en privat försäljning.
+await page.click('[data-tab="home"]');
+await page.click("#h-go-books").catch((e) => fail(`Verksamheten går inte att öppna: ${e.message}`));
+await page.waitForTimeout(500);
+if (!/sålt för 120 kr/.test(await page.textContent("#b-summary"))) fail("försäljningen summeras inte i Verksamheten");
+if ((await page.locator("#b-list .pc.private").count()) !== 1) fail("privat försäljning markeras inte");
+if (process.env.SHOT2) await page.screenshot({ path: process.env.SHOT2, fullPage: true });
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer
 // men aldrig stoppa starten.
