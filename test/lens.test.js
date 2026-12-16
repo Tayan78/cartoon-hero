@@ -104,3 +104,19 @@ test("utan krediter i SerpApi ger Lens ett tydligt fel (bildsöket tar då över
     globalThis.fetch = realFetch;
   }
 });
+
+test("fitForLens: liten bild orörd, stor bild krymps under 500 kB", async () => {
+  const { fitForLens } = await import("../lib/lens.js");
+  const jpeg = (await import("jpeg-js")).default;
+  const small = Buffer.from(jpeg.encode({ width: 100, height: 80, data: Buffer.alloc(100 * 80 * 4, 200) }, 90).data);
+  assert.equal(fitForLens(small), small);
+  const w = 2000, h = 1500, d = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < d.length; i++) d[i] = ((i * 2654435761) >>> 24) & 255;
+  const big = Buffer.from(jpeg.encode({ width: w, height: h, data: d }, 95).data);
+  assert.ok(big.length > 500 * 1024);
+  const out = fitForLens(big);
+  assert.ok(out.length <= 500 * 1024);
+  const img = jpeg.decode(out);
+  assert.ok(Math.max(img.width, img.height) <= 1500);
+  assert.equal(Math.round(img.width / img.height * 100), Math.round(w / h * 100), "samma proportioner");
+});
