@@ -2024,6 +2024,7 @@ async function renderHome() {
   row("h-todo-send", unsent, "annons att skicka till AI", "annonser att skicka till AI", "Inget att skicka – fota med ＋");
   renderHomeLots();
   renderHomePurchase();
+  renderHomeBooks();
   if (!getToken()) return;
   try {
     const res = await fetch("/api/home", {
@@ -3802,6 +3803,7 @@ async function loadSales() {
     sales = await marketApi({ action: "books", op: "sales", year: booksYear(), fee: getSettings().platforms?.Tradera ?? {} });
     store.set(`sales_cache_${sales.year}`, sales);
     renderSales();
+    loadOverview(); // försäljningen styr resultatet
   } catch (err) {
     $("b-status").textContent = `⚠️ ${err.message}`;
   }
@@ -3871,6 +3873,120 @@ $("b-year").addEventListener("change", () => {
   renderSales();
   loadSales();
 });
+
+// ---------- Verksamheten: översikt och skattejämförelse ----------
+// Beräkningen görs på servern (lib/books.js); här visas den. Lönen och AB:s fasta
+// kostnader sparas bara i telefonen.
+const MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+const signed = (n) => (n < 0 ? `−${kr(-n)}` : kr(n));
+const overviewKey = (y) => `overview_${y}`;
+
+async function fetchOverview(year) {
+  const o = await marketApi({
+    action: "books",
+    op: "overview",
+    year,
+    fee: getSettings().platforms?.Tradera ?? {},
+    salary: Number(store.get("books_salary", "")) || 0,
+    ...(store.get("books_abfixed", "") !== "" ? { ab_fasta: Number(store.get("books_abfixed", "")) } : {}),
+  });
+  store.set(overviewKey(year), { ...o, at: Date.now() });
+  return o;
+}
+
+function renderOverview(o) {
+  $("o-title").textContent = `Översikt ${o?.year ?? booksYear()}`;
+  if (!o) return;
+  if (o.before_start) {
+    $("o-overview").hidden = true;
+    $("o-status").textContent = o.first_year ? `Bokföringen börjar 1/1 ${o.first_year}. Välj ${o.first_year} eller senare.` : "Lägg in ett startlager under Inköp för att börja.";
+    return;
+  }
+  $("o-status").textContent = "";
+  $("o-overview").hidden = false;
+  const b = o.book;
+  const t = o.tax;
+  $("o-result").textContent = signed(b.result);
+  $("o-result-note").textContent = b.sold ? `${kr(b.result / b.sold)} per såld figur` : "Inget sålt än";
+  $("o-sales").textContent = kr(b.sales);
+  $("o-sales-note").textContent = `${b.sold} ${b.sold === 1 ? "figur" : "figurer"}`;
+  $("o-cogs").textContent = kr(b.cogs);
+  $("o-cogs-note").textContent = `snitt ${kr(b.avg_cost)} per figur`;
+  $("o-costs").textContent = kr(b.fees + b.expenses);
+  $("o-costs-note").textContent = `avgifter ${kr(b.fees)} · kostnader ${kr(b.expenses)}`;
+  $("o-stock").textContent = `${b.closing.item_count} st`;
+  $("o-stock-note").textContent =
+    `värde ${kr(b.closing.value)} · in ${b.opening.item_count} st, köpt ${b.bought_count}` + (b.missing_count ? ` · ⚠️ ${b.missing_count} inköp saknar antal (uppskattat)` : "") + (b.oversold ? " · ⚠️ fler sålda än i lager" : "");
+  const thisMonth = new Date().getFullYear() === o.year ? new Date().getMonth() + 1 : 12;
+  const row = (cells, cls = "") => {
+    const tr = Object.assign(document.createElement("tr"), { className: cls });
+    for (const [text, c] of cells) tr.append(Object.assign(document.createElement("td"), { textContent: text, className: c ?? "" }));
+    return tr;
+  };
+  $("o-months").replaceChildren(
+    ...b.months
+      .filter((m) => m.month <= thisMonth || m.sales || m.purchases || m.expenses)
+      .map((m) => row([[MONTHS[m.month - 1]], [m.sold ? `${m.sold} st` : "–", "n"], [signed(m.result), `n${m.result < 0 ? " neg" : ""}`], [signed(m.cash), `n${m.cash < 0 ? " neg" : ""}`]])),
+    row([["Året"], [`${b.sold} st`, "n"], [signed(b.result), `n${b.result < 0 ? " neg" : ""}`], [signed(b.months.reduce((s, m) => s + m.cash, 0)), "n"]], "sum"),
+  );
+  const ef = t.ef;
+  const ab = t.ab;
+  const w = (k) => (t.better === k ? "n win" : "n");
+  $("o-tax").replaceChildren(
+    row([["Resultat"], [signed(b.result), "n"], [signed(b.result), "n"]]),
+    ...(t.moms ? [row([["Moms på marginalen"], [`−${kr(t.moms)}`, "n"], [`−${kr(t.moms)}`, "n"]])] : []),
+    ...(t.lager_avdrag ? [row([["Lageravdrag 3 %"], [signed(-t.lager_avdrag), "n"], [signed(-t.lager_avdrag), "n"]])] : []),
+    row([["Överskott att beskatta"], [signed(t.overskott), "n"], [signed(t.overskott), "n"]], "sum"),
+    row([["Egenavgifter / bolagsskatt"], [kr(ef.egenavgifter), "n"], [kr(ab.bolagsskatt), "n"]]),
+    row([["Inkomstskatt / utdelningsskatt"], [kr(ef.skatt), "n"], [kr(ab.utdelningsskatt), "n"]]),
+    row([["Fasta kostnader"], ["–", "n"], [kr(ab.fasta), "n"]]),
+    row([["Kvar till dig"], [signed(ef.net), w("ef")], [signed(ab.net), w("ab")]], "sum"),
+  );
+  const be = t.break_even;
+  $("o-verdict").textContent =
+    (t.better === "ab" ? "Med årets resultat ger aktiebolaget mer kvar. " : "Med årets resultat lönar sig enskild firma bäst. ") +
+    (be ? `Aktiebolaget blir lönsammare först vid ett överskott på ca ${kr(be)} per år${t.overskott > 0 ? ` (du ligger på ${kr(t.overskott)})` : ""}.` : "");
+  $("o-warnings").replaceChildren(...t.warnings.map((x) => Object.assign(document.createElement("li"), { textContent: x })));
+  $("o-salary").value = store.get("books_salary", "");
+  $("o-abfixed").value = store.get("books_abfixed", "") === "" ? t.params.ab_fasta : store.get("books_abfixed", "");
+}
+
+async function loadOverview() {
+  const year = booksYear();
+  renderOverview(store.get(overviewKey(year), null));
+  try {
+    renderOverview(await fetchOverview(year));
+  } catch (err) {
+    $("o-status").textContent = `⚠️ ${err.message}`;
+  }
+}
+
+let overviewTimer = null;
+for (const [id, key] of [["o-salary", "books_salary"], ["o-abfixed", "books_abfixed"]]) {
+  $(id).addEventListener("input", () => {
+    store.set(key, $(id).value);
+    clearTimeout(overviewTimer);
+    overviewTimer = setTimeout(loadOverview, 600);
+  });
+}
+
+// Startsidan: årets resultat i korthet (från telefonens kopia, uppdateras högst var 10:e minut).
+function paintHomeBooks(o) {
+  const b = o?.book;
+  $("h-books").hidden = !b;
+  if (!b) return;
+  $("h-books-title").textContent = `📒 Verksamheten ${o.year}`;
+  $("h-books-note").textContent = `resultat ${signed(b.result)}`;
+  $("h-books-sub").textContent = `Sålt för ${kr(b.sales)} (${b.sold} st) · lager ${b.closing.item_count} st för ${kr(b.closing.value)}`;
+}
+function renderHomeBooks() {
+  const year = new Date().getFullYear();
+  const cached = store.get(overviewKey(year), null);
+  paintHomeBooks(cached);
+  if (!getToken() || (cached && Date.now() - (cached.at ?? 0) < 10 * 60 * 1000)) return;
+  fetchOverview(year).then(paintHomeBooks).catch(() => {});
+}
+$("h-books").addEventListener("click", () => openBooks());
 
 function openBooks() {
   show("books");
