@@ -38,7 +38,7 @@ test("Besöksräknaren: räknar sidvisningar och besök per källa och land, hop
   const { handleHit, sourceOf } = await import("../worker/src/hit.js");
   const db = fakeD1();
   const hit = (q, ua = "Mozilla/5.0 (iPhone)", country = "FI") => {
-    const req = new Request(`https://w.dev/hit?${q}`, { method: "POST", headers: { "user-agent": ua } });
+    const req = new Request(`https://w.dev/hit?${q}`, { method: "POST", headers: { "user-agent": ua, referer: "https://lelutalli.fi/fi/" } });
     Object.defineProperty(req, "cf", { value: { country } });
     return handleHit(req, { DB: db }, new URL(req.url));
   };
@@ -48,6 +48,9 @@ test("Besöksräknaren: räknar sidvisningar och besök per källa och land, hop
   await hit("p=/fi/&e=1&r=www.google.fi", "Googlebot/2.1");
   await hit("p=/fi/&e=1&own=1");
   await hit("p=https://evil.example/&e=1");
+  // Utan Referer från sajten (t.ex. en robot som anropar /hit direkt) räknas inget.
+  const direct = new Request("https://w.dev/hit?p=/fi/&e=1", { method: "POST", headers: { "user-agent": "Mozilla/5.0" } });
+  await handleHit(direct, { DB: db }, new URL(direct.url));
   assert.equal(sourceOf("www.google.fi"), "google");
   assert.equal(sourceOf(""), "direkt");
   const r = await site(db, { op: "summary" }, new Date());

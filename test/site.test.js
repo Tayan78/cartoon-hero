@@ -97,7 +97,8 @@ test("sajten byggs även utan annonser och omdömen", () => {
 test("köpknappen /go räknar klick och skickar bara till tradera.com", async () => {
   const db = fakeD1();
   await db.prepare("INSERT INTO listings (id, url) VALUES ('765158493', 'http://www.tradera.com/item/1000532/765158493/x'), ('765158494', 'https://evil.example/x')").run();
-  const go = (p) => handleGo({ DB: db }, new URL(`https://w.dev${p}`));
+  const human = (u) => new Request(u, { headers: { "user-agent": "Mozilla/5.0 (iPhone)", referer: "https://lelutalli.fi/" } });
+  const go = (p) => handleGo({ DB: db }, new URL(`https://w.dev${p}`), human(`https://w.dev${p}`));
   let r = await go("/go/765158493?l=fi");
   assert.equal(r.status, 302);
   assert.equal(r.headers.get("Location"), "https://www.tradera.com/item/1000532/765158493/x");
@@ -201,4 +202,18 @@ test("köpknappen: ägarens klick (own=1) skickas vidare men räknas inte", asyn
   assert.equal(r.status, 302);
   assert.equal(r.headers.get("Location"), "https://www.tradera.com/item/1000532/765158493/x");
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM site_clicks").all()).results[0].n, 0);
+});
+
+test("köpknappen: robotar och anrop utan Referer från lelutalli.fi räknas inte", async () => {
+  const db = fakeD1();
+  await db.prepare("INSERT INTO listings (id, url) VALUES ('765158493', 'https://www.tradera.com/item/1000532/765158493/x')").run();
+  const u = "https://w.dev/go/765158493?l=fi";
+  const call = (headers) => handleGo({ DB: db }, new URL(u), new Request(u, { headers }));
+  for (const h of [{ "user-agent": "Mozilla/5.0 (compatible; bingbot/2.0)", referer: "https://lelutalli.fi/" }, { "user-agent": "Mozilla/5.0 (iPhone)" }, { "user-agent": "Mozilla/5.0 (iPhone)", referer: "https://evil.example/" }, {}]) {
+    const r = await call(h);
+    assert.equal(r.status, 302);
+  }
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM site_clicks").all()).results[0].n, 0);
+  await call({ "user-agent": "Mozilla/5.0 (iPhone)", referer: "https://lelutalli.fi/fi/hevoset/" });
+  assert.equal((await db.prepare("SELECT SUM(clicks) n FROM site_clicks").all()).results[0].n, 1);
 });

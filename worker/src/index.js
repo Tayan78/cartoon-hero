@@ -16,7 +16,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     // Finlandssajtens köpknapp: öppen, räknar klicket och skickar vidare till Tradera.
-    if (url.pathname.startsWith("/go/")) return handleGo(env, url);
+    // Workerns adress är ingen webbplats: inga sökmotorer här (köpknapparna följs annars av robotar).
+    if (url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain" } });
+    if (url.pathname.startsWith("/go/")) return handleGo(env, url, request);
     // Lelutallis besöksräknare: öppen, bara summor (se hit.js).
     if (url.pathname === "/hit") return handleHit(request, env, url);
     const token = url.searchParams.get("token") ?? request.headers.get("x-app-token");
