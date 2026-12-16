@@ -29,9 +29,11 @@ const RULE_FIELDS = [
   ["small_price", "Småfigur: utpris under (kr)"],
 ];
 const MAX_PHOTOS = 4;
-const MAX_SIDE = 1500;
-const JPEG_QUALITY = 0.82;
-const MAX_BYTES = 480 * 1024;
+// Två bildprofiler. Skanning: bilden går direkt till Google Lens, som tar max 500 kB.
+// Annons: bilden blir annonsbild på Tradera, så den sparas stor och skarp (servern
+// gör själv en mindre kopia till Google Lens). Servern tar max 1 MB per bild.
+const SCAN = { side: 1500, maxBytes: 480 * 1024, steps: [[1500, 0.82], [1500, 0.7], [1200, 0.7], [1000, 0.65]] };
+const LISTING = { side: 2400, maxBytes: 950 * 1024, steps: [[2400, 0.9], [2400, 0.82], [2000, 0.82], [1600, 0.8], [1500, 0.7]] };
 
 const $ = (id) => document.getElementById(id);
 const kr = (n) => `${Math.round(n).toLocaleString("sv-SE")} kr`;
@@ -117,12 +119,12 @@ let photos = []; // dataURL:er efter komprimering, första = huvudbild
 // Bilder från telefonens bildbibliotek är 12–24 megapixel. De avkodas direkt i
 // mindre storlek, så att minnet räcker även för 8 bilder i rad (annars kraschar
 // Safari). Stöds det inte används <img> som förut.
-async function decodeSmall(file) {
+async function decodeSmall(file, side) {
   // Små bilder (under ~1 MB) behöver inte krympas vid avkodningen.
   if ("createImageBitmap" in window && file.size > 1024 * 1024) {
     try {
-      // Bredd 1500 räcker för både liggande och stående bilder; toJpeg krymper resten.
-      const bitmap = await createImageBitmap(file, { resizeWidth: MAX_SIDE, resizeQuality: "high", imageOrientation: "from-image" });
+      // Bredden räcker för både liggande och stående bilder; toJpeg krymper resten.
+      const bitmap = await createImageBitmap(file, { resizeWidth: side, resizeQuality: "high", imageOrientation: "from-image" });
       return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() };
     } catch {}
   }
@@ -141,28 +143,28 @@ async function decodeSmall(file) {
   }
 }
 
-async function compress(file) {
-  const { source, width, height, release } = await decodeSmall(file);
+async function compress(file, profile = SCAN) {
+  const { source, width, height, release } = await decodeSmall(file, profile.side);
   try {
-    return toJpeg(source, width, height);
+    return toJpeg(source, width, height, profile);
   } finally {
     release();
   }
 }
 
-// Bild eller videobild → JPEG. Google Lens (SerpApi) tar max 500 kB: krymp
-// kvalitet och storlek bara om bilden inte ryms (oftast räcker första försöket).
-function toJpeg(source, width, height) {
+// Bild eller videobild → JPEG. Krymp kvalitet och storlek bara om bilden inte ryms
+// inom profilens gräns (oftast räcker första försöket).
+function toJpeg(source, width, height, profile = SCAN) {
   const canvas = document.createElement("canvas");
   let dataUrl = "";
   try {
-    for (const [side, quality] of [[MAX_SIDE, JPEG_QUALITY], [MAX_SIDE, 0.7], [1200, 0.7], [1000, 0.65]]) {
+    for (const [side, quality] of profile.steps) {
       const scale = Math.min(1, side / Math.max(width, height));
       canvas.width = Math.round(width * scale);
       canvas.height = Math.round(height * scale);
       canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
       dataUrl = canvas.toDataURL("image/jpeg", quality);
-      if (dataUrl.length * 0.75 <= MAX_BYTES) break;
+      if (dataUrl.length * 0.75 <= profile.maxBytes) break;
     }
   } finally {
     // Safari har ett tak för bildminne; en bortglömd canvas räknas tills den städas bort.
@@ -787,7 +789,8 @@ async function startCamera() {
   }
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+      // Så hög upplösning som kameran ger i 4:3 (iPhone ger oftast 1920 × 1440 eller mer).
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 4032 }, height: { ideal: 3024 }, aspectRatio: { ideal: 4 / 3 } },
       audio: false,
     });
     // Vyn kan ha lämnats medan telefonen frågade om lov.
@@ -922,7 +925,7 @@ $("c-shutter").addEventListener("click", () => {
     $("c-hint").textContent = "Kameran är inte igång än – vänta en sekund eller använd 📷.";
     return;
   }
-  addGroupPhoto(toJpeg(video, video.videoWidth, video.videoHeight), { camera: true });
+  addGroupPhoto(toJpeg(video, video.videoWidth, video.videoHeight, LISTING), { camera: true });
 });
 
 for (const id of ["c-gallery", "c-native"]) {
@@ -933,7 +936,7 @@ for (const id of ["c-gallery", "c-native"]) {
     for (const [i, file] of files.entries()) {
       $("c-hint").textContent = files.length > 1 ? `Förbereder bild ${i + 1} av ${files.length}…` : "Förbereder bild…";
       try {
-        addGroupPhoto(await compress(file));
+        addGroupPhoto(await compress(file, LISTING));
       } catch (err) {
         $("c-hint").textContent = `⚠️ ${err.message}`;
       }
