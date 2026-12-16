@@ -491,9 +491,11 @@
       <label class="field"><span>Namn på inköpet</span><input id="p-title" type="text" maxlength="200" placeholder="t.ex. Parti Marketplace 1/11"></label>
       <div class="p-grid">
         <label class="field"><span>Var</span><select id="p-source">
-          <option value="facebook">Facebook / Marketplace</option><option value="tradera">Tradera</option><option value="loppis">Loppis</option><option value="blocket">Blocket</option><option value="vinted">Vinted</option><option value="annat">Annat</option>
+          <option value="facebook">Marketplace / Facebook</option><option value="tradera">Tradera</option><option value="loppis">Loppis</option><option value="blocket">Blocket</option><option value="vinted">Vinted</option><option value="annat">Annat</option>
         </select></label>
         <label class="field"><span>Betalt totalt (kr)</span><input id="p-price" type="number" inputmode="numeric" min="0"></label>
+        <label class="field"><span>Antal figurer</span><input id="p-count" type="number" inputmode="numeric" min="0" placeholder="t.ex. 12"></label>
+        <label class="field"><span>Kvitto (valfritt)</span><span class="receipt-pick secondary"><input id="p-receipt" type="file" accept="image/*" hidden><span id="p-receipt-label">📷 Fota kvitto</span></span></label>
       </div>
       <details class="fold">
         <summary>Datum, frakt och avgifter</summary>
@@ -502,11 +504,27 @@
           <label class="field"><span>Frakt</span><input id="p-shipping" type="number" inputmode="numeric" min="0"></label>
           <label class="field"><span>Avgifter</span><input id="p-fees" type="number" inputmode="numeric" min="0"></label>
         </div>
-        <input id="p-count" type="hidden">
       </details>
       <p id="p-total" class="hint"></p>
       <button id="p-save" type="button" class="primary big">Spara inköp</button>
       <p id="p-status" class="hint"></p>
+
+      <h3>Kostnader i verksamheten</h3>
+      <p class="hint">Allt utom själva inköpen: förpackning, utrustning, appar och sajten, frakt du betalar själv. Fota kvittot om du har ett.</p>
+      <div class="p-grid">
+        <label class="field"><span>Belopp (kr)</span><input id="e-amount" type="number" inputmode="numeric" min="0"></label>
+        <label class="field"><span>Vad</span><select id="e-category">
+          <option value="förpackning">Förpackning</option><option value="utrustning">Utrustning</option><option value="app">App och sajt</option><option value="frakt">Frakt</option><option value="annat">Annat</option>
+        </select></label>
+        <label class="field"><span>Datum</span><input id="e-date" type="date"></label>
+        <label class="field"><span>Kvitto (valfritt)</span><span class="receipt-pick secondary"><input id="e-receipt" type="file" accept="image/*" hidden><span id="e-receipt-label">📷 Fota kvitto</span></span></label>
+      </div>
+      <label class="field"><span>Anteckning (valfritt)</span><input id="e-note" type="text" maxlength="300" placeholder="t.ex. Bubbelplast Biltema"></label>
+      <button id="e-save" type="button" class="primary big">Spara kostnad</button>
+      <p id="e-status" class="hint"></p>
+      <p id="e-opening" class="hint"></p>
+      <ul id="e-list" class="lego-lots"></ul>
+      <div id="receipt-view" class="receipt-view" hidden><img id="receipt-img" alt="Kvitto"><button id="receipt-close" type="button" class="secondary">Stäng</button></div>
 
       <button id="p-refresh-own" type="button" class="secondary">↻ Uppdatera från ditt Tradera-konto</button>
       <p id="p-refresh-own-status" class="hint">Hämtar dina annonser och försäljningar nu – t.ex. direkt efter en import i ProLister. Görs annars varje natt.</p>

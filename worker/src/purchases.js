@@ -1,4 +1,6 @@
 // Inköp och egna objekt (POST /data/purchases { op, … }).
+import { saveReceipt } from "./books.js";
+
 const PURCHASE_FIELDS = ["bought_at", "source", "url", "tradera_id", "title", "price", "shipping", "fees", "total_cost", "item_count", "thumbnail", "note", "status", "legacy"];
 const int = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v)));
 const clean = (p) => {
@@ -14,6 +16,9 @@ export async function purchases(db, body = {}, now = new Date().toISOString()) {
   const op = body.op ?? "list";
   if (op === "save") {
     const p = clean(body.purchase ?? {});
+    // Kvittofoto (valfritt): sparas för sig, inköpet pekar på det.
+    const receipt_id = await saveReceipt(db, body.purchase?.receipt, now);
+    if (receipt_id) p.receipt_id = receipt_id;
     if (body.purchase?.id) {
       const keys = Object.keys(p);
       if (keys.length) await db.prepare(`UPDATE purchases SET ${keys.map((k, i) => `${k} = ?${i + 2}`).join(", ")} WHERE id = ?1`).bind(Number(body.purchase.id), ...keys.map((k) => p[k])).run();

@@ -41,6 +41,10 @@ await page.route("**/*", async (route) => {
       const cat = (id, label, active, views, wishlist, sold) => ({ id, label, active, views, wishlist, watched: wishlist ? 1 : 0, value: active * 80, views_per_day: active ? 2.5 : null, wish_per_100: views ? 1.5 : null, sold, revenue: sold * 70, avg_sold: sold ? 70 : null, has_7d: 0, views_7d: 0 });
       return route.fulfill({ json: { ok: true, items: [{ id: "1", title: "Schleich sadel och träns", category: "sadlar", views: 40, wishlist: 2, price: 69, days: 10, link: "#" }], sales: [], summary: { all: cat("alla", "Alla", 3, 140, 4, 2), categories: [cat("hastar", "Hästar", 2, 100, 2, 1), cat("sadlar", "Sadlar & träns", 1, 40, 2, 1)] } } });
     }
+    // Verksamheten: startlager och en kostnad med kvitto.
+    if (body.action === "books" && (body.op ?? "list") === "list") {
+      return route.fulfill({ json: { ok: true, year: 2027, expenses: [{ id: 1, spent_at: "2027-01-05", amount: 149, category: "förpackning", note: "Bubbelplast", receipt_id: 3 }], expenses_total: 149, by_category: { förpackning: 149 }, opening: [{ year: 2027, value: 11870, item_count: 357 }] } });
+    }
     return route.fulfill({ json: { ok: true, listings: [], sellers: [], purchases: [] } });
   }
   const file = join(ROOT, url.pathname === "/" ? "index.html" : url.pathname);
@@ -139,6 +143,13 @@ await page.click('[data-tab="ops"]');
 await page.click("#o-go-settings", { timeout: 3000 }).catch((e) => fail(`Inställningar går inte att öppna: ${e.message}`));
 await page.waitForTimeout(300);
 if (!(await page.isVisible("#view-settings"))) fail("Inställningar syns inte");
+// Inköp → Kostnader i verksamheten: startlagret och årets kostnader.
+await page.click('[data-tab="home"]');
+await page.click("#h-go-purchases").catch((e) => fail(`Inköp går inte att öppna: ${e.message}`));
+await page.waitForTimeout(500);
+if (!/357 figurer/.test(await page.textContent("#e-opening"))) fail("startlagret syns inte under Kostnader");
+if (!/149 kr/.test(await page.textContent("#e-list"))) fail("kostnaden syns inte i listan");
+if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer
 // men aldrig stoppa starten.

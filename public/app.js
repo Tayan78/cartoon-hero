@@ -33,6 +33,8 @@ const MAX_PHOTOS = 4;
 // Annons: bilden blir annonsbild på Tradera, så den sparas stor och skarp (servern
 // gör själv en mindre kopia till Google Lens). Servern tar max 1 MB per bild.
 const SCAN = { side: 1500, maxBytes: 480 * 1024, steps: [[1500, 0.82], [1500, 0.7], [1200, 0.7], [1000, 0.65]] };
+// Kvitton i verksamheten: läsbar text räcker, sparas i databasen (max ca 450 kB).
+const RECEIPT = { side: 1600, maxBytes: 380 * 1024, steps: [[1600, 0.75], [1400, 0.65], [1200, 0.6], [1000, 0.55]] };
 const LISTING = { side: 2400, maxBytes: 950 * 1024, steps: [[2400, 0.9], [2400, 0.82], [2000, 0.82], [1600, 0.8], [1500, 0.7]] };
 
 const $ = (id) => document.getElementById(id);
@@ -3517,9 +3519,10 @@ function purchaseCard(p) {
     Object.assign(document.createElement("b"), { textContent: `${p.legacy ? "📦 " : ""}${p.title || "Inköp"}` }),
     smallBtn(p.status !== "klar" ? "Öppen" : "Klar", p.status !== "klar" ? "chip on" : "chip", () => savePurchase({ id: p.id, status: p.status !== "klar" ? "klar" : "öppen" })),
   );
+  if (p.receipt_id) head.append(smallBtn("🧾", "chip", () => showReceipt(p.receipt_id)));
   const sub = Object.assign(document.createElement("small"), {
     className: "pc-sub",
-    textContent: `${p.bought_at ?? ""} · ${SOURCE_LABEL[p.source] ?? p.source ?? ""} · ${p.legacy ? "gammalt lager" : `betalt ${kr(n.cost)}`}`,
+    textContent: `${p.bought_at ?? ""} · ${SOURCE_LABEL[p.source] ?? p.source ?? ""} · ${p.legacy ? "gammalt lager" : `betalt ${kr(n.cost)}`}${!p.legacy && p.item_count ? ` · ${p.item_count} st (${kr(n.cost / p.item_count)}/st)` : ""}`,
   });
   li.append(head, sub);
   if (!p.legacy) {
@@ -3596,7 +3599,14 @@ async function savePurchase(purchase) {
 
 $("p-save").addEventListener("click", async () => {
   if (!$("p-title").value.trim()) return ($("p-status").textContent = "Skriv vad du köpt.");
+  let receipt = null;
+  try {
+    receipt = await receiptFrom("p-receipt");
+  } catch (err) {
+    return ($("p-status").textContent = `⚠️ ${err.message}`);
+  }
   const purchase = {
+    ...(receipt ? { receipt } : {}),
     title: $("p-title").value.trim(),
     bought_at: $("p-date").value || new Date().toISOString().slice(0, 10),
     source: $("p-source").value,
@@ -3608,7 +3618,8 @@ $("p-save").addEventListener("click", async () => {
     ...(lookedUp && $("p-source").value === "tradera" ? { url: lookedUp.url, tradera_id: lookedUp.tradera_id, thumbnail: lookedUp.thumbnail } : {}),
   };
   if (await savePurchase(purchase)) {
-    for (const id of ["p-link", "p-title", "p-price", "p-shipping", "p-fees", "p-count"]) $(id).value = "";
+    for (const id of ["p-link", "p-title", "p-price", "p-shipping", "p-fees", "p-count", "p-receipt"]) $(id).value = "";
+    receiptLabel("p");
     $("p-total").textContent = "";
     lookedUp = null;
   }
@@ -3619,6 +3630,132 @@ $("p-legacy").addEventListener("click", () => {
   savePurchase({ title: "Gammalt lager", source: "gammalt", legacy: 1, total_cost: 0, bought_at: new Date().toISOString().slice(0, 10) });
 });
 
+
+// ---------- Verksamheten: kostnader, kvitton och startlager ----------
+// Kostnaderna (allt utom inköpen) och startlagret ligger i databasen. Kvittot fotas
+// eller väljs ur bildbiblioteket och krymps till läsbar storlek innan det skickas.
+const EXPENSE_LABEL = { förpackning: "Förpackning", utrustning: "Utrustning", app: "App och sajt", frakt: "Frakt", annat: "Annat" };
+const today = () => new Date().toISOString().slice(0, 10);
+
+// Visar att ett kvitto är valt (filväljaren själv är dold).
+const receiptLabel = (k) => ($(`${k}-receipt-label`).textContent = $(`${k}-receipt`).files?.length ? "✓ Kvitto valt" : "📷 Fota kvitto");
+for (const k of ["p", "e"]) $(`${k}-receipt`).addEventListener("change", () => receiptLabel(k));
+
+async function receiptFrom(inputId) {
+  const file = $(inputId).files?.[0];
+  if (!file) return null;
+  try {
+    return await compress(file, RECEIPT);
+  } catch {
+    throw new Error("Kunde inte läsa kvittofotot");
+  }
+}
+
+async function showReceipt(id) {
+  try {
+    const { receipt } = await marketApi({ action: "books", op: "receipt", id });
+    $("receipt-img").src = receipt.data;
+    $("receipt-view").hidden = false;
+  } catch (err) {
+    alert(err.message);
+  }
+}
+$("receipt-close").addEventListener("click", () => {
+  $("receipt-view").hidden = true;
+  $("receipt-img").removeAttribute("src");
+});
+
+let books = store.get("books_cache", null);
+
+function renderBooks() {
+  if (!books) return;
+  const o = (books.opening ?? []).find((x) => x.year === books.year) ?? (books.opening ?? []).at(-1);
+  $("e-opening").replaceChildren();
+  if (o) {
+    $("e-opening").append(
+      `📦 Startlager 1/1 ${o.year}: ${o.item_count} figurer för ${kr(o.value)}${o.item_count ? ` (${kr(o.value / o.item_count)}/st)` : ""} `,
+      smallBtn("Ändra", "chip", () => editOpening(o)),
+    );
+  }
+  const list = books.expenses ?? [];
+  $("e-list").replaceChildren(
+    ...(list.length
+      ? [
+          Object.assign(document.createElement("li"), {
+            className: "pc-sub",
+            textContent: `Kostnader ${books.year}: ${kr(books.expenses_total ?? 0)} · ${Object.entries(books.by_category ?? {}).map(([k, v]) => `${EXPENSE_LABEL[k] ?? k} ${kr(v)}`).join(" · ")}`,
+          }),
+        ]
+      : []),
+    ...list.map((e) => {
+      const li = Object.assign(document.createElement("li"), { className: "pc" });
+      const head = Object.assign(document.createElement("div"), { className: "pc-head" });
+      head.append(Object.assign(document.createElement("b"), { textContent: `${kr(e.amount)} · ${EXPENSE_LABEL[e.category] ?? e.category}` }));
+      const acts = document.createElement("span");
+      if (e.receipt_id) acts.append(smallBtn("🧾", "chip", () => showReceipt(e.receipt_id)));
+      acts.append(smallBtn("✕", "chip", () => deleteExpense(e)));
+      head.append(acts);
+      li.append(head, Object.assign(document.createElement("small"), { className: "pc-sub", textContent: [e.spent_at, e.note].filter(Boolean).join(" · ") }));
+      return li;
+    }),
+  );
+}
+
+async function loadBooks() {
+  try {
+    books = await marketApi({ action: "books", op: "list", year: Number(($("e-date").value || today()).slice(0, 4)) });
+    store.set("books_cache", books);
+    renderBooks();
+  } catch (err) {
+    $("e-status").textContent = `⚠️ ${err.message}`;
+  }
+}
+
+$("e-save").addEventListener("click", async () => {
+  const btn = $("e-save");
+  if (!(Number($("e-amount").value) > 0)) return ($("e-status").textContent = "Skriv beloppet.");
+  btn.disabled = true;
+  $("e-status").textContent = "Sparar…";
+  try {
+    const receipt = await receiptFrom("e-receipt");
+    await marketApi({
+      action: "books",
+      op: "expense_save",
+      expense: { amount: $("e-amount").value, category: $("e-category").value, spent_at: $("e-date").value || today(), note: $("e-note").value.trim(), ...(receipt ? { receipt } : {}) },
+    });
+    for (const id of ["e-amount", "e-note", "e-receipt"]) $(id).value = "";
+    receiptLabel("e");
+    $("e-status").textContent = "✓ Sparat.";
+    await loadBooks();
+  } catch (err) {
+    $("e-status").textContent = `⚠️ ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function deleteExpense(e) {
+  if (!confirm(`Ta bort ${kr(e.amount)} (${EXPENSE_LABEL[e.category] ?? e.category}, ${e.spent_at})?`)) return;
+  try {
+    await marketApi({ action: "books", op: "expense_delete", id: e.id });
+    await loadBooks();
+  } catch (err) {
+    $("e-status").textContent = `⚠️ ${err.message}`;
+  }
+}
+
+async function editOpening(o) {
+  const value = prompt(`Startlagrets värde 1/1 ${o.year} (kr)`, String(o.value));
+  if (value == null) return;
+  const count = prompt("Antal figurer i startlagret", String(o.item_count));
+  if (count == null) return;
+  try {
+    await marketApi({ action: "books", op: "opening_save", opening: { year: o.year, value, item_count: count } });
+    await loadBooks();
+  } catch (err) {
+    $("e-status").textContent = `⚠️ ${err.message}`;
+  }
+}
 
 // ---------- Ditt Tradera-konto (token login) ----------
 // Engångsnyckeln (skey) skapas här och sparas tills du godkänt, så att fönstret
@@ -3721,8 +3858,11 @@ function openPurchases(from = "home") {
   show("purchases");
   loadTradera();
   if (!$("p-date").value) $("p-date").value = new Date().toISOString().slice(0, 10);
+  if (!$("e-date").value) $("e-date").value = today();
   renderPurchases();
   loadPurchases();
+  renderBooks();
+  loadBooks();
 }
 $("h-go-purchases").addEventListener("click", openPurchases);
 
