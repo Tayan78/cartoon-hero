@@ -7,6 +7,7 @@ import { own } from "./own.js";
 import { ads } from "./ads.js";
 import { league } from "./league.js";
 import { purchases } from "./purchases.js";
+import { books } from "./books.js";
 import { campaigns } from "./campaigns.js";
 import { catalog } from "./catalog.js";
 import { figrefs } from "./figrefs.js";
@@ -273,6 +274,7 @@ export async function handleData(request, env, path, extra = {}) {
     if (path === "/data/catalog") return Response.json({ ok: true, ...(await catalog(env, body)) });
     if (path === "/data/campaigns") return Response.json({ ok: true, ...(await campaigns(env.DB, body)) });
     if (path === "/data/purchases") return Response.json({ ok: true, ...(await purchases(env.DB, body)) });
+    if (path === "/data/books") return Response.json({ ok: true, ...(await books(env.DB, body)) });
     if (path === "/data/market") return Response.json({ ok: true, ...(await marketStats(env.DB, body)) });
     if (path === "/data/needs-detail") return Response.json({ ok: true, ...(await needsDetail(env.DB, body)) });
     const { rows } = body;
