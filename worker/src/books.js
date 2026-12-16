@@ -1,5 +1,7 @@
-// Verksamheten: startlager, kostnader och kvittofoton (POST /data/books { op, … }).
+// Verksamheten: startlager, kostnader, kvittofoton och försäljning (POST /data/books { op, … }).
 // Inköpen ligger kvar i purchases (se purchases.js) och kan också få ett kvitto.
+// Försäljningen på Tradera kommer ur own_sales (hämtas automatiskt); resten ligger i sales.
+export const SALE_PLATFORMS = ["vinted", "blocket", "marketplace", "loppis", "annat"];
 export const EXPENSE_CATEGORIES = ["förpackning", "utrustning", "app", "frakt", "annat"];
 export const MAX_RECEIPT_CHARS = 600_000; // ca 450 kB bild, långt under D1:s 2 MB per rad
 
@@ -16,8 +18,146 @@ export async function saveReceipt(db, dataUrl, now = new Date().toISOString()) {
   return r.results[0]?.id ?? null;
 }
 
+// Importtext → försäljningar. Antingen en JSON-lista [{ sold_at, platform, title, price, fee,
+// item_count, private, ref }] eller en rad per försäljning: datum; plattform; pris; rubrik; ref; antal
+// (ref och antal valfria). Rader som inte går att läsa returneras som fel, resten sparas.
+export function parseSales(text) {
+  const src = String(text ?? "").trim();
+  if (!src) return { rows: [], errors: [] };
+  let items;
+  if (src.startsWith("[")) {
+    try {
+      items = JSON.parse(src);
+    } catch {
+      return { rows: [], errors: ["JSON-listan går inte att läsa"] };
+    }
+  } else {
+    items = src.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith("#")).map((l) => {
+      const [sold_at, platform, price, title, ref, item_count] = l.split(";").map((x) => x.trim());
+      return { sold_at, platform, price, title, ref, item_count, line: l.trim() };
+    });
+  }
+  const rows = [];
+  const errors = [];
+  for (const it of Array.isArray(items) ? items.slice(0, 1000) : []) {
+    try {
+      rows.push(cleanSale(it));
+    } catch (err) {
+      errors.push(`${it?.line ?? JSON.stringify(it).slice(0, 80)}: ${err.message}`);
+    }
+  }
+  return { rows, errors };
+}
+
+function cleanSale(s = {}) {
+  const price = int(String(s.price ?? "").replace(/\s|kr/gi, "").replace(",", "."));
+  const sold_at = day(s.sold_at);
+  if (!sold_at) throw new Error("datum saknas (ÅÅÅÅ-MM-DD)");
+  if (price == null || price < 0) throw new Error("pris saknas");
+  const platform = String(s.platform ?? "").toLowerCase();
+  return {
+    sold_at,
+    platform: SALE_PLATFORMS.includes(platform) ? platform : "annat",
+    title: s.title == null ? null : String(s.title).slice(0, 200),
+    price,
+    fee: Math.max(0, int(s.fee) ?? 0),
+    item_count: Math.max(1, int(s.item_count) ?? 1),
+    private: s.private ? 1 : 0,
+    ref: s.ref ? String(s.ref).slice(0, 120) : null,
+    note: s.note == null ? null : String(s.note).slice(0, 300),
+  };
+}
+const SALE_FIELDS = ["sold_at", "platform", "title", "price", "fee", "item_count", "private", "ref", "note"];
+
+// Årets försäljning: Tradera (own_sales, avgiften beräknad med fee_percent/fee_fixed)
+// och övriga (sales). Privata räknas inte i summorna.
+async function salesList(db, year, fee = {}) {
+  const pct = Number(fee.fee_percent ?? 10) || 0;
+  const fixed = Number(fee.fee_fixed ?? 0) || 0;
+  const from = `${year}-01-01`;
+  const to = `${year + 1}-01-01`;
+  const [tradera, other] = await db.batch([
+    db
+      .prepare(
+        `SELECT order_id, item_id, title, COALESCE(quantity, 1) AS item_count, unit_price * COALESCE(quantity, 1) AS price, private,
+                substr(COALESCE(paid_at, created_at), 1, 10) AS sold_at
+         FROM own_sales WHERE COALESCE(paid_at, created_at) >= ?1 AND COALESCE(paid_at, created_at) < ?2 ORDER BY sold_at DESC LIMIT 3000`,
+      )
+      .bind(from, to),
+    db.prepare("SELECT * FROM sales WHERE sold_at >= ?1 AND sold_at < ?2 ORDER BY sold_at DESC, id DESC LIMIT 3000").bind(from, to),
+  ]);
+  const list = [
+    ...tradera.results.map((r) => ({
+      kind: "tradera",
+      key: `${r.order_id}:${r.item_id}`,
+      sold_at: r.sold_at,
+      platform: "tradera",
+      title: r.title,
+      price: Number(r.price) || 0,
+      fee: Math.round(((Number(r.price) || 0) * pct) / 100 + fixed),
+      item_count: Number(r.item_count) || 1,
+      private: Number(r.private) || 0,
+    })),
+    ...other.results.map((r) => ({ kind: "manual", key: String(r.id), id: r.id, sold_at: r.sold_at, platform: r.platform, title: r.title, price: r.price, fee: r.fee, item_count: r.item_count, private: r.private, note: r.note })),
+  ].sort((a, b) => (a.sold_at < b.sold_at ? 1 : a.sold_at > b.sold_at ? -1 : 0));
+  const totals = { price: 0, fee: 0, item_count: 0, count: 0, private_price: 0, by_platform: {} };
+  for (const s of list) {
+    if (s.private) {
+      totals.private_price += s.price;
+      continue;
+    }
+    totals.price += s.price;
+    totals.fee += s.fee;
+    totals.item_count += s.item_count;
+    totals.count++;
+    totals.by_platform[s.platform] = (totals.by_platform[s.platform] ?? 0) + s.price;
+  }
+  return { sales: list, sales_totals: totals };
+}
+
 export async function books(db, body = {}, now = new Date().toISOString()) {
   const op = body.op ?? "list";
+  if (op === "sales") return { year: int(body.year) ?? Number(now.slice(0, 4)), ...(await salesList(db, int(body.year) ?? Number(now.slice(0, 4)), body.fee)) };
+  if (op === "sale_save") {
+    const s = cleanSale(body.sale ?? {});
+    if (body.sale?.id) {
+      const keys = SALE_FIELDS.filter((k) => k !== "ref");
+      await db.prepare(`UPDATE sales SET ${keys.map((k, i) => `${k} = ?${i + 2}`).join(", ")} WHERE id = ?1`).bind(Number(body.sale.id), ...keys.map((k) => s[k])).run();
+      return { id: Number(body.sale.id) };
+    }
+    const r = await db
+      .prepare(`INSERT INTO sales (created_at, ${SALE_FIELDS.join(", ")}) VALUES (?1, ${SALE_FIELDS.map((_, i) => `?${i + 2}`).join(", ")}) RETURNING id`)
+      .bind(now, ...SALE_FIELDS.map((k) => s[k]))
+      .all();
+    return { id: r.results[0]?.id };
+  }
+  if (op === "sales_import") {
+    // Samma ref läggs aldrig in två gånger (import av samma mejl igen gör inget).
+    const { rows, errors } = parseSales(body.text);
+    if (!rows.length) return { added: 0, skipped: 0, errors };
+    const res = await db.batch(
+      rows.map((s) =>
+        db
+          .prepare(`INSERT INTO sales (created_at, ${SALE_FIELDS.join(", ")}) VALUES (?1, ${SALE_FIELDS.map((_, i) => `?${i + 2}`).join(", ")}) ON CONFLICT(ref) DO NOTHING RETURNING id`)
+          .bind(now, ...SALE_FIELDS.map((k) => s[k])),
+      ),
+    );
+    const added = res.filter((r) => r.results?.length).length;
+    return { added, skipped: rows.length - added, errors };
+  }
+  if (op === "sale_delete") {
+    await db.prepare("DELETE FROM sales WHERE id = ?1").bind(Number(body.id)).run();
+    return { deleted: 1 };
+  }
+  if (op === "sale_private") {
+    // key = "order_id:item_id" för Tradera, annars försäljningens id.
+    const flag = body.private ? 1 : 0;
+    if (body.kind === "tradera") {
+      const [order_id, item_id] = String(body.key ?? "").split(":");
+      await db.prepare("UPDATE own_sales SET private = ?3 WHERE order_id = ?1 AND item_id = ?2").bind(Number(order_id), String(item_id), flag).run();
+    } else await db.prepare("UPDATE sales SET private = ?2 WHERE id = ?1").bind(Number(body.key), flag).run();
+    return { private: flag };
+  }
   if (op === "expense_save") {
     const e = body.expense ?? {};
     const amount = int(e.amount);

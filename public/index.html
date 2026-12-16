@@ -75,6 +75,7 @@
       <div class="home-links">
         <button id="h-go-capture" type="button" class="link">📷 Fota</button>
         <button id="h-go-purchases" type="button" class="link">🧾 Inköp</button>
+        <button id="h-go-books" type="button" class="link">📒 Verksamheten</button>
         <button id="h-go-scan" type="button" class="link">🔍 Skanna på loppis</button>
       </div>
       <p id="h-status" class="hint"></p>
@@ -479,6 +480,38 @@
       <p id="m-discover-status" class="hint"></p>
       <ul id="m-found" class="lego-lots"></ul>
       </div>
+    </section>
+
+    <!-- Verksamheten: försäljning (Tradera automatiskt, övriga för hand eller import) -->
+    <section id="view-books" class="view" hidden>
+      <div class="hist-head">
+        <h3>Försäljning</h3>
+        <span class="acts-inline"><select id="b-year" aria-label="År"></select></span>
+      </div>
+      <p id="b-summary" class="hint"></p>
+      <p class="hint">Tradera hämtas automatiskt (avgiften räknas med procenten under ⚙︎). Frakten köparen betalar går rakt till fraktbolaget och räknas inte. Markera det som inte hör till verksamheten som <b>privat</b>.</p>
+      <details class="fold">
+        <summary>Ny försäljning (Vinted, Blocket, Marketplace, loppis …)</summary>
+        <div class="p-grid">
+          <label class="field"><span>Var</span><select id="b-platform">
+            <option value="vinted">Vinted</option><option value="blocket">Blocket</option><option value="marketplace">Marketplace</option><option value="loppis">Loppis</option><option value="annat">Annat</option>
+          </select></label>
+          <label class="field"><span>Pris (kr)</span><input id="b-price" type="number" inputmode="numeric" min="0"></label>
+          <label class="field"><span>Datum</span><input id="b-date" type="date"></label>
+          <label class="field"><span>Antal figurer</span><input id="b-count" type="number" inputmode="numeric" min="1" value="1"></label>
+        </div>
+        <label class="field"><span>Vad (valfritt)</span><input id="b-title" type="text" maxlength="200" placeholder="t.ex. Schleich föl 13811"></label>
+        <button id="b-save" type="button" class="primary">Spara försäljning</button>
+      </details>
+      <details class="fold">
+        <summary>Importera (t.ex. Vinted-mejlen från Claude)</summary>
+        <p class="hint">En rad per försäljning: <code>datum; plattform; pris; rubrik; ref; antal</code>, eller en JSON-lista. Samma ref läggs aldrig in två gånger.</p>
+        <textarea id="b-import" rows="6" placeholder="2027-01-10; vinted; 95; Schleich sto 13811; gmail:…"></textarea>
+        <button id="b-import-go" type="button" class="secondary">Importera</button>
+      </details>
+      <p id="b-status" class="hint"></p>
+      <ul id="b-list" class="lego-lots"></ul>
+      <button id="b-more" type="button" class="secondary" hidden>Visa alla</button>
     </section>
 
     <!-- Inköp: partier, loppisfynd och gammalt lager -->

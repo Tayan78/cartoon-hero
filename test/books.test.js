@@ -63,3 +63,42 @@ test("Vercel släpper bara igenom kända åtgärder till verksamheten", async ()
   assert.equal(d.year, 2027);
   assert.match(sent[0][0], /\/data\/books$/);
 });
+
+test("Försäljning: Tradera automatiskt med beräknad avgift, övriga för hand, privata räknas inte", async () => {
+  const db = fakeD1();
+  const { own } = await import("../worker/src/own.js");
+  await own(db, { op: "sales_upsert", rows: [
+    { order_id: 1, item_id: "701", title: "Schleich häst 13773", quantity: 1, unit_price: 120, created_at: "2027-02-03T10:00:00Z", paid_at: "2027-02-04T08:00:00Z", updated_at: "a" },
+    { order_id: 2, item_id: "702", title: "Barnvagn", quantity: 1, unit_price: 300, created_at: "2027-02-05T10:00:00Z", updated_at: "a" },
+    { order_id: 3, item_id: "703", title: "Schleich ko", quantity: 2, unit_price: 50, created_at: "2026-12-30T10:00:00Z", updated_at: "a" },
+  ] });
+  await books(db, { op: "sale_save", sale: { sold_at: "2027-03-01", platform: "Vinted", price: "89 kr", title: "Schleich föl" } }, NOW);
+  await books(db, { op: "sale_private", kind: "tradera", key: "2:702", private: true });
+  const d = await books(db, { op: "sales", year: 2027, fee: { fee_percent: 10, fee_fixed: 0 } }, NOW);
+  assert.deepEqual(d.sales.map((s) => [s.sold_at, s.platform, s.price, s.fee, s.private]), [
+    ["2027-03-01", "vinted", 89, 0, 0],
+    ["2027-02-05", "tradera", 300, 30, 1],
+    ["2027-02-04", "tradera", 120, 12, 0],
+  ]);
+  assert.deepEqual([d.sales_totals.price, d.sales_totals.fee, d.sales_totals.count, d.sales_totals.private_price], [209, 12, 2, 300]);
+  assert.deepEqual(d.sales_totals.by_platform, { vinted: 89, tradera: 120 });
+  // Nästa synk från Tradera behåller markeringen privat.
+  await own(db, { op: "sales_upsert", rows: [{ order_id: 2, item_id: "702", title: "Barnvagn", quantity: 1, unit_price: 300, created_at: "2027-02-05T10:00:00Z", paid_at: "2027-02-06T10:00:00Z", updated_at: "b" }] });
+  const again = await books(db, { op: "sales", year: 2027 }, NOW);
+  assert.equal(again.sales.find((s) => s.key === "2:702").private, 1);
+});
+
+test("Import av försäljning: rader eller JSON, samma ref läggs bara in en gång, fel rader rapporteras", async () => {
+  const db = fakeD1();
+  const text = "# Vinted januari\n2027-01-10; vinted; 95; Schleich sto 13811; gmail:abc\n2027-01-12;vinted;218.50 kr;Paket med 3 artiklar;gmail:def;3\nigår;vinted;10;fel";
+  const a = await books(db, { op: "sales_import", text }, NOW);
+  assert.deepEqual([a.added, a.skipped, a.errors.length], [2, 0, 1]);
+  assert.match(a.errors[0], /datum/);
+  const b = await books(db, { op: "sales_import", text: JSON.stringify([{ sold_at: "2027-01-10", platform: "vinted", price: 95, ref: "gmail:abc" }, { sold_at: "2027-01-20", platform: "blocket", price: 150, title: "Lampa", private: true, ref: "x1" }]) }, NOW);
+  assert.deepEqual([b.added, b.skipped], [1, 1]);
+  const d = await books(db, { op: "sales", year: 2027 }, NOW);
+  assert.deepEqual([d.sales.length, d.sales_totals.price, d.sales_totals.private_price], [3, 314, 150]);
+  assert.equal(d.sales.find((s) => s.price === 219).item_count, 3);
+  await books(db, { op: "sale_delete", id: d.sales.find((s) => s.price === 219).id });
+  assert.equal((await books(db, { op: "sales", year: 2027 }, NOW)).sales.length, 2);
+});

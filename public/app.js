@@ -73,7 +73,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -94,11 +94,12 @@ const TITLES = {
   hub: "Analys",
   mydash: "Mina annonser",
   site: "Lelutalli",
+  books: "Verksamheten",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 const TAB_ROOTS = ["home", "capture", "groups", "hub", "ops"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", campaign: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", books: "home", campaign: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 function markTab(name) {
   const tab = name === "result" ? (historyIndex >= 0 ? "history" : "scan") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -3756,6 +3757,134 @@ async function editOpening(o) {
     $("e-status").textContent = `⚠️ ${err.message}`;
   }
 }
+
+// ---------- Verksamheten: försäljning ----------
+// Tradera kommer automatiskt ur dina ordrar; Vinted, Blocket, Marketplace och loppis
+// läggs in här eller importeras (Claude läser Vinted-mejlen och ger dig raderna).
+const PLATFORM_LABEL = { tradera: "Tradera", vinted: "Vinted", blocket: "Blocket", marketplace: "Marketplace", loppis: "Loppis", annat: "Annat" };
+let sales = null;
+let salesAll = false;
+
+function booksYear() {
+  return Number($("b-year").value) || new Date().getFullYear();
+}
+
+function renderSales() {
+  if (!sales) return;
+  const t = sales.sales_totals ?? {};
+  $("b-summary").textContent =
+    `${sales.year}: sålt för ${kr(t.price ?? 0)} (${t.item_count ?? 0} ${t.item_count === 1 ? "figur" : "figurer"}, ${t.count ?? 0} ${t.count === 1 ? "försäljning" : "försäljningar"})` +
+    (t.fee ? ` · avgifter ${kr(t.fee)}` : "") +
+    (Object.keys(t.by_platform ?? {}).length ? ` · ${Object.entries(t.by_platform).map(([k, v]) => `${PLATFORM_LABEL[k] ?? k} ${kr(v)}`).join(" · ")}` : "") +
+    (t.private_price ? ` · privat (räknas inte) ${kr(t.private_price)}` : "");
+  const list = sales.sales ?? [];
+  const shown = salesAll ? list : list.slice(0, 60);
+  $("b-more").hidden = shown.length >= list.length;
+  $("b-more").textContent = `Visa alla ${list.length}`;
+  $("b-list").replaceChildren(
+    ...shown.map((x) => {
+      const li = Object.assign(document.createElement("li"), { className: `pc${x.private ? " private" : ""}` });
+      const head = Object.assign(document.createElement("div"), { className: "pc-head" });
+      head.append(Object.assign(document.createElement("b"), { textContent: `${kr(x.price)} · ${PLATFORM_LABEL[x.platform] ?? x.platform}` }));
+      const acts = document.createElement("span");
+      acts.append(smallBtn(x.private ? "Privat" : "Verksamhet", x.private ? "chip" : "chip on", () => setSalePrivate(x, !x.private)));
+      if (x.kind === "manual") acts.append(smallBtn("✕", "chip", () => deleteSale(x)));
+      head.append(acts);
+      const sub = [x.sold_at, x.title, x.item_count > 1 ? `${x.item_count} st` : "", x.fee ? `avgift ${kr(x.fee)}` : ""].filter(Boolean).join(" · ");
+      li.append(head, Object.assign(document.createElement("small"), { className: "pc-sub", textContent: sub }));
+      return li;
+    }),
+  );
+}
+
+async function loadSales() {
+  try {
+    sales = await marketApi({ action: "books", op: "sales", year: booksYear(), fee: getSettings().platforms?.Tradera ?? {} });
+    store.set(`sales_cache_${sales.year}`, sales);
+    renderSales();
+  } catch (err) {
+    $("b-status").textContent = `⚠️ ${err.message}`;
+  }
+}
+
+async function setSalePrivate(x, flag) {
+  x.private = flag ? 1 : 0;
+  renderSales();
+  try {
+    await marketApi({ action: "books", op: "sale_private", kind: x.kind, key: x.key, private: flag });
+    await loadSales();
+  } catch (err) {
+    $("b-status").textContent = `⚠️ ${err.message}`;
+  }
+}
+
+async function deleteSale(x) {
+  if (!confirm(`Ta bort ${kr(x.price)} (${PLATFORM_LABEL[x.platform] ?? x.platform}, ${x.sold_at})?`)) return;
+  try {
+    await marketApi({ action: "books", op: "sale_delete", id: x.id });
+    await loadSales();
+  } catch (err) {
+    $("b-status").textContent = `⚠️ ${err.message}`;
+  }
+}
+
+$("b-save").addEventListener("click", async () => {
+  if ($("b-price").value === "") return ($("b-status").textContent = "Skriv priset.");
+  $("b-save").disabled = true;
+  try {
+    await marketApi({
+      action: "books",
+      op: "sale_save",
+      sale: { platform: $("b-platform").value, price: $("b-price").value, sold_at: $("b-date").value || today(), item_count: $("b-count").value || 1, title: $("b-title").value.trim() },
+    });
+    for (const id of ["b-price", "b-title"]) $(id).value = "";
+    $("b-count").value = "1";
+    $("b-status").textContent = "✓ Sparat.";
+    await loadSales();
+  } catch (err) {
+    $("b-status").textContent = `⚠️ ${err.message}`;
+  } finally {
+    $("b-save").disabled = false;
+  }
+});
+
+$("b-import-go").addEventListener("click", async () => {
+  if (!$("b-import").value.trim()) return;
+  $("b-status").textContent = "Importerar…";
+  try {
+    const r = await marketApi({ action: "books", op: "sales_import", text: $("b-import").value });
+    $("b-status").textContent = `✓ ${r.added} nya` + (r.skipped ? `, ${r.skipped} fanns redan` : "") + (r.errors?.length ? ` · ⚠️ ${r.errors.length} rader gick inte att läsa: ${r.errors.slice(0, 3).join(" | ")}` : "");
+    if (!r.errors?.length) $("b-import").value = "";
+    await loadSales();
+  } catch (err) {
+    $("b-status").textContent = `⚠️ ${err.message}`;
+  }
+});
+
+$("b-more").addEventListener("click", () => {
+  salesAll = true;
+  renderSales();
+});
+$("b-year").addEventListener("change", () => {
+  salesAll = false;
+  sales = store.get(`sales_cache_${booksYear()}`, null);
+  renderSales();
+  loadSales();
+});
+
+function openBooks() {
+  show("books");
+  const now = new Date().getFullYear();
+  if (!$("b-year").options.length) {
+    for (let y = Math.max(now, 2027); y >= 2025; y--) $("b-year").append(Object.assign(document.createElement("option"), { value: String(y), textContent: String(y) }));
+    $("b-year").value = String(now);
+  }
+  if (!$("b-date").value) $("b-date").value = today();
+  sales = store.get(`sales_cache_${booksYear()}`, null);
+  renderSales();
+  loadSales();
+}
+$("h-go-books").addEventListener("click", openBooks);
 
 // ---------- Ditt Tradera-konto (token login) ----------
 // Engångsnyckeln (skey) skapas här och sparas tills du godkänt, så att fönstret

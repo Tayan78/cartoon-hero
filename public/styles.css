@@ -659,3 +659,5 @@ button:disabled { opacity: .4; }
 .receipt-view[hidden] { display: none; }
 .receipt-view img { max-width: 100%; max-height: 80vh; border-radius: 8px; background: #fff; }
 .receipt-pick { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 12px; cursor: pointer; font-size: 15px; }
+.pc.private { opacity: 0.55; }
+#b-import { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; border-radius: 12px; padding: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--line); margin-bottom: 8px; }
