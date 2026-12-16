@@ -64,6 +64,10 @@
         <div class="meter"><span id="h-purchase-bar"></span></div>
         <small id="h-purchase-total" class="muted small hc-sub"></small>
       </button>
+      <button id="h-books" type="button" class="home-card hc-button" hidden>
+        <div class="hc-head"><b id="h-books-title">📒 Verksamheten</b><span id="h-books-note" class="muted small"></span></div>
+        <small id="h-books-sub" class="muted small hc-sub"></small>
+      </button>
       <button id="h-lots" type="button" class="home-card hc-button">
         <div class="hc-head"><b>💎 Fynd</b><span id="h-lots-note" class="muted small"></span></div>
         <div id="h-lots-text" class="small"></div>
@@ -485,8 +489,45 @@
     <!-- Verksamheten: försäljning (Tradera automatiskt, övriga för hand eller import) -->
     <section id="view-books" class="view" hidden>
       <div class="hist-head">
-        <h3>Försäljning</h3>
+        <h3 id="o-title">Översikt</h3>
         <span class="acts-inline"><select id="b-year" aria-label="År"></select></span>
+      </div>
+      <p id="o-status" class="hint"></p>
+      <div id="o-overview" hidden>
+        <div class="metrics">
+          <div class="metric wide"><span class="metric-label">Resultat</span><span id="o-result" class="metric-value big-number"></span><span id="o-result-note" class="metric-note"></span></div>
+          <div class="metric"><span class="metric-label">Försäljning</span><span id="o-sales" class="metric-value"></span><span id="o-sales-note" class="metric-note"></span></div>
+          <div class="metric"><span class="metric-label">Sålda figurer kostade</span><span id="o-cogs" class="metric-value"></span><span id="o-cogs-note" class="metric-note"></span></div>
+          <div class="metric"><span class="metric-label">Avgifter och kostnader</span><span id="o-costs" class="metric-value"></span><span id="o-costs-note" class="metric-note"></span></div>
+          <div class="metric"><span class="metric-label">Lager nu</span><span id="o-stock" class="metric-value"></span><span id="o-stock-note" class="metric-note"></span></div>
+        </div>
+        <div class="bk-scroll"><table class="bk-table"><thead><tr><th>Månad</th><th class="n">Sålt</th><th class="n">Resultat</th><th class="n">Pengar in/ut</th></tr></thead><tbody id="o-months"></tbody></table></div>
+        <p class="hint">Resultat = försäljning − avgifter − vad de sålda figurerna kostade (snitt per figur) − övriga kostnader. Pengar in/ut räknar i stället hela inköpet den månad du betalade.</p>
+
+        <h3>Om det vore ett företag</h3>
+        <p class="hint">Vad skatten skulle bli på årets resultat som enskild firma och som aktiebolag (utan lön, med utdelning).</p>
+        <div class="p-grid">
+          <label class="field"><span>Din lön per år (valfritt)</span><input id="o-salary" type="number" inputmode="numeric" min="0" placeholder="t.ex. 400000"></label>
+          <label class="field"><span>AB:s fasta kostnader per år</span><input id="o-abfixed" type="number" inputmode="numeric" min="0"></label>
+        </div>
+        <div class="bk-scroll"><table class="bk-table"><thead><tr><th></th><th class="n">Enskild firma</th><th class="n">Aktiebolag</th></tr></thead><tbody id="o-tax"></tbody></table></div>
+        <p id="o-verdict" class="bk-verdict"></p>
+        <ul id="o-warnings" class="bk-warn"></ul>
+        <details class="fold">
+          <summary>Så räknas det</summary>
+          <ul class="hint bk-how">
+            <li><b>Moms:</b> ingen så länge försäljningen är under 120 000 kr per år (momsbefrielse). Över gränsen: 20 % av vinstmarginalen (vinstmarginalbeskattning för begagnade varor).</li>
+            <li><b>Lager:</b> får tas upp till 97 % av vad det kostade, alltså ett avdrag på 3 % av lagret (första året hela lagret, sedan ökningen).</li>
+            <li><b>Enskild firma:</b> egenavgifter 28,97 % (de är själva avdragsgilla, i längden ca 22,5 % av överskottet) och kommunalskatt i Hylte 33,85 % på resten. Över brytpunkten tillkommer 20 % statlig skatt. Egenavgifterna ger pension och sjukpenning.</li>
+            <li><b>Aktiebolag:</b> fasta kostnader (bokföring, bokslut, bank; gör du mycket själv kan det bli lägre), bolagsskatt 20,6 % och 20 % skatt på utdelningen inom gränsbeloppet. Ingen lön betyder ingen pension eller sjukpenning från bolaget, och utdelning kan bara tas ut en gång per år efter bokslutet. 25 000 kr aktiekapital behövs för att starta.</li>
+            <li>Källor: SCB (kommunalskatt 2027), Skatteverket (egenavgifter, momsbefrielse, vinstmarginalbeskattning, lagervärdering, belopp och procent). Brytpunkten 2027 är en prognos.</li>
+          </ul>
+        </details>
+        <p class="hint"><b>Vägledning, inte skatterådgivning.</b> Kontrollera med Skatteverket eller en redovisningskonsult innan du bestämmer något.</p>
+      </div>
+
+      <div class="hist-head">
+        <h3>Försäljning</h3>
       </div>
       <p id="b-summary" class="hint"></p>
       <p class="hint">Tradera hämtas automatiskt (avgiften räknas med procenten under ⚙︎). Frakten köparen betalar går rakt till fraktbolaget och räknas inte. Markera det som inte hör till verksamheten som <b>privat</b>.</p>

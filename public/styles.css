@@ -661,3 +661,14 @@ button:disabled { opacity: .4; }
 .receipt-pick { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 12px; cursor: pointer; font-size: 15px; }
 .pc.private { opacity: 0.55; }
 #b-import { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; border-radius: 12px; padding: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--line); margin-bottom: 8px; }
+.bk-scroll { overflow-x: auto; max-width: 100%; margin: 12px 0 4px; }
+.bk-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.bk-table th, .bk-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+.bk-table th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.bk-table .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bk-table tr.sum td { font-weight: 700; }
+.bk-table td.neg { color: var(--red); }
+.bk-table td.win { font-weight: 700; }
+.bk-verdict { font-weight: 600; margin: 8px 0; }
+.bk-warn { margin: 0 0 8px; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.bk-how li { margin-bottom: 6px; }

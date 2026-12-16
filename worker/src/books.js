@@ -1,6 +1,8 @@
 // Verksamheten: startlager, kostnader, kvittofoton och försäljning (POST /data/books { op, … }).
 // Inköpen ligger kvar i purchases (se purchases.js) och kan också få ett kvitto.
 // Försäljningen på Tradera kommer ur own_sales (hämtas automatiskt); resten ligger i sales.
+import { bookYear, taxCompare } from "../../lib/books.js";
+
 export const SALE_PLATFORMS = ["vinted", "blocket", "marketplace", "loppis", "annat"];
 export const EXPENSE_CATEGORIES = ["förpackning", "utrustning", "app", "frakt", "annat"];
 export const MAX_RECEIPT_CHARS = 600_000; // ca 450 kB bild, långt under D1:s 2 MB per rad
@@ -115,8 +117,33 @@ async function salesList(db, year, fee = {}) {
   return { sales: list, sales_totals: totals };
 }
 
+// Översikten för ett år: startlagret är det sparade (första året) eller förra årets
+// utgående lager. Inköpen räknas från första bokföringsåret; gammalt lager räknas inte.
+async function overview(db, year, body) {
+  const { results: openings } = await db.prepare("SELECT year, value, item_count FROM book_opening ORDER BY year").all();
+  const first = openings[0]?.year;
+  if (!first || year < first) return { year, before_start: true, first_year: first ?? null };
+  let opening = openings[0];
+  let y = null;
+  for (let yr = first; yr <= year; yr++) {
+    const stored = openings.find((o) => o.year === yr);
+    if (stored && yr !== first) opening = stored;
+    const from = `${yr}-01-01`;
+    const to = `${yr + 1}-01-01`;
+    const [purchases, expenses] = await db.batch([
+      db.prepare("SELECT bought_at, COALESCE(total_cost, price, 0) AS total_cost, item_count FROM purchases WHERE COALESCE(legacy, 0) = 0 AND bought_at >= ?1 AND bought_at < ?2").bind(from, to),
+      db.prepare("SELECT spent_at, amount FROM expenses WHERE spent_at >= ?1 AND spent_at < ?2").bind(from, to),
+    ]);
+    const { sales } = await salesList(db, yr, body.fee);
+    y = bookYear({ year: yr, opening, purchases: purchases.results, expenses: expenses.results, sales });
+    opening = y.closing;
+  }
+  return { year, first_year: first, book: y, tax: taxCompare(y, { salary: body.salary, fasta: body.ab_fasta, first: year === first }) };
+}
+
 export async function books(db, body = {}, now = new Date().toISOString()) {
   const op = body.op ?? "list";
+  if (op === "overview") return overview(db, int(body.year) ?? Number(now.slice(0, 4)), body);
   if (op === "sales") return { year: int(body.year) ?? Number(now.slice(0, 4)), ...(await salesList(db, int(body.year) ?? Number(now.slice(0, 4)), body.fee)) };
   if (op === "sale_save") {
     const s = cleanSale(body.sale ?? {});
