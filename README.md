@@ -1,6 +1,6 @@
 # Loppisskannern – fas 1 (snabbskanning)
 
-Privat PWA för reselling (**Alpha v1**, se [docs/ALPHA-v1.md](docs/ALPHA-v1.md)). Fota ett föremål (1–4 vinklar) → (valfritt inköpspris) → skanna → resultatkort med utpris, köpbeslut (grön/gul/röd), vinst och multipel. Varje skanning loggas i Google Sheet med bild i Drive.
+Privat PWA för reselling (**Alpha v1**, se [docs/ALPHA-v1.md](docs/ALPHA-v1.md)). Affären bakom appen beskrivs i [docs/AFFAR.md](docs/AFFAR.md). Fota ett föremål (1–4 vinklar) → (valfritt inköpspris) → skanna → resultatkort med utpris, köpbeslut (grön/gul/röd), vinst och multipel. Varje skanning loggas i Google Sheet med bild i Drive.
 
 ## Så fungerar det
 
