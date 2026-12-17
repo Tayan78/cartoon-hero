@@ -4167,7 +4167,7 @@ function kFiltered() {
   const restarts = Number($("k-restarts").value) || 0;
   const pmin = $("k-pmin").value === "" ? null : Number($("k-pmin").value);
   const pmax = $("k-pmax").value === "" ? null : Number($("k-pmax").value);
-  const recent = $("k-recent").checked ? Date.now() - 7 * 86400000 : null;
+  const campf = $("k-campf").value;
   const cat = $("k-cat").value;
   const wish = Number($("k-wish").value) || 0;
   const views = Number($("k-views").value) || 0;
@@ -4187,7 +4187,7 @@ function kFiltered() {
       it.restarts >= restarts &&
       (pmin == null || (it.price ?? 0) >= pmin) &&
       (pmax == null || (it.price ?? 0) <= pmax) &&
-      !(recent && it.lowered_at && Date.parse(it.lowered_at) > recent) &&
+      (campf === "all" || (campf === "only" ? Boolean(it.campaign) : !it.campaign)) &&
       (!cat || it.category === cat) &&
       (it.wishlist ?? 0) >= wish &&
       (it.views ?? 0) >= views,
@@ -4213,8 +4213,8 @@ function renderCampaignMetrics() {
   $("k-m-days").title = "median";
   $("k-m-old").textContent = `median · ${days.filter((d) => d >= 30).length} st ≥ 30 dagar`;
   $("k-m-restarts").textContent = kItems.filter((i) => i.restarts > 0).length;
-  const lowered = kItems.filter((i) => i.lowered_at).length;
-  $("k-m-lowered").textContent = lowered ? `${lowered} sänkta av kampanj` : "ingen sänkt än";
+  const onCamp = kItems.filter((i) => i.campaign).length;
+  $("k-m-lowered").textContent = onCamp ? `🏷️ ${onCamp} på kampanjpris` : "ingen på kampanjpris";
   const withStats = kItems.filter((i) => i.views != null);
   const total = (k) => withStats.reduce((a, i) => a + (i[k] ?? 0), 0);
   $("k-m-views").textContent = withStats.length ? total("views").toLocaleString("sv-SE") : "–";
@@ -4248,7 +4248,8 @@ function renderCampaignList() {
   const s = kSettings();
   const list = kFiltered();
   const selected = kSelected();
-  $("k-sel").textContent = kItems.length ? `${list.length} i urvalet · ${selected.length} markerade` : "";
+  const hidden = $("k-campf").value === "skip" ? kItems.filter((i) => i.campaign && kTypes.has(i.type)).length : 0;
+  $("k-sel").textContent = kItems.length ? `${list.length} i urvalet · ${selected.length} markerade${hidden ? ` · ${hidden} ${hidden === 1 ? "kampanjprodukt dold" : "kampanjprodukter dolda"}` : ""}` : "";
   $("k-all").textContent = selected.length ? "Avmarkera alla" : "Markera alla";
   $("k-all").hidden = !list.length;
   $("k-apply").disabled = !selected.length || !(s.pct >= 1 && s.pct <= 50);
@@ -4266,11 +4267,13 @@ function renderCampaignList() {
       const info = Object.assign(document.createElement("a"), { className: "open", href: it.link || "#", target: "_blank", rel: "noopener" });
       if (it.thumb) info.append(Object.assign(document.createElement("img"), { src: it.thumb, alt: "", loading: "lazy" }));
       const text = Object.assign(document.createElement("div"), { className: "info" });
-      const meta = [it.views != null ? `👁 ${it.views}${it.views_7d ? ` (+${it.views_7d})` : ""} · ♥ ${it.wishlist}` : null, it.type_label, `${it.days ?? "?"} d`, it.restarts ? `${it.restarts} omstart${it.restarts === 1 ? "" : "er"}` : null, it.lowered_at ? `sänkt ${new Date(it.lowered_at).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}` : null].filter(Boolean).join(" · ");
+      const meta = [it.campaign ? `🏷️ Kampanj${it.campaign.percent ? ` −${it.campaign.percent} %` : ""}` : null, it.views != null ? `👁 ${it.views}${it.views_7d ? ` (+${it.views_7d})` : ""} · ♥ ${it.wishlist}` : null, it.type_label, `${it.days ?? "?"} d`, it.restarts ? `${it.restarts} omstart${it.restarts === 1 ? "" : "er"}` : null, it.lowered_at ? `sänkt ${new Date(it.lowered_at).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}` : null].filter(Boolean).join(" · ");
       text.append(Object.assign(document.createElement("div"), { className: "name", textContent: it.title }), Object.assign(document.createElement("div"), { className: "line", textContent: meta }));
+      if (it.campaign) li.classList.add("on-camp");
       info.append(text);
       const price = Object.assign(document.createElement("div"), { className: "k-price" });
       if (p.skip) price.append(Object.assign(document.createElement("span"), { textContent: `${it.price ?? "–"} kr` }), Object.assign(document.createElement("small"), { textContent: p.skip }));
+      else if (it.campaign?.before) price.append(Object.assign(document.createElement("small"), { textContent: `ord. ${it.campaign.before} kr` }), Object.assign(document.createElement("s"), { textContent: `${p.from} kr` }), Object.assign(document.createElement("strong"), { textContent: `${p.to} kr` }));
       else price.append(Object.assign(document.createElement("s"), { textContent: `${p.from} kr` }), Object.assign(document.createElement("strong"), { textContent: `${p.to} kr` }));
       li.append(box, info, price);
       return li;
@@ -4302,6 +4305,7 @@ function kLabel(s) {
   if (Number($("k-wish").value)) parts.push(`♥ ≥ ${$("k-wish").value}`);
   if (Number($("k-views").value)) parts.push(`👁 ≥ ${$("k-views").value}`);
   if ($("k-pmin").value || $("k-pmax").value) parts.push(`${$("k-pmin").value || 0}–${$("k-pmax").value || "∞"} kr`);
+  if ($("k-campf").value === "only") parts.push("kampanjprodukter igen");
   if (kTypes.size < 3) parts.push([[3, "Köp nu"], [4, "butik"], [1, "auktion"]].filter(([t]) => kTypes.has(t)).map(([, l]) => l).join("+"));
   return parts.join(" · ");
 }
@@ -4310,7 +4314,8 @@ $("k-apply").addEventListener("click", async () => {
   const s = kSettings();
   const sel = kSelected();
   if (!sel.length) return;
-  if (!confirm(`Sänka ${sel.length} ${sel.length === 1 ? "annons" : "annonser"} med ${s.pct} % på Tradera nu?\n\nLägsta pris ${s.floor} kr. Kan ångras under Kampanjer.`)) return;
+  const again = sel.filter((it) => it.campaign).length;
+  if (!confirm(`Sänka ${sel.length} ${sel.length === 1 ? "annons" : "annonser"} med ${s.pct} % på Tradera nu?${again ? `\n\n⚠️ ${again} av dem ligger redan på kampanjpris och sänks en gång till.` : ""}\n\nLägsta pris ${s.floor} kr. Kan ångras under Kampanjer.`)) return;
   const btn = $("k-apply");
   btn.disabled = true;
   let campaign_id = null;
@@ -4320,7 +4325,7 @@ $("k-apply").addEventListener("click", async () => {
     for (let i = 0; i < sel.length; i += KAMPANJ_MAX) {
       $("k-apply-status").textContent = `Sänker ${Math.min(i + KAMPANJ_MAX, sel.length)} av ${sel.length}…`;
       const chunk = sel.slice(i, i + KAMPANJ_MAX).map((it) => ({ id: it.id, price: it.price }));
-      const res = await campaignApi({ action: "apply", campaign_id, items: chunk, percent: s.pct, min_price: s.floor, rounding: s.nine ? "nio" : "krona", label: kLabel(s) });
+      const res = await campaignApi({ action: "apply", campaign_id, items: chunk, percent: s.pct, min_price: s.floor, rounding: s.nine ? "nio" : "krona", label: kLabel(s), allow_repeat: again > 0 });
       campaign_id = res.campaign_id;
       for (const r of res.results) {
         totals[r.status] = (totals[r.status] ?? 0) + 1;
@@ -4350,7 +4355,7 @@ async function loadCampaigns() {
 function campaignRow(c) {
   const li = Object.assign(document.createElement("li"), { className: "k-camp" });
   const head = Object.assign(document.createElement("button"), { type: "button", className: "k-camp-head" });
-  const counts = [c.lowered && `${c.lowered} sänkta`, c.queued && `${c.queued} i kö`, c.restored && `${c.restored} återställda`, c.skipped && `${c.skipped} hoppade`, c.failed && `${c.failed} fel`].filter(Boolean).join(" · ");
+  const counts = [c.sold && `${c.sold} ${c.sold === 1 ? "såld" : "sålda"}`, c.lowered && `${c.lowered} sänkta`, c.queued && `${c.queued} i kö`, c.restored && `${c.restored} återställda`, c.skipped && `${c.skipped} hoppade`, c.failed && `${c.failed} fel`].filter(Boolean).join(" · ");
   head.append(
     Object.assign(document.createElement("strong"), { textContent: c.label || `−${c.percent} %` }),
     Object.assign(document.createElement("small"), { textContent: `${kStamp(c.created_at)} · ${counts || "inga annonser"}${c.undone_at ? " · ångrad" : ""}` }),
@@ -4373,6 +4378,21 @@ function campaignRow(c) {
     }
   });
   li.append(head);
+  const follow = Object.assign(document.createElement("div"), { className: "k-follow", hidden: true });
+  if (c.lowered || c.restored || c.queued) {
+    const fbtn = Object.assign(document.createElement("button"), { type: "button", className: "secondary", textContent: "📈 Uppföljning" });
+    fbtn.addEventListener("click", async () => {
+      follow.hidden = !follow.hidden;
+      if (follow.hidden || follow.childElementCount) return;
+      follow.replaceChildren(Object.assign(document.createElement("p"), { className: "hint", textContent: "Räknar…" }));
+      try {
+        renderFollowup(follow, await campaignApi({ action: "followup", campaign_id: c.id }));
+      } catch (err) {
+        follow.replaceChildren(Object.assign(document.createElement("p"), { className: "hint", textContent: `⚠️ ${err.message}` }));
+      }
+    });
+    li.append(fbtn);
+  }
   if (c.lowered && !c.undone_at) {
     const undo = Object.assign(document.createElement("button"), { type: "button", className: "secondary", textContent: "↩ Ångra" });
     undo.addEventListener("click", async () => {
@@ -4388,8 +4408,49 @@ function campaignRow(c) {
     });
     li.append(undo);
   }
-  li.append(details);
+  li.append(follow, details);
   return li;
+}
+
+// Uppföljning av en kampanj: sålt, rabatt, visningar före/efter och jämförelse
+// med annonser som inte sänktes. Osålda visas med pris nu (från listan ovan).
+function renderFollowup(el, f) {
+  const s = f.summary;
+  const kr = (n) => `${Math.round(n).toLocaleString("sv-SE")} kr`;
+  const metric = (label, value, note) => {
+    const d = Object.assign(document.createElement("div"), { className: "metric" });
+    d.append(Object.assign(document.createElement("span"), { className: "metric-label", textContent: label }), Object.assign(document.createElement("span"), { className: "metric-value", textContent: value }), Object.assign(document.createElement("span"), { className: "metric-note", textContent: note ?? "" }));
+    return d;
+  };
+  const grid = Object.assign(document.createElement("div"), { className: "metrics" });
+  grid.append(
+    metric("Sålda", `${s.sold} av ${s.lowered}`, s.sold_share != null ? `${s.sold_share} % på ${f.days} ${f.days === 1 ? "dag" : "dagar"}` : ""),
+    metric("Intäkt", kr(s.revenue), s.sold ? `rabatt ${kr(s.discount)} mot ord. pris` : "inget sålt än"),
+    metric("Dagar till försäljning", s.median_days != null ? String(Math.round(s.median_days)) : "–", s.median_days != null ? "median" : ""),
+    metric("Utan kampanj", s.others ? `${s.others.sold_share} %` : "–", s.others ? `${s.others.sold} av ${s.others.active} andra annonser sålda` : "statistik saknas för jämförelse"),
+  );
+  if (s.views) grid.append(metric("Visningar per dag", `${s.views.before} → ${s.views.after}`, `före → efter, ${s.views.items} annonser`));
+  if (s.wishlist) grid.append(metric("Bevakningar", `${s.wishlist.at} → ${s.wishlist.now}`, `osålda annonser, vid kampanjen → nu`));
+  const verdict = Object.assign(document.createElement("p"), { className: "hint" });
+  if (s.others && s.sold_share != null && s.lowered >= 3) {
+    const diff = s.sold_share - s.others.sold_share;
+    verdict.textContent =
+      diff >= 5 ? `✓ De sänkta säljer bättre: ${s.sold_share} % mot ${s.others.sold_share} % för övriga annonser under samma tid.`
+      : diff <= -5 ? `De sänkta säljer inte bättre än övriga (${s.sold_share} % mot ${s.others.sold_share} %). Sänkningen verkar inte ha gjort skillnad än.`
+      : `Ungefär som övriga annonser (${s.sold_share} % mot ${s.others.sold_share} %). För tidigt att säga om sänkningen hjälpte.`;
+  } else verdict.textContent = f.days < 7 ? "Ge det minst en vecka innan du drar slutsatser." : "";
+  const active = new Map(kItems.map((i) => [i.id, i]));
+  const list = Object.assign(document.createElement("ul"), { className: "k-camp-items" });
+  const order = (r) => (r.sold_at ? 0 : active.has(String(r.item_id)) ? 1 : 2);
+  for (const r of [...f.items].sort((a, b) => order(a) - order(b))) {
+    const now = active.get(String(r.item_id));
+    const what = r.sold_at
+      ? `✓ såld ${new Date(r.sold_at).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })} för ${r.revenue} kr (${r.days_to_sale} d)`
+      : now ? `osåld · ${now.price} kr nu${now.campaign ? " 🏷️" : ""}${now.views != null ? ` · 👁 ${now.views} · ♥ ${now.wishlist}` : ""}` : "osåld · inte aktiv längre";
+    const views = r.views_before != null ? ` · 👁/dag ${r.views_before.toFixed(1)} → ${r.views_after.toFixed(1)}` : "";
+    list.append(Object.assign(document.createElement("li"), { className: r.sold_at ? "sold" : "", textContent: `${r.title || r.item_id}: ${r.from ?? "–"} → ${r.to ?? "–"} kr · ${what}${views}` }));
+  }
+  el.replaceChildren(grid, verdict, list);
 }
 
 let campaignFrom = "groups";
@@ -4403,7 +4464,7 @@ function openCampaign(from = "groups", preset = null) {
 $("g-go-campaign").addEventListener("click", () => openCampaign("groups"));
 $("k-refresh").addEventListener("click", loadCampaignItems);
 for (const id of ["k-q", "k-days", "k-restarts", "k-pmin", "k-pmax", "k-wish", "k-views", "k-pct", "k-floor"]) $(id).addEventListener("input", renderCampaignList);
-for (const id of ["k-recent", "k-nine", "k-order", "k-cat"]) $(id).addEventListener("change", renderCampaignList);
+for (const id of ["k-campf", "k-nine", "k-order", "k-cat"]) $(id).addEventListener("change", renderCampaignList);
 for (const b of document.querySelectorAll("#k-types .chip")) {
   b.addEventListener("click", () => {
     const t = Number(b.dataset.type);

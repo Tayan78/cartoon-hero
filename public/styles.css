@@ -578,6 +578,10 @@ button:disabled { opacity: .4; }
 .k-camp-head { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; color: var(--text); padding: 0; text-align: left; }
 .k-camp-head small { color: var(--muted); font-size: 13px; }
 .k-camp > .secondary { padding: 8px 12px; }
+.k-row.on-camp .line { color: var(--accent, var(--green)); }
+.k-follow { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; }
+.k-follow .metrics { margin: 0; }
+.k-follow li.sold { color: var(--green); }
 .k-camp-items { width: 100%; margin: 4px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
 
 /* Modeller */
