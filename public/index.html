@@ -906,7 +906,11 @@
         <button type="button" class="chip on" data-type="4">Butik</button>
         <button type="button" class="chip on" data-type="1">Auktion</button>
       </div>
-      <label class="check"><input id="k-recent" type="checkbox" checked><span>Hoppa över annonser som sänkts senaste 7 dagarna</span></label>
+      <label class="field"><span>🏷️ Kampanjprodukter (ligger redan på kampanjpris)</span><select id="k-campf">
+        <option value="skip">Hoppa över, sänk inte igen</option>
+        <option value="all">Ta med</option>
+        <option value="only">Bara kampanjprodukter</option>
+      </select></label>
 
       <h3>Sänkning</h3>
       <div class="p-grid">

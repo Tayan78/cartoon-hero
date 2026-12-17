@@ -42,6 +42,22 @@ await page.route("**/*", async (route) => {
       const cat = (id, label, active, views, wishlist, sold) => ({ id, label, active, views, wishlist, watched: wishlist ? 1 : 0, value: active * 80, views_per_day: active ? 2.5 : null, wish_per_100: views ? 1.5 : null, sold, revenue: sold * 70, avg_sold: sold ? 70 : null, has_7d: 0, views_7d: 0 });
       return route.fulfill({ json: { ok: true, items: [{ id: "1", title: "Schleich sadel och träns", category: "sadlar", views: 40, wishlist: 2, price: 69, days: 10, link: "#" }], sales: [], summary: { all: cat("alla", "Alla", 3, 140, 4, 2), categories: [cat("hastar", "Hästar", 2, 100, 2, 1), cat("sadlar", "Sadlar & träns", 1, 40, 2, 1)] } } });
     }
+    // Kampanj: en annons på kampanjpris (döljs i urvalet) och en kampanj med uppföljning.
+    if (url.pathname === "/api/campaign" && body.action === "items") {
+      return route.fulfill({ json: { ok: true, items: [
+        { id: "11", title: "Schleich häst kampanj", type: 3, type_label: "Köp nu", price: 90, days: 40, restarts: 1, views: 50, wishlist: 1, link: "#", campaign: { id: 1, label: "−10 %", percent: 10, before: 100, at: "2026-12-01T10:00:00Z" } },
+        { id: "12", title: "Schleich föl", type: 3, type_label: "Köp nu", price: 79, days: 35, restarts: 0, views: 20, wishlist: 0, link: "#" },
+      ] } });
+    }
+    if (url.pathname === "/api/campaign" && body.action === "campaigns") {
+      return route.fulfill({ json: { ok: true, campaigns: [{ id: 1, label: "−10 %", percent: 10, created_at: "2026-12-01T10:00:00Z", items: 3, lowered: 3, sold: 1 }] } });
+    }
+    if (url.pathname === "/api/campaign" && body.action === "followup") {
+      return route.fulfill({ json: { ok: true, days: 9, summary: { lowered: 3, sold: 1, sold_share: 33, revenue: 90, discount: 10, median_days: 3, views: { items: 2, before: 3, after: 6 }, wishlist: null, others: { active: 20, sold: 2, sold_share: 10 } }, items: [
+        { item_id: "1", title: "Häst A", from: 100, to: 90, sold_at: "2026-12-04T09:00:00", revenue: 90, days_to_sale: 3 },
+        { item_id: "11", title: "Schleich häst kampanj", from: 100, to: 90 },
+      ] } });
+    }
     // Verksamheten: startlager och en kostnad med kvitto.
     if (body.action === "books" && body.op === "overview") {
       const book = bookYear({ year: 2027, opening: { value: 11870, item_count: 357 }, purchases: [{ bought_at: "2027-01-20", total_cost: 900, item_count: 30 }], expenses: [{ spent_at: "2027-01-05", amount: 149 }], sales: [{ sold_at: "2027-02-04", price: 4200, fee: 420, item_count: 45 }] });
@@ -146,6 +162,17 @@ if (!(await page.isVisible("#g-files-hint"))) fail("Senaste exportfiler syns int
 await page.click("#g-go-campaign").catch((e) => fail(`Kampanj går inte att öppna: ${e.message}`));
 await page.waitForTimeout(400);
 if (!(await page.isVisible("#view-campaign"))) fail("Kampanjvyn syns inte");
+await page.selectOption("#k-cat", ""); // kategorin från dashboarden ligger kvar
+if ((await page.locator("#k-list .k-row").count()) !== 1) fail(`kampanjprodukten döljs inte i urvalet: ${await page.textContent("#k-sel")}`);
+if (!/1 kampanjprodukt dold/.test(await page.textContent("#k-sel"))) fail("dolda kampanjprodukter visas inte");
+await page.selectOption("#k-campf", "only");
+if (!/Kampanj −10 %/.test(await page.textContent("#k-list"))) fail("kampanjprodukten märks inte");
+await page.selectOption("#k-campf", "skip");
+await page.click("#k-campaigns .k-camp > .secondary").catch((e) => fail(`Uppföljning går inte att öppna: ${e.message}`));
+await page.waitForTimeout(300);
+if (!/1 av 3/.test(await page.textContent("#k-campaigns .k-follow"))) fail("uppföljningen visar inte sålda");
+if (!/säljer bättre/.test(await page.textContent("#k-campaigns .k-follow"))) fail("jämförelsen med övriga syns inte");
+if (process.env.SHOT3) await page.screenshot({ path: process.env.SHOT3, fullPage: true });
 await page.click('[data-tab="home"]');
 await page.waitForTimeout(300);
 const homeVisible = await page.isVisible("#view-home");

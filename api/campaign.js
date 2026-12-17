@@ -3,10 +3,11 @@
 //   { action: "publish", id, settings }                   publicera en godkänd annons via Traderas API
 //   { action: "site" }                                    Finlandssajten: klick och sålt efter klick (30 dagar)
 //   { action: "dashboard" }                               annonser + försäljning 30 dagar per kategori
-//   { action: "apply", items: [{ id, price }], percent, min_price, rounding, label, campaign_id? }
+//   { action: "apply", items: [{ id, price }], percent, min_price, rounding, label, campaign_id?, allow_repeat? }
 //                                                         sänker upp till 25 åt gången
 //   { action: "campaigns" }                               loggen
 //   { action: "campaign", campaign_id }                   en kampanj med alla annonser
+//   { action: "followup", campaign_id }                   uppföljning: sålt, visningar, jämförelse
 //   { action: "undo", campaign_id }                       tillbaka till gamla priser (25 åt gången)
 import { addCategories, applyCampaign, checkQueued, ownDashboard, sellerItems, undoCampaign } from "../lib/campaign.js";
 import { dbCampaigns, dbConfigured, dbSite } from "../lib/db.js";
@@ -38,6 +39,8 @@ export async function POST(request) {
         return json({ ok: true, ...(await dbCampaigns({ op: "list", limit: 20 })) });
       case "campaign":
         return json({ ok: true, ...(await dbCampaigns({ op: "get", campaign_id: body.campaign_id })) });
+      case "followup":
+        return json({ ok: true, ...(await dbCampaigns({ op: "followup", campaign_id: body.campaign_id })) });
       case "undo":
         return json({ ok: true, ...(await undoCampaign(Number(body.campaign_id))) });
       default:
