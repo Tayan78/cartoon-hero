@@ -698,6 +698,7 @@ button:disabled { opacity: .4; }
 .l-check-line { display: flex; gap: 10px; align-items: center; min-height: 44px; }
 .l-check-line input { width: 22px; height: 22px; }
 .l-file { display: block; text-align: center; margin: 10px 0; }
+.l-file.disabled { opacity: 0.5; pointer-events: none; }
 .l-events { padding-left: 18px; margin: 0; font-size: 14px; }
 .l-task-risk, .hc-row.l-risk { border-left: 4px solid var(--red); }
 .hc-row.l-risk { padding-left: 8px; }

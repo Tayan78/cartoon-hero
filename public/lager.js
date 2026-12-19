@@ -625,41 +625,67 @@ async function shrinkImage(blob) {
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
+// Förloppet visas under knappen (statusraden högst upp syns inte så långt ned i Import).
+function zipProgress(text, done = null, total = null) {
+  const box = $("l-vinted-img");
+  box.hidden = false;
+  box.innerHTML = `<p class="small">${esc(text)}</p>${total ? `<progress max="${total}" value="${done}" style="width:100%"></progress>` : ""}`;
+}
+
 async function pickVintedZip(ev) {
   const file = ev.target.files?.[0];
   ev.target.value = "";
-  if (!file) return;
-  const t = await run(() => inv("vinted_image_targets"), "Kollar vilka exemplar som saknar bild…");
-  if (!t) return;
-  if (!t.external_ids?.length) return status("✓ Alla exemplar från Vinted har redan bild");
-  let photos;
+  if (!file || state.zipBusy) return;
+  state.zipBusy = true;
+  $("l-vinted-zip-btn").classList.add("disabled");
   try {
-    status("Läser zip-filen…");
-    photos = vintedPhotos(await zipEntries(file), t.external_ids);
+    await uploadVintedPhotos(file);
   } catch (err) {
-    return status(`⚠️ ${err.message}`);
+    zipProgress(`⚠️ ${err.message}`);
+  } finally {
+    state.zipBusy = false;
+    $("l-vinted-zip-btn").classList.remove("disabled");
   }
-  if (!photos.size) return status(`Hittade inga annonsbilder i ${file.name}. Välj hela zip-filen du fick från Vinted.`);
+}
+
+async function uploadVintedPhotos(file) {
+  zipProgress("Kollar vilka exemplar som saknar bild…");
+  const t = await inv("vinted_image_targets");
+  if (!t.external_ids?.length) return zipProgress("✓ Alla exemplar från Vinted har redan bild");
+  zipProgress(`Läser zip-filen (${Math.round(file.size / 1e6)} MB)…`);
+  const photos = [...vintedPhotos(await zipEntries(file), t.external_ids)];
+  if (!photos.length) return zipProgress(`Hittade inga annonsbilder i ${file.name}. Välj hela zip-filen du fick från Vinted.`);
   let annonser = 0;
   let items = 0;
   let failed = 0;
+  let handled = 0;
   let lastError = "";
-  let i = 0;
-  for (const [id, entry] of photos) {
-    status(`Laddar upp bild ${++i} av ${photos.size}…`);
-    try {
-      const image = await shrinkImage(await readEntry(file, entry, "image/jpeg"));
-      const r = await inv("vinted_image", { external_id: id, image });
-      if (r.updated) (annonser += 1), (items += r.updated);
-    } catch (err) {
-      failed += 1;
-      lastError = err.message;
-      if (/gräns|full/i.test(err.message)) break;
+  let stop = false;
+  let next = 0;
+  const show = () => zipProgress(`Laddar upp bilder: ${handled} av ${photos.length} klara${items ? `, ${items} exemplar har fått bild` : ""}. Låt appen vara öppen.`, handled, photos.length);
+  show();
+  // Tre bilder åt gången: snabbare, men inte så många att telefonen eller spärrarna tar stryk.
+  const worker = async () => {
+    while (!stop && next < photos.length) {
+      const [id, entry] = photos[next++];
+      try {
+        const image = await shrinkImage(await readEntry(file, entry, "image/jpeg"));
+        const r = await inv("vinted_image", { external_id: id, image });
+        if (r.updated) (annonser += 1), (items += r.updated);
+      } catch (err) {
+        failed += 1;
+        lastError = err.message;
+        if (/gräns|full/i.test(err.message)) stop = true;
+      }
+      handled += 1;
+      show();
     }
-  }
-  const missing = t.external_ids.length - photos.size;
-  status(`✓ ${items} exemplar fick bild (${annonser} annonser).${missing > 0 ? ` ${missing} annonser saknade bild i filen.` : ""}${failed ? ` ⚠️ ${failed} misslyckades: ${lastError}` : ""}`);
-  if (state.panel === "items") loadItems();
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  const missing = t.external_ids.length - photos.length;
+  const text = `✓ Klart: ${items} exemplar fick bild (${annonser} annonser).${missing > 0 ? ` ${missing} annonser saknade bild i filen.` : ""}${failed ? ` ⚠️ ${failed} misslyckades (${lastError}). Kör igen så tas bara de som saknas.` : ""}`;
+  zipProgress(text);
+  status(text);
 }
 
 async function applyVinted() {
