@@ -81,6 +81,14 @@ stäms de av mot dina slutförda försäljningar där (samma rubrik, såld efter
 avbrutna räknas inte, köparens namn läses aldrig). Annars används Vinted-försäljningarna
 i Verksamheten.
 
+**Bilder ur Vinteds zip-fil**: välj hela zip-filen (den behöver inte packas upp).
+`public/zip-read.js` läser bara innehållsförteckningen och de bilder som behövs
+(`photos/<annons-ID>/`, lägst nummer först), så filens storlek spelar ingen roll.
+Bara exemplar kopplade till en Vinted-annons och utan bild får bild; befintliga bilder
+skrivs aldrig över. Bilden skalas ned till högst 1200 px och sparas i R2 som
+`inv/vinted/<annons-ID>.jpg` (samma dygns- och lagringsspärrar som annonsbilderna).
+Inget annat ur exporten lämnar telefonen.
+
 ## Regler som garanteras i workern
 
 - **Kostnad i hela ören.** Partiets kostnad delas jämnt. Resten går till de första

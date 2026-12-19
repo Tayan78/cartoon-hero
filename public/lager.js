@@ -3,6 +3,7 @@
 // idempotens) ligger i workern; här visas och samlas bara uppgifterna in.
 import { isSchleich, parseVintedExport, parseVintedOrders, vintedFileKind } from "./vinted-export.js";
 import { readXlsx } from "./xlsx.js";
+import { readEntry, vintedPhotos, zipEntries } from "./zip-read.js";
 
 let api;
 let showView;
@@ -611,6 +612,56 @@ async function previewVinted(onlySchleich) {
   </div>`;
 }
 
+// Bilder ur Vinteds zip-fil till exemplar som saknar bild. Zip-filen läses i telefonen;
+// bara första bilden för de annonserna laddas upp, nedskalad till högst 1200 px.
+async function shrinkImage(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+async function pickVintedZip(ev) {
+  const file = ev.target.files?.[0];
+  ev.target.value = "";
+  if (!file) return;
+  const t = await run(() => inv("vinted_image_targets"), "Kollar vilka exemplar som saknar bild…");
+  if (!t) return;
+  if (!t.external_ids?.length) return status("✓ Alla exemplar från Vinted har redan bild");
+  let photos;
+  try {
+    status("Läser zip-filen…");
+    photos = vintedPhotos(await zipEntries(file), t.external_ids);
+  } catch (err) {
+    return status(`⚠️ ${err.message}`);
+  }
+  if (!photos.size) return status(`Hittade inga annonsbilder i ${file.name}. Välj hela zip-filen du fick från Vinted.`);
+  let annonser = 0;
+  let items = 0;
+  let failed = 0;
+  let lastError = "";
+  let i = 0;
+  for (const [id, entry] of photos) {
+    status(`Laddar upp bild ${++i} av ${photos.size}…`);
+    try {
+      const image = await shrinkImage(await readEntry(file, entry, "image/jpeg"));
+      const r = await inv("vinted_image", { external_id: id, image });
+      if (r.updated) (annonser += 1), (items += r.updated);
+    } catch (err) {
+      failed += 1;
+      lastError = err.message;
+      if (/gräns|full/i.test(err.message)) break;
+    }
+  }
+  const missing = t.external_ids.length - photos.size;
+  status(`✓ ${items} exemplar fick bild (${annonser} annonser).${missing > 0 ? ` ${missing} annonser saknade bild i filen.` : ""}${failed ? ` ⚠️ ${failed} misslyckades: ${lastError}` : ""}`);
+  if (state.panel === "items") loadItems();
+}
+
 async function applyVinted() {
   const r = await run(() => inv("import_vinted_listings", { listings: state.vintedPick, sold: state.vintedSold, dry_run: false }));
   if (!r) return;
@@ -832,6 +883,7 @@ export function setupLager(deps) {
     if (e.target.id === "l-ads-place") openLager("items", { filter: "saknar_plats" });
   });
   $("l-vinted-file").addEventListener("change", pickVintedFile);
+  $("l-vinted-zip").addEventListener("change", pickVintedZip);
   $("l-vinted").addEventListener("change", (e) => e.target.id === "l-vinted-schleich" && previewVinted(e.target.checked));
   $("l-vinted").addEventListener("click", (e) => e.target.id === "l-vinted-apply" && applyVinted());
   $("l-import-file").addEventListener("change", pickImportFile);

@@ -60,7 +60,7 @@ async function deleteImages(env, keys) {
   await setR2Stats(env.DB, { bytes: Math.max(0, stats.bytes - freed), objects: Math.max(0, stats.objects - heads.filter(Boolean).length) });
 }
 
-const dataUrlBytes = (s) => {
+export const dataUrlBytes = (s) => {
   const m = /^data:image\/[a-z]+;base64,(.+)$/.exec(String(s ?? ""));
   if (!m) throw new Error("Ogiltig bild");
   return Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0));

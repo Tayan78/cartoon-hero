@@ -246,4 +246,50 @@ async function importVintedListings(db, body, now) {
   return { counts, added: fresh.length };
 }
 
-export const APP_ADS_OPS = { import_app_ads: importAppAds, import_tradera_listings: importTraderaListings, import_vinted_listings: importVintedListings };
+// Bilder ur Vinteds dataexport. Appen läser zip-filen i telefonen och skickar bara den
+// första bilden för annonser vars exemplar saknar bild. Befintliga bilder skrivs aldrig över.
+const imageless = (db, externalId) =>
+  all(
+    db,
+    `SELECT DISTINCT i.id, i.purchase_id FROM inv_listings l
+       JOIN inv_listing_items x ON x.listing_id = l.id
+       JOIN inventory_items i ON i.id = x.item_id
+      WHERE l.channel = 'vinted' AND l.account = '' AND l.external_id = ?1 AND i.image IS NULL`,
+    externalId,
+  );
+
+async function vintedImageTargets(db) {
+  const rows = await all(
+    db,
+    `SELECT DISTINCT l.external_id FROM inv_listings l
+       JOIN inv_listing_items x ON x.listing_id = l.id
+       JOIN inventory_items i ON i.id = x.item_id
+      WHERE l.channel = 'vinted' AND l.account = '' AND i.image IS NULL`,
+  );
+  return { external_ids: rows.map((r) => r.external_id) };
+}
+
+export async function vintedImage(db, body, now, putImage) {
+  const id = String(body.external_id ?? "");
+  if (!/^\d{5,}$/.test(id)) throw new Error("Ogiltigt annons-ID");
+  const items = await imageless(db, id);
+  if (!items.length) return { updated: 0 };
+  const key = await putImage(`inv/vinted/${id}.jpg`, body.image);
+  const url = `${String(body.image_base ?? "").replace(/\/$/, "")}/${key}`;
+  await db.batch(
+    items.flatMap((it) => [
+      db.prepare("UPDATE inventory_items SET image = ?2, updated_at = ?3 WHERE id = ?1 AND image IS NULL").bind(it.id, url, now),
+      db
+        .prepare("INSERT INTO inventory_events (at, item_id, purchase_id, kind, old_value, new_value, reason, source, ref) VALUES (?1, ?2, ?3, 'ändrad', NULL, ?4, 'bild från Vinteds export', 'import', ?5)")
+        .bind(now, it.id, it.purchase_id, url, id),
+    ]),
+  );
+  return { updated: items.length, image: url };
+}
+
+export const APP_ADS_OPS = {
+  import_app_ads: importAppAds,
+  import_tradera_listings: importTraderaListings,
+  import_vinted_listings: importVintedListings,
+  vinted_image_targets: vintedImageTargets,
+};
