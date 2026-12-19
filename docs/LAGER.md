@@ -112,6 +112,24 @@ Varje gång de sparas körs `syncTraderaSales` (`worker/src/inventory-sync.js`):
 - Fel i lagerdelen stoppar aldrig bokföringens hämtning.
 - Migrering 0023 lägger till `inv_tasks.note` (additiv).
 
+### Vinted via Gmail-importen
+
+Vinted-försäljningarna kommer in när Vinted-mejlen ("Du har sålt en artikel på
+Vinted") importeras i Verksamheten (`sales_import`, datum, rubrik, pris, ref; aldrig
+köparen). Direkt efter importen körs `syncVintedSales`:
+
+- Mejlen saknar annons-ID. Rubriken jämförs därför med dina Vinted-annonser i lagret
+  (skiftläge och mellanrum spelar ingen roll). Annonsen måste vara aktiv, ha exemplar
+  och vara publicerad senast försäljningsdagen. Finns flera, tas den äldsta.
+- Träff: lagerorder (kanal vinted, `source_ref = sales:<id>`). Samma figur på Tradera
+  får uppgiften Avpublicera.
+- Vinted kräver att du skickar inom 5 dagar. Försäljningar äldre än så markeras som
+  skickade direkt, så att den månatliga importen inte lämnar gamla order att packa.
+- Paketköp ("Bundle med 3 artiklar") säger inte vilka figurer det gällde. De blir en
+  Utred-uppgift: registrera figurerna under Order → Registrera försäljning.
+- Ingen träff: hoppas över (oftast något som inte ligger i lagret, t.ex. Lego).
+- Samma försäljning blir aldrig två order, och fel stoppar aldrig importen.
+
 ## Regler som garanteras i workern
 
 - **Kostnad i hela ören.** Partiets kostnad delas jämnt. Resten går till de första
@@ -179,8 +197,7 @@ Varje gång de sparas körs `syncTraderaSales` (`worker/src/inventory-sync.js`):
 
 ## Fortsättning, i prioritetsordning
 
-1. **Etapp 2: kanalerna.** Tradera är klart (se ovan). Kvar: Vinted via den
-   månatliga Gmail-importen.
+1. **Etapp 2: kanalerna.** Klar: Tradera automatiskt, Vinted via Gmail-importen.
 2. **Etapp 3: foto.** Ladda upp foto till exemplaret direkt från kameran.
    Platser skrivs för hand (lådans namn), ingen QR-skanning behövs.
 3. **Etapp 4: ekonomi.** Koppla lagrets kostnad per exemplar till Verksamheten,

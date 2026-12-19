@@ -2,6 +2,7 @@
 // Inköpen ligger kvar i purchases (se purchases.js) och kan också få ett kvitto.
 // Försäljningen på Tradera kommer ur own_sales (hämtas automatiskt); resten ligger i sales.
 import { bookYear, taxCompare } from "../../lib/books.js";
+import { syncVintedSales } from "./inventory-sync.js";
 
 export const SALE_PLATFORMS = ["vinted", "blocket", "marketplace", "loppis", "annat"];
 export const EXPENSE_CATEGORIES = ["förpackning", "utrustning", "app", "frakt", "annat"];
@@ -156,7 +157,8 @@ export async function books(db, body = {}, now = new Date().toISOString()) {
       .prepare(`INSERT INTO sales (created_at, ${SALE_FIELDS.join(", ")}) VALUES (?1, ${SALE_FIELDS.map((_, i) => `?${i + 2}`).join(", ")}) RETURNING id`)
       .bind(now, ...SALE_FIELDS.map((k) => s[k]))
       .all();
-    return { id: r.results[0]?.id };
+    const inventory = s.platform === "vinted" ? await syncVintedSales(db, now).catch((err) => ({ error: err.message })) : undefined;
+    return { id: r.results[0]?.id, inventory };
   }
   if (op === "sales_import") {
     // Samma ref läggs aldrig in två gånger (import av samma mejl igen gör inget).
@@ -170,7 +172,9 @@ export async function books(db, body = {}, now = new Date().toISOString()) {
       ),
     );
     const added = res.filter((r) => r.results?.length).length;
-    return { added, skipped: rows.length - added, errors };
+    // Lagret: nya Vinted-försäljningar blir lagerorder. Stoppar aldrig importen.
+    const inventory = await syncVintedSales(db, now).catch((err) => ({ error: err.message }));
+    return { added, skipped: rows.length - added, errors, inventory };
   }
   if (op === "sale_delete") {
     await db.prepare("DELETE FROM sales WHERE id = ?1").bind(Number(body.id)).run();
