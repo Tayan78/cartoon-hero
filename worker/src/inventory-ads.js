@@ -164,4 +164,34 @@ async function importAppAds(db, body, now) {
   return { created: out.length, linked, items: out, warnings };
 }
 
-export const APP_ADS_OPS = { import_app_ads: importAppAds };
+// Övriga aktiva Tradera-annonser (skapade utanför appen): läggs in som annonser utan
+// exemplar, så att de syns i Låda för låda. dry_run visar bara antalet. Sålda (enligt
+// dina försäljningar) och annonser som redan har exemplar tas inte med.
+async function importTraderaListings(db, body, now) {
+  const own = await one(db, "SELECT id FROM sellers WHERE own = 1");
+  if (!own) throw new Error("Välj ditt Tradera-konto under Inköp först");
+  const rows = await all(
+    db,
+    `SELECT l.id, l.title, l.price, l.url FROM listings l
+     WHERE l.seller_id = ?1 AND l.status = 'Aktiv'
+       AND NOT EXISTS (SELECT 1 FROM own_sales s WHERE s.item_id = l.id)
+       AND NOT EXISTS (SELECT 1 FROM inv_listings x JOIN inv_listing_items li ON li.listing_id = x.id WHERE x.channel = 'tradera' AND x.account = '' AND x.external_id = l.id)
+     ORDER BY l.title`,
+    own.id,
+  );
+  const known = new Set((await all(db, "SELECT external_id FROM inv_listings WHERE channel = 'tradera' AND account = ''")).map((r) => r.external_id));
+  const fresh = rows.filter((r) => !known.has(String(r.id)));
+  if (body.dry_run !== false) return { without_items: rows.length, new_listings: fresh.length };
+  const stmts = fresh.map((r) =>
+    db
+      .prepare(
+        `INSERT INTO inv_listings (channel, account, external_id, title, price_ore, url, status, checked_at, created_at, updated_at)
+         VALUES ('tradera', '', ?1, ?2, ?3, ?4, 'aktiv', ?5, ?5, ?5) ON CONFLICT (channel, account, external_id) DO NOTHING`,
+      )
+      .bind(String(r.id), r.title ?? null, r.price != null ? Math.round(Number(r.price) * 100) : null, r.url ?? null, now),
+  );
+  for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+  return { without_items: rows.length, added: fresh.length };
+}
+
+export const APP_ADS_OPS = { import_app_ads: importAppAds, import_tradera_listings: importTraderaListings };

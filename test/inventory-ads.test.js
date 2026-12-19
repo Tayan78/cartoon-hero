@@ -93,3 +93,21 @@ test("En annons som redan har exemplar (via låda för låda) får inget nytt", 
   const r = await inv(db, { op: "import_app_ads" });
   assert.equal(r.rows.find((x) => x.ad_id === "G2").status, "finns");
 });
+
+test("Övriga Tradera-annonser hamnar i Låda för låda, utan sålda och utan dubbletter", async () => {
+  const db = seed();
+  db.sqlite.prepare("INSERT INTO listings (id, seller_id, title, status, price) VALUES ('5100', 's1', 'Schleich gammal annons 13700', 'Aktiv', 79)").run();
+  db.sqlite.prepare("INSERT INTO listings (id, seller_id, title, status, price) VALUES ('5101', 's2', 'Någon annans', 'Aktiv', 50)").run();
+  await inv(db, { op: "import_app_ads", dry_run: false });
+  const pre = await inv(db, { op: "import_tradera_listings" });
+  assert.deepEqual(pre, { without_items: 1, new_listings: 1 }, "bara egen aktiv annons utan exemplar (5001, 5002, 5004 har exemplar; 5003 såld)");
+  const r = await inv(db, { op: "import_tradera_listings", dry_run: false });
+  assert.equal(r.added, 1);
+  assert.equal((await inv(db, { op: "import_tradera_listings", dry_run: false })).added, 0);
+  const boxes = (await inventory(db, { op: "import_boxes" }, NOW, (await import("../worker/src/inventory-import.js")).IMPORT_OPS)).listings;
+  assert.deepEqual(boxes.map((b) => [b.external_id, b.price_ore]), [["5100", 7900]]);
+  const made = await inventory(db, { op: "import_create_items", listing_id: boxes[0].id, count: 2, location: "B02" }, NOW, (await import("../worker/src/inventory-import.js")).IMPORT_OPS);
+  assert.equal(made.created.length, 2);
+  const items = (await inv(db, { op: "items", location: "B02" })).items;
+  assert.equal(items[0].model_number, "13700");
+});
