@@ -512,6 +512,49 @@ async function voidItem(itemId) {
   status(`✓ ${itemId} rättad bort, kostnaden fördelades om${r.affected_sold?.length ? ` (${r.affected_sold.length} sålda påverkas)` : ""}`);
 }
 
+// ---------- startlager från appens annonser ----------
+async function previewAppAds() {
+  const r = await run(() => inv("import_app_ads"), "Jämför med dina annonser på Tradera…");
+  if (!r) return;
+  state.appAds = r.rows;
+  const label = { ny: "Hämtas och kopplas", osäker: "Osäkra (hoppas över)", såld: "Sålda (hoppas över)", finns: "Finns redan i lagret" };
+  const n = r.counts.ny ?? 0;
+  $("l-ads").innerHTML = `<div class="home-card">
+    ${r.own_seller ? "" : `<p class="hint">⚠️ Ditt Tradera-konto är inte valt i Inköp, så ProLister-annonser kan inte matchas.</p>`}
+    <p class="small">${Object.entries(label).map(([k, t]) => `${t}: <b>${r.counts[k] ?? 0}</b>`).join("<br>")}</p>
+    ${Object.keys(label)
+      .filter((k) => r.rows.some((x) => x.status === k))
+      .map((k) => `<details class="fold"><summary>${label[k]} (${r.counts[k]})</summary><ul class="small">${r.rows.filter((x) => x.status === k).slice(0, 300).map((x) => `<li>${esc(x.title)} · <span class="muted">${esc(x.reason)}</span></li>`).join("")}</ul></details>`)
+      .join("")}
+    ${r.counts.osäker ? `<label class="l-check-line"><input id="l-ads-unsure" type="checkbox"> Skapa exemplar även för de osäkra (utan annonskoppling)</label>` : ""}
+    <button id="l-ads-apply" type="button" class="primary big" ${n || r.counts.osäker ? "" : "disabled"}>Hämta ${n} annonser</button>
+  </div>`;
+}
+
+async function applyAppAds() {
+  const unsure = Boolean($("l-ads-unsure")?.checked);
+  const ids = (state.appAds ?? []).filter((x) => x.status === "ny" || (unsure && x.status === "osäker")).map((x) => x.ad_id);
+  if (!ids.length) return status("Inget att hämta");
+  $("l-ads-apply").disabled = true;
+  let created = 0;
+  let linked = 0;
+  const warnings = [];
+  for (let i = 0; i < ids.length; i += 20) {
+    status(`Hämtar ${Math.min(i + 20, ids.length)} av ${ids.length}…`);
+    try {
+      const r = await inv("import_app_ads", { dry_run: false, ad_ids: ids.slice(i, i + 20), include_uncertain: unsure });
+      created += r.created;
+      linked += r.linked;
+      warnings.push(...(r.warnings ?? []));
+    } catch (err) {
+      status(`⚠️ Stannade efter ${created} exemplar: ${err.message}. Tryck Visa vad som hämtas och försök igen, inget blir dubbelt.`);
+      return;
+    }
+  }
+  $("l-ads").innerHTML = `<button id="l-ads-place" type="button" class="primary big">Ge exemplaren plats →</button>`;
+  status(`✓ ${created} exemplar skapade, ${linked} kopplade till annonser${warnings.length ? ` · ⚠️ ${warnings.length} varningar` : ""}`);
+}
+
 // ---------- import ----------
 async function loadImport() {
   loadBoxes();
@@ -696,6 +739,11 @@ export function setupLager(deps) {
     }
   });
 
+  $("l-ads-preview").addEventListener("click", previewAppAds);
+  $("l-ads").addEventListener("click", (e) => {
+    if (e.target.id === "l-ads-apply") applyAppAds();
+    if (e.target.id === "l-ads-place") openLager("items", { filter: "saknar_plats" });
+  });
   $("l-import-file").addEventListener("change", pickImportFile);
   $("l-import-preview").addEventListener("click", (e) => e.target.id === "l-import-apply" && applyImport());
   $("l-boxes-q").addEventListener("input", () => {

@@ -1,0 +1,95 @@
+// Startlager från appens egna annonser (syntetiska data).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fakeD1 } from "./helpers/fake-d1.js";
+import { inventory } from "../worker/src/inventory.js";
+import { APP_ADS_OPS } from "../worker/src/inventory-ads.js";
+
+const NOW = "2026-12-19T12:00:00.000Z";
+const inv = (db, body) => inventory(db, { image_base: "https://bilder.test", ...body }, NOW, APP_ADS_OPS);
+
+function seed() {
+  const db = fakeD1();
+  const x = (sql, ...a) => db.sqlite.prepare(sql).run(...a);
+  x("INSERT INTO purchases (id, created_at, bought_at, source, title, price, item_count, status) VALUES (1, ?1, '2026-11-01', 'blocket', 'Hästlåda', 300, 3, 'öppen')", NOW);
+  x("INSERT INTO sellers (id, alias, own) VALUES ('s1', 'Jag', 1)");
+  const ad = (id, title, extra = {}) =>
+    x(
+      "INSERT INTO ads (id, status, title, confirmed, model_number, images, price, purchase_id, tradera_item_id, published_via, exported_at) VALUES (?1, 'Exporterad', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+      id, title, extra.confirmed ?? null, extra.model ?? null, JSON.stringify(extra.images ?? [`ads/${id}/1.jpg`]), extra.price ?? 99, extra.purchase ?? null, extra.tid ?? null, extra.via ?? null, NOW,
+    );
+  const listing = (id, title, status, price = 99) => x("INSERT INTO listings (id, seller_id, title, status, price, url) VALUES (?1, 's1', ?2, ?3, ?4, ?5)", id, title, status, price, `https://tradera.test/${id}`);
+  ad("G1", "Schleich häst 13811", { tid: "5001", via: "api", purchase: 1, confirmed: "13811" });
+  ad("G2", "Schleich föl 13812", { via: "prolister", purchase: 1, model: "13812" });
+  ad("G3", "Schleich hingst 13813", { via: "prolister", purchase: 1 });
+  ad("G4", "Schleich sto 13814", { via: "prolister" });
+  ad("G5", "Schleich ponny 13815", { tid: "5005", via: "api" });
+  ad("G6", "Schleich ändrad rubrik", { via: "prolister" });
+  x("INSERT INTO ads (id, status, title) VALUES ('G7', 'Godkänd', 'inte publicerad')");
+  listing("5001", "Schleich häst 13811", "Aktiv");
+  listing("5002", "Schleich föl 13812", "Aktiv", 129);
+  listing("5003", "Schleich hingst 13813", "Såld");
+  listing("5004", "Schleich sto 13814", "Aktiv");
+  x("INSERT INTO own_sales (order_id, item_id, title, quantity, unit_price) VALUES (1, '5005', 'Schleich ponny 13815', 1, 99)");
+  return db;
+}
+
+test("Förhandsgranskning: API och ProLister matchas, sålda och osäkra hoppas över", async () => {
+  const db = seed();
+  const r = await inv(db, { op: "import_app_ads" });
+  assert.deepEqual(r.counts, { ny: 3, såld: 2, osäker: 1 });
+  const by = Object.fromEntries(r.rows.map((x) => [x.ad_id, x]));
+  assert.equal(by.G1.listing.external_id, "5001");
+  assert.equal(by.G2.listing.external_id, "5002");
+  assert.equal(by.G2.listing.price_ore, 12900);
+  assert.equal(by.G3.status, "såld");
+  assert.equal(by.G5.status, "såld");
+  assert.equal(by.G6.status, "osäker");
+  assert.equal(by.G1.image, "https://bilder.test/ads/G1/1.jpg");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM inventory_items").all()).results[0].n, 0, "förhandsgranskningen skriver inget");
+});
+
+test("Hämtning: exemplar utan plats, i rätt inköp, kopplade; igen skapar inget nytt", async () => {
+  const db = seed();
+  const r = await inv(db, { op: "import_app_ads", dry_run: false });
+  assert.equal(r.created, 3);
+  assert.equal(r.linked, 3);
+  const items = (await inv(db, { op: "items", filter: "saknar_plats" })).items;
+  assert.equal(items.length, 3);
+  const g1 = items.find((i) => i.title === "Schleich häst 13811");
+  assert.equal(g1.model_number, "13811");
+  assert.equal(g1.image, "https://bilder.test/ads/G1/1.jpg");
+  assert.equal(g1.purchase_id, 1);
+  assert.equal(g1.cost_source, "preliminär");
+  assert.equal(g1.channels, "tradera");
+  const inPurchase = items.filter((i) => i.purchase_id === 1).map((i) => i.cost_ore);
+  assert.deepEqual(inPurchase, [15000, 15000], "300 kr fördelas på de två exemplaren i inköpet");
+  const g4 = items.find((i) => i.title === "Schleich sto 13814");
+  assert.equal(g4.batch_code, "INGÅENDE-LAGER-2026");
+  assert.equal(g4.cost_ore, null);
+
+  const again = await inv(db, { op: "import_app_ads", dry_run: false });
+  assert.equal(again.created, 0);
+  const pre = await inv(db, { op: "import_app_ads" });
+  assert.equal(pre.counts.finns, 3);
+  assert.equal(pre.counts.ny, undefined);
+});
+
+test("Osäkra kan tas med utan koppling, och i omgångar per annons-id", async () => {
+  const db = seed();
+  const a = await inv(db, { op: "import_app_ads", dry_run: false, ad_ids: ["G1"] });
+  assert.equal(a.created, 1);
+  const b = await inv(db, { op: "import_app_ads", dry_run: false, ad_ids: ["G6"], include_uncertain: true });
+  assert.equal(b.created, 1);
+  assert.equal(b.linked, 0);
+  const left = await inv(db, { op: "import_app_ads" });
+  assert.deepEqual(left.counts, { finns: 2, ny: 2, såld: 2 });
+});
+
+test("En annons som redan har exemplar (via låda för låda) får inget nytt", async () => {
+  const db = seed();
+  await inventory(db, { op: "receive", purchase_id: 1, receipt_id: "R1", count: 1, location: "A01" }, NOW);
+  await inventory(db, { op: "link", channel: "tradera", external_id: "5002", item_ids: ["S00001"] }, NOW);
+  const r = await inv(db, { op: "import_app_ads" });
+  assert.equal(r.rows.find((x) => x.ad_id === "G2").status, "finns");
+});
