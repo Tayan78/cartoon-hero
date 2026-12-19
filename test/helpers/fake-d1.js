@@ -5,10 +5,15 @@ import { DatabaseSync } from "node:sqlite";
 const DIR = new URL("../../worker/migrations/", import.meta.url);
 const MIGRATIONS = readdirSync(DIR).filter((f) => f.endsWith(".sql")).sort();
 
+// Lagrets migrering ligger för sig tills den godkänts för produktion (worker/migrations-lager).
+const LAGER = new URL("../../worker/migrations-lager/", import.meta.url);
+
 // Minimal D1: prepare().bind().all()/run() och batch() i en transaktion.
-export function fakeD1() {
+// { lager: true } lägger till lagrets migrering ovanpå de vanliga.
+export function fakeD1({ lager = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   for (const f of MIGRATIONS) sqlite.exec(readFileSync(new URL(f, DIR), "utf8"));
+  if (lager) sqlite.exec(readFileSync(new URL("0022_inventory.sql", LAGER), "utf8"));
   const prepare = (sql) => {
     let params = [];
     const s = {

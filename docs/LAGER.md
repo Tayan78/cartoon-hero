@@ -1,0 +1,126 @@
+# Lagerhantering, etapp 1
+
+Exemplar med eget id (S00001), plats, mottagning av partier, inventering,
+annonskopplingar, order med reservation, uppgifter för avpublicering och import
+av exporten från Tradera och Vinted. Allt testat med syntetiska data.
+
+## Vad som återanvänds
+
+- **Inköp** (`purchases`) är partiet. Nytt inköp sparas med samma `purchase_save`
+  som Inköp-vyn. Partiet får sitt batch-ID (P-2026-042) först vid första mottagningen.
+- **Databasen** är samma D1 i workern `loppis-bevakning`, via samma väg som
+  Verksamheten: appen → `/api/marketdata` (`action: "inventory"`) → `lib/purchases.js`
+  → worker `/data/inventory`. Samma app-token, ingen ny inloggning.
+- **Appens vyer, stilar och flikar**: Lager är en vy under Hem, som Verksamheten.
+- **Testerna** använder samma falska D1 (node:sqlite) och röktestet samma Playwright.
+
+## Ändrade filer
+
+| Fil | Vad |
+| --- | --- |
+| `worker/migrations-lager/0022_inventory.sql` | Ny migrering (bara tillägg) |
+| `worker/migrations-lager/0022_inventory.down.sql` | Återställning |
+| `worker/src/inventory.js` | Mottagning, fördelning, lager, flytt, inventering, annonser, order, retur, uppgifter, partivy, startsida |
+| `worker/src/inventory-import.js` | Import: klassning, förhandsgranskning, import, ångra, låda för låda |
+| `lib/inventory/alloc.js` | Fördelning i hela ören |
+| `worker/src/data.js`, `lib/purchases.js`, `api/marketdata.js` | Ny väg `inventory` |
+| `public/lager.js`, `public/xlsx.js` | Lagervyn och xlsx-läsaren (utan bibliotek) |
+| `public/index.html`, `public/app.js`, `public/styles.css`, `public/sw.js` | Vyn, startsidekortet, stilar, v113 |
+| `test/inventory.test.js`, `test/helpers/*`, `scripts/smoke.mjs` | Tester |
+
+## Migrering och återställning
+
+Migreringen ligger med flit i `worker/migrations-lager/` och **inte** i
+`worker/migrations/`. Därför kör deploy-flödet den inte mot produktionen vid merge.
+Tills den körs visar appen inget lagerkort, och Lager säger "Lagret är inte aktiverat än".
+
+Den lägger bara till: nya tabeller, två kolumner på `purchases` (`batch_code`,
+`closed_at`) och index. Inga befintliga rader ändras.
+
+**Aktivera** (när du bestämt dig):
+
+1. Ta en kopia: `npx wrangler d1 export loppis --remote --output backup-före-lager.sql`
+2. Flytta filen: `git mv worker/migrations-lager/0022_inventory.sql worker/migrations/`
+   och merga. Deploy-flödet kör `wrangler d1 migrations apply` som vanligt.
+
+**Återställ**:
+
+1. `npx wrangler d1 execute loppis --remote --file worker/migrations-lager/0022_inventory.down.sql`
+2. `npx wrangler d1 execute loppis --remote --command "DELETE FROM d1_migrations WHERE name = '0022_inventory.sql'"`
+
+Att migreringen går att köra, backa och köra igen testas i `test/inventory.test.js`.
+
+## Regler som garanteras i workern
+
+- **Kostnad i hela ören.** Partiets kostnad delas jämnt. Resten går till de första
+  exemplaren i id-ordning (stabilt). 1 299 kr på 65 st blir 30 × 19,99 och 35 × 19,98.
+- **Noll exemplar** stoppas. Kostnaden är **preliminär** tills partiet stängs.
+- **Mottagnings-ID** gör att samma mottagning två gånger inte skapar dubbletter.
+- **Rättelser** sparas i historiken (`inventory_events`). Om de ändrar kostnaden för
+  redan sålda exemplar visas vilka och hur.
+- **Reservation**: ett unikt index tillåter bara en aktiv reservation per exemplar.
+  Hela ordern skrivs i en transaktion. Krockar stoppar hela ordern och visar vilka exemplar.
+- **Försäljning** markerar den sålda annonsen. Andra aktiva annonser med samma
+  exemplar spärras lokalt och får en uppgift "avpublicera". Uppgiften stängs först
+  när du bekräftat att annonsen är borttagen hos kanalen.
+- **Avbruten order** frigör exemplaren men återpublicerar inget.
+- **Retur** blir säljbar först efter godkänd kontroll med plats.
+- **Import** med samma fil två gånger skapar inget nytt. Osäkra rader hamnar i
+  granskning. Sålda annonser återaktiveras aldrig. En import kan ångras; det som
+  använts sedan behålls.
+
+## Tester
+
+- `npm test`: 262 tester, alla gröna. Varav 17 i `test/inventory.test.js` för
+  acceptanstest 1 till 7, migrering upp och ner, samtidiga order, inventering,
+  startsidan och xlsx-läsaren.
+- `node scripts/smoke.mjs`: appen i Chromium i iPhonebredd (390 px) mot den riktiga
+  lagerlogiken i en tom testdatabas. Kör hela vägen från Nytt inköp till Skickad.
+  Acceptanstest 8: ett inventeringsutkast överlever omladdning. Kontrollerar
+  också att ingen vågrät rullning uppstår.
+
+## Gå igenom i telefonen: från Nytt inköp till Skickad
+
+1. **Hem → 📦 Lager → Partier → ➕ Nytt inköp.** Skriv vad, datum, var, pris och
+   väntat antal. Spara.
+2. **Ta emot** (öppnas direkt). Skriv antalet du räknat och platsen (IN01). Kryssa
+   "stäng partiet" om allt kommit. Du får batch-ID, id-serien (S00001 till S00065),
+   kostnaden och eventuell avvikelse.
+3. **Lager.** Sök eller filtrera. Bocka i exemplar, skriv ny plats och tryck
+   **Flytta markerade**. 🏷️ **Etiketter** skriver ut id, modell och plats.
+   Tryck på ett exemplar för modell, skick, fotolänk och historik.
+4. **Koppla annons.** Bocka i exemplaren i annonsen (ett eller ett paket), välj
+   kanal och skriv annons-ID. Om ett exemplar redan ligger i ett paket varnar appen.
+5. **Order → ➕ Registrera försäljning.** Kanal, ordernummer och en rad per annons.
+   Exemplaren reserveras direkt.
+6. **Uppgifter.** Ta bort annonserna som listas hos Tradera eller Vinted och tryck
+   **✓ Borttagen**.
+7. **Order → öppna ordern.** Plocklistan är sorterad efter plats. Bocka av, tryck
+   **Packad** och sedan **Skickad**.
+
+## Manuellt i etapp 1
+
+- Ta bort annonser hos Tradera och Vinted (appen visar uppgiften, du bekräftar).
+- Registrera försäljning för hand eller med importen. Ingen automatisk hämtning
+  från kanalerna kopplas till lagret än.
+- Koppla exemplar till befintliga annonser (låda för låda efter import).
+- Foto är en länk till egen bild. Uppladdning från kameran finns inte här än.
+- Köra migreringen i produktion och den riktiga importen (utanför etapp 1).
+
+## Begränsningar
+
+- Den riktiga exportfilen "Tradera och Vinted export 2026-12-19.xlsx" fanns inte.
+  Importen är byggd efter specifikationens kolumner och testad med en syntetisk fil.
+  Kolumnnamn som avviker i den riktiga filen hamnar som "fel" i förhandsgranskningen
+  och kräver en liten justering i `worker/src/inventory-import.js`.
+- Etiketterna skrivs ut via webbläsarens utskrift (inga streckkoder än).
+
+## Fortsättning, i prioritetsordning
+
+1. **Etapp 2: kanalerna.** Hämta Tradera-försäljning automatiskt till lagret
+   (finns redan för bokföringen) och skapa order och uppgifter direkt. Vinted via
+   den månatliga Gmail-importen.
+2. **Etapp 3: foto och etiketter.** Ladda upp foto till exemplaret, QR-kod på
+   etiketten och skanna id vid inventering och plock.
+3. **Etapp 4: ekonomi.** Koppla lagrets kostnad per exemplar till Verksamheten,
+   så att sålda figurers kostnad tas från exemplaret i stället för snittet.

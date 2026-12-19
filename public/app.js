@@ -1,5 +1,6 @@
 // Loppisskannern – fas 1: fota (1–4 vinklar) → (inköpspris) → skanna → resultatkort.
 
+import { openLager, renderHomeLager, setupLager } from "./lager.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -73,7 +74,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -95,11 +96,12 @@ const TITLES = {
   mydash: "Mina annonser",
   site: "Lelutalli",
   books: "Verksamheten",
+  lager: "Lager",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 const TAB_ROOTS = ["home", "capture", "groups", "hub", "ops"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", books: "home", campaign: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", books: "home", lager: "home", campaign: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 function markTab(name) {
   const tab = name === "result" ? (historyIndex >= 0 ? "history" : "scan") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -2026,6 +2028,7 @@ async function renderHome() {
   renderHomePurchase();
   renderHomeBooks();
   if (!getToken()) return;
+  renderHomeLager();
   try {
     const res = await fetch("/api/home", {
       method: "POST",
@@ -4001,6 +4004,7 @@ function openBooks() {
   loadSales();
 }
 $("h-go-books").addEventListener("click", openBooks);
+setupLager({ marketApi, show });
 
 // ---------- Ditt Tradera-konto (token login) ----------
 // Engångsnyckeln (skey) skapas här och sparas tills du godkänt, så att fönstret
