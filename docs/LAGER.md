@@ -113,14 +113,14 @@ Att migreringen går att köra, backa och köra igen testas i `test/inventory.te
   Importen är byggd efter specifikationens kolumner och testad med en syntetisk fil.
   Kolumnnamn som avviker i den riktiga filen hamnar som "fel" i förhandsgranskningen
   och kräver en liten justering i `worker/src/inventory-import.js`.
-- Etiketterna skrivs ut via webbläsarens utskrift (inga streckkoder än).
+- Etiketterna skrivs ut via webbläsarens utskrift, utan streckkod (medvetet).
 
 ## Fortsättning, i prioritetsordning
 
 1. **Etapp 2: kanalerna.** Hämta Tradera-försäljning automatiskt till lagret
    (finns redan för bokföringen) och skapa order och uppgifter direkt. Vinted via
    den månatliga Gmail-importen.
-2. **Etapp 3: foto och etiketter.** Ladda upp foto till exemplaret, QR-kod på
-   etiketten och skanna id vid inventering och plock.
+2. **Etapp 3: foto.** Ladda upp foto till exemplaret direkt från kameran.
+   Platser skrivs för hand (lådans namn), ingen QR-skanning behövs.
 3. **Etapp 4: ekonomi.** Koppla lagrets kostnad per exemplar till Verksamheten,
    så att sålda figurers kostnad tas från exemplaret i stället för snittet.
