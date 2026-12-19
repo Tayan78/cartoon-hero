@@ -195,3 +195,22 @@ test("Vinted-beställningar: bara dina slutförda försäljningar, aldrig köpar
   assert.equal(r.sold_source, "export");
   assert.equal(r.rows.find((x) => x.status === "ny").title, "Häst", "avbruten och eget köp räknas inte som såld");
 });
+
+test("Lägg in alla: 50 annonser per anrop, ett exemplar var, utan låda och utan dubbletter", async () => {
+  const db = seed();
+  const ops = (await import("../worker/src/inventory-import.js")).IMPORT_OPS;
+  for (let i = 0; i < 60; i++) db.sqlite.prepare("INSERT INTO listings (id, seller_id, title, status, price) VALUES (?1, 's1', ?2, 'Aktiv', 50)").run(String(9000 + i), `Schleich häst ${13700 + i}`);
+  await inv(db, { op: "import_tradera_listings", dry_run: false });
+  const ids = (await inventory(db, { op: "import_boxes" }, NOW, ops)).listings.map((l) => l.id);
+  assert.equal(ids.length, 63);
+  const a = await inventory(db, { op: "import_create_all", listing_ids: ids.slice(0, 50) }, NOW, ops);
+  assert.deepEqual([a.created, a.listings], [50, 50]);
+  const again = await inventory(db, { op: "import_create_all", listing_ids: ids.slice(0, 50) }, NOW, ops);
+  assert.equal(again.created, 0, "samma omgång igen skapar inget");
+  await inventory(db, { op: "import_create_all", listing_ids: ids.slice(50) }, NOW, ops);
+  assert.equal((await inventory(db, { op: "import_boxes" }, NOW, ops)).listings.length, 0);
+  const items = (await inv(db, { op: "items", filter: "saknar_plats", limit: 1000 })).items;
+  assert.equal(items.length, 63);
+  assert.ok(items.every((i) => i.channels === "tradera" && i.cost_source === "okänd"));
+  assert.ok(items.some((i) => i.model_number === "13759"));
+});

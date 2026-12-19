@@ -324,4 +324,34 @@ async function createItems(db, body, now) {
   return { listing_id: listing.id, created: r.created, repeated: Boolean(r.repeated), warnings: linked.warnings };
 }
 
-export const IMPORT_OPS = { import_preview: preview, import_apply: apply, import_undo: undo, import_runs: runs, import_boxes: boxes, import_create_items: createItems };
+// Många annonser på en gång (högst 50 per anrop): ett exemplar per annons, utan låda.
+// En mottagning för hela omgången i stället för en per annons. Annonser som redan har
+// exemplar, eller inte är aktiva, hoppas över, så att en omgång kan köras om.
+async function createAll(db, body, now) {
+  const want = (Array.isArray(body.listing_ids) ? body.listing_ids : []).map(Number).filter(Number.isFinite).slice(0, 50);
+  if (!want.length) return { created: 0, listings: 0 };
+  const list = await all(
+    db,
+    `SELECT l.* FROM inv_listings l WHERE l.id IN (${want.map((_, i) => `?${i + 1}`).join(", ")}) AND l.status = 'aktiv'
+       AND NOT EXISTS (SELECT 1 FROM inv_listing_items li WHERE li.listing_id = l.id) ORDER BY l.id`,
+    ...want,
+  );
+  if (!list.length) return { created: 0, listings: 0 };
+  let p = await one(db, "SELECT * FROM purchases WHERE batch_code = ?1", OPENING_BATCH);
+  if (!p) p = await one(db, "INSERT INTO purchases (created_at, bought_at, source, title, status, legacy, batch_code, note) VALUES (?1, NULL, 'gammalt', 'Ingående lager 2026', 'öppen', 1, ?2, 'Okänd historik från importen') RETURNING *", now, OPENING_BATCH);
+  const r = await receive(db, { purchase_id: p.id, receipt_id: `IMP-ALL-${await sha(list.map((l) => l.id).join(","))}`, count: list.length, note: `${list.length} annonser utan låda` }, now);
+  const stmts = [];
+  list.forEach((l, i) => {
+    const id = r.created[i];
+    if (!id) return;
+    const model = String(l.title ?? "").match(/\b(1\d{4}|4\d{4}|7\d{4})\b/)?.[1] ?? null;
+    stmts.push(
+      db.prepare("UPDATE inventory_items SET title = COALESCE(title, ?2), model_number = COALESCE(model_number, ?3) WHERE id = ?1").bind(id, l.title, model),
+      db.prepare("INSERT OR IGNORE INTO inv_listing_items (listing_id, item_id, added_at) VALUES (?1, ?2, ?3)").bind(l.id, id, now),
+    );
+  });
+  if (stmts.length) await db.batch(stmts);
+  return { created: r.created.length, listings: list.length, repeated: Boolean(r.repeated) };
+}
+
+export const IMPORT_OPS = { import_preview: preview, import_apply: apply, import_undo: undo, import_runs: runs, import_boxes: boxes, import_create_items: createItems, import_create_all: createAll };
