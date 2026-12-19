@@ -111,3 +111,16 @@ test("Övriga Tradera-annonser hamnar i Låda för låda, utan sålda och utan d
   const items = (await inv(db, { op: "items", location: "B02" })).items;
   assert.equal(items[0].model_number, "13700");
 });
+
+test("Låda för låda utan låda: exemplaret skapas utan plats och syns under Saknar plats", async () => {
+  const db = seed();
+  const ops = (await import("../worker/src/inventory-import.js")).IMPORT_OPS;
+  await inv(db, { op: "import_tradera_listings", dry_run: false });
+  const box = (await inventory(db, { op: "import_boxes" }, NOW, ops)).listings[0];
+  const made = await inventory(db, { op: "import_create_items", listing_id: box.id, count: 1 }, NOW, ops);
+  assert.equal(made.created.length, 1);
+  const again = await inventory(db, { op: "import_create_items", listing_id: box.id, count: 1 }, NOW, ops);
+  assert.equal(again.repeated, true, "samma annons två gånger skapar inget nytt");
+  const items = (await inv(db, { op: "items", filter: "saknar_plats" })).items;
+  assert.ok(items.some((i) => i.id === made.created[0] && i.channels === "tradera"));
+});

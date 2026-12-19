@@ -71,6 +71,8 @@ som publicerats från appen blir ett exemplar med titel, modell, första bilden 
 Tradera-annonser" lägger dina aktiva annonser utan exemplar i Låda för låda.
 Där bekräftar du antal och låda, så skapas exemplaren i INGÅENDE-LAGER-2026 och
 kopplas. Sålda och annonser som redan har exemplar tas inte med.
+Lådan är valfri. "Lägg in alla utan låda" skapar ett exemplar per annons utan plats;
+platsen ges senare under Lager → Saknar plats.
 
 ## Regler som garanteras i workern
 

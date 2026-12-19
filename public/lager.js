@@ -620,22 +620,44 @@ async function applyImport() {
 async function loadBoxes() {
   const r = await run(() => inv("import_boxes", { q: $("l-boxes-q").value.trim() || undefined }), null);
   if (!r) return;
+  state.boxes = r.listings.map((l) => l.id);
   $("l-boxes").innerHTML =
+    (r.listings.length > 1 ? `<button id="l-boxes-all" type="button" class="secondary big">Lägg in alla ${r.listings.length} utan låda (1 st per annons)</button>` : "") +
     r.listings
       .slice(0, 300)
       .map((l) => `<div class="home-card" data-box="${l.id}"><b>${esc(l.title ?? l.external_id)}</b><br><span class="muted small">${esc(l.channel)} ${esc(l.external_id)} · ${kr(l.price_ore)}</span>
-        <div class="l-row"><input data-bcount type="number" inputmode="numeric" min="1" max="50" value="1" aria-label="Antal exemplar"><input data-bloc placeholder="Plats" autocapitalize="characters" aria-label="Plats"><button type="button" class="primary" data-bsave="${l.id}">Bekräfta</button></div></div>`)
+        <div class="l-row"><input data-bcount type="number" inputmode="numeric" min="1" max="50" value="1" aria-label="Antal exemplar"><input data-bloc placeholder="Låda (valfri)" autocapitalize="characters" aria-label="Låda (valfri)"><button type="button" class="primary" data-bsave="${l.id}">Bekräfta</button></div></div>`)
       .join("") || `<p class="hint">Alla aktiva annonser har exemplar.</p>`;
 }
 
 async function confirmBox(id) {
   const card = document.querySelector(`[data-box="${id}"]`);
-  const location = card.querySelector("[data-bloc]").value.trim().toUpperCase();
-  if (!location) return status("Skriv lådans plats");
+  const location = card.querySelector("[data-bloc]").value.trim().toUpperCase() || null;
   const r = await run(() => inv("import_create_items", { listing_id: id, count: Number(card.querySelector("[data-bcount]").value) || 1, location }));
   if (!r) return;
-  card.remove();
-  status(`✓ ${Array.isArray(r.created) ? r.created.length : r.created} exemplar skapade i ${location}${r.warnings?.length ? ` · ⚠️ ${r.warnings.join(" · ")}` : ""}`);
+  loadBoxes();
+  status(`✓ ${Array.isArray(r.created) ? r.created.length : r.created} exemplar skapade ${location ? `i ${location}` : "utan låda"}${r.warnings?.length ? ` · ⚠️ ${r.warnings.join(" · ")}` : ""}`);
+}
+
+// Alla på en gång, ett exemplar per annons och utan låda. Platsen ges senare under
+// Lager → Saknar plats. Ett anrop per annons, så att varje svar är litet.
+async function confirmAllBoxes() {
+  const ids = [...(state.boxes ?? [])];
+  if (!ids.length || !confirm(`Lägga in ${ids.length} annonser med 1 exemplar var och utan låda? Annonser med flera figurer kan du rätta efteråt.`)) return;
+  let done = 0;
+  for (const id of ids) {
+    status(`Lägger in ${done + 1} av ${ids.length}…`);
+    try {
+      const r = await inv("import_create_items", { listing_id: id, count: 1 });
+      if (!r.repeated) done++;
+    } catch (err) {
+      status(`⚠️ Stannade efter ${done} av ${ids.length}: ${err.message}. Tryck igen, inget blir dubbelt.`);
+      return loadBoxes();
+    }
+  }
+  await loadBoxes();
+  $("l-boxes").insertAdjacentHTML("afterbegin", `<button id="l-ads-place" type="button" class="primary big">Ge exemplaren plats →</button>`);
+  status(`✓ ${done} exemplar skapade utan låda och kopplade till sina annonser`);
 }
 
 // ---------- kopplingar ----------
@@ -766,7 +788,11 @@ export function setupLager(deps) {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(loadBoxes, 300);
   });
-  $("l-boxes").addEventListener("click", (e) => e.target.dataset.bsave && confirmBox(Number(e.target.dataset.bsave)));
+  $("l-boxes").addEventListener("click", (e) => {
+    if (e.target.dataset.bsave) confirmBox(Number(e.target.dataset.bsave));
+    if (e.target.id === "l-boxes-all") confirmAllBoxes();
+    if (e.target.id === "l-ads-place") openLager("items", { filter: "saknar_plats" });
+  });
   $("l-runs").addEventListener("click", async (e) => {
     if (!e.target.dataset.undo || !confirm("Ångra importen? Bara det som inte använts sedan tas bort.")) return;
     const r = await run(() => inv("import_undo", { run_id: Number(e.target.dataset.undo) }));
