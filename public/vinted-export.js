@@ -31,3 +31,29 @@ export function parseVintedExport(html) {
 }
 
 export const isSchleich = (l) => /schleich/i.test(`${l.title} ${l.brand}`);
+
+// Läser "Beställningar" ur samma export och returnerar bara dina slutförda försäljningar:
+// datum och artikelrubriker. Köparens namn läses aldrig. Du är den som står som säljare
+// på flest beställningar (köp du själv gjort har andra säljare). Avbrutna räknas inte.
+export function parseVintedOrders(html) {
+  const text = String(html ?? "");
+  if (!/itemprop="item_title"/.test(text)) throw new Error("Hittar inga beställningar i filen.");
+  const blocks = text.split(/<div class="cell" itemscope>/).slice(1);
+  const one = (b, k) => decode(b.match(new RegExp(`itemprop="${k}"[^>]*>([\\s\\S]*?)</`))?.[1]);
+  const counts = new Map();
+  for (const b of blocks) {
+    const s = one(b, "seller");
+    if (s) counts.set(s, (counts.get(s) ?? 0) + 1);
+  }
+  const me = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const sold = [];
+  for (const b of blocks) {
+    if (one(b, "seller") !== me || /avbruten/i.test(one(b, "status"))) continue;
+    const sold_at = one(b, "order_purchased").slice(0, 10) || null;
+    for (const m of b.matchAll(/itemprop="item_title"[^>]*>([\s\S]*?)<\//g)) sold.push({ title: decode(m[1]), sold_at });
+  }
+  return sold;
+}
+
+// Vilken del av exporten en fil är.
+export const vintedFileKind = (html) => (/itemprop="item_title"/.test(html) ? "orders" : /itemprop="title"/.test(html) ? "listings" : null);

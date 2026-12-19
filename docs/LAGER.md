@@ -76,9 +76,10 @@ platsen ges senare under Lager → Saknar plats.
 
 **Vinteds dataexport** (index.html ur zip-filen från Vinted): läses i telefonen
 (`public/vinted-export.js`). Annonserna, som standard bara Schleich, läggs i Låda för
-låda. Exporten säger inte vilka som är sålda, så de stäms av mot Vinted-försäljningarna
-i Verksamheten (samma rubrik, såld efter uppladdning). Sålda som saknas där kommer med
-och hoppas över för hand.
+låda. Annonserna säger inte vilka som är sålda. Väljs även exportens Beställningar
+stäms de av mot dina slutförda försäljningar där (samma rubrik, såld efter uppladdning,
+avbrutna räknas inte, köparens namn läses aldrig). Annars används Vinted-försäljningarna
+i Verksamheten.
 
 ## Regler som garanteras i workern
 

@@ -1,7 +1,7 @@
 // Lagret: exemplar med plats, inventering, order med reservation, uppgifter,
 // partier och import. All logik som måste vara rätt (fördelning, reservation,
 // idempotens) ligger i workern; här visas och samlas bara uppgifterna in.
-import { isSchleich, parseVintedExport } from "./vinted-export.js";
+import { isSchleich, parseVintedExport, parseVintedOrders, vintedFileKind } from "./vinted-export.js";
 import { readXlsx } from "./xlsx.js";
 
 let api;
@@ -573,20 +573,27 @@ async function importTradera() {
 
 // Vinteds dataexport → Låda för låda.
 async function pickVintedFile(ev) {
-  const file = ev.target.files?.[0];
+  const files = [...(ev.target.files ?? [])];
   ev.target.value = "";
-  if (!file) return;
   try {
-    state.vinted = parseVintedExport(await file.text());
+    for (const f of files) {
+      const text = await f.text();
+      const kind = vintedFileKind(text);
+      if (kind === "listings") state.vinted = parseVintedExport(text);
+      else if (kind === "orders") state.vintedSold = parseVintedOrders(text);
+      else throw new Error(`${f.name} är varken Annonser eller Beställningar från Vinteds export`);
+    }
   } catch (err) {
     return status(`⚠️ ${err.message}`);
   }
-  previewVinted(true);
+  if (!state.vinted) return status(`✓ ${state.vintedSold?.length ?? 0} sålda artiklar inlästa. Välj nu index.html med dina annonser.`);
+  previewVinted(state.vintedOnlySchleich ?? true);
 }
 
 async function previewVinted(onlySchleich) {
+  state.vintedOnlySchleich = onlySchleich;
   const list = onlySchleich ? state.vinted.filter(isSchleich) : state.vinted;
-  const r = await run(() => inv("import_vinted_listings", { listings: list }), "Jämför med lagret och Verksamheten…");
+  const r = await run(() => inv("import_vinted_listings", { listings: list, sold: state.vintedSold }), "Jämför med lagret och försäljningarna…");
   if (!r) return;
   state.vintedPick = list;
   const label = { ny: "Läggs i Låda för låda", såld: "Sålda (hoppas över)", finns: "Finns redan", fel: "Fel" };
@@ -599,13 +606,13 @@ async function previewVinted(onlySchleich) {
       .filter((k) => r.counts[k])
       .map((k) => `<details class="fold"><summary>${label[k]} (${r.counts[k]})</summary><ul class="small">${r.rows.filter((x) => x.status === k).slice(0, 300).map((x) => `<li>${esc(x.title)} · ${kr(x.price_ore)} · <span class="muted">${esc(x.reason)}</span></li>`).join("")}</ul></details>`)
       .join("")}
-    <p class="hint">Vinteds export visar inte vilka som är sålda. Annonser som sålts men inte finns i Verksamheten kommer med, så hoppa över dem i Låda för låda.</p>
+    <p class="hint">${state.vintedSold ? `Sålda stäms av mot ${state.vintedSold.length} sålda artiklar i Vinteds beställningar.` : "Välj också index.html med Beställningar, så hittas sålda säkrare. Nu används Vinted-försäljningarna i Verksamheten."} Ser du något sålt bland de nya, hoppa över det i Låda för låda.</p>
     <button id="l-vinted-apply" type="button" class="primary big" ${n ? "" : "disabled"}>Lägg ${n} i Låda för låda</button>
   </div>`;
 }
 
 async function applyVinted() {
-  const r = await run(() => inv("import_vinted_listings", { listings: state.vintedPick, dry_run: false }));
+  const r = await run(() => inv("import_vinted_listings", { listings: state.vintedPick, sold: state.vintedSold, dry_run: false }));
   if (!r) return;
   $("l-vinted").innerHTML = "";
   status(`✓ ${r.added} Vinted-annonser väntar i Låda för låda nedan`);

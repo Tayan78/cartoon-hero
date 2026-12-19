@@ -169,3 +169,29 @@ test("Vinted-export: sålda enligt Verksamheten hoppas över, resten till Låda 
   assert.equal(boxes[0].url, "https://www.vinted.se/items/5087036686");
   assert.equal(boxes[0].price_ore, 5000);
 });
+
+test("Vinted-beställningar: bara dina slutförda försäljningar, aldrig köparens namn", async () => {
+  const { parseVintedOrders, vintedFileKind, parseVintedExport, isSchleich } = await import("../public/vinted-export.js");
+  const order = (seller, buyer, status, date, titles) => `<div class="cell" itemscope>
+    <span itemprop="order_purchased"> ${date} 17:28:59 +0100 </span><span itemprop="status"> ${status} </span>
+    <span itemprop="seller"> ${seller} </span><span itemprop="buyer"> ${buyer} </span>
+    <ul itemprop="items">${titles.map((t) => `<li itemscope><span itemprop="item_title">${t}</span>: <span itemprop="item_price">10.0 SEK</span></li>`).join("")}</ul></div>`;
+  const html = `<body>${order("jag", "Köpare Ett", "Beställningen är slutförd", "2024-10-01", ["Schleich Kanin Liggande", "Schleich riddare &amp; häst"])}
+    ${order("jag", "Köpare Två", "Beställningen är avbruten", "2024-10-02", ["Häst"])}
+    ${order("annan", "jag", "Beställningen är slutförd", "2024-10-03", ["Häst"])}
+    ${order("jag", "Köpare Tre", "Beställningen är slutförd", "2024-10-04", ["Barnbok"])}</body>`;
+  assert.equal(vintedFileKind(html), "orders");
+  assert.equal(vintedFileKind(VINTED_HTML), "listings");
+  const sold = parseVintedOrders(html);
+  assert.deepEqual(sold, [
+    { title: "Schleich Kanin Liggande", sold_at: "2024-10-01" },
+    { title: "Schleich riddare & häst", sold_at: "2024-10-01" },
+    { title: "Barnbok", sold_at: "2024-10-04" },
+  ]);
+  assert.ok(!JSON.stringify(sold).includes("Köpare"), "köparens namn följer aldrig med");
+  const db = seed();
+  const r = await inv(db, { op: "import_vinted_listings", listings: parseVintedExport(VINTED_HTML).filter(isSchleich), sold });
+  assert.deepEqual(r.counts, { såld: 2, ny: 1 });
+  assert.equal(r.sold_source, "export");
+  assert.equal(r.rows.find((x) => x.status === "ny").title, "Häst", "avbruten och eget köp räknas inte som såld");
+});
