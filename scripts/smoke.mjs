@@ -17,7 +17,9 @@ const lagerDb = fakeD1();
 lagerDb.sqlite.exec(`INSERT INTO sellers (id, alias, own) VALUES ('s1', 'Jag', 1);
   INSERT INTO ads (id, status, title, images, price, published_via) VALUES ('G9', 'Exporterad', 'Schleich häst 13811', '[]', 99, 'prolister');
   INSERT INTO listings (id, seller_id, title, status, price) VALUES ('7001', 's1', 'Schleich häst 13811', 'Aktiv', 99);
-  INSERT INTO listings (id, seller_id, title, status, price) VALUES ('7002', 's1', 'Schleich gammal annons 13700', 'Aktiv', 79);`);
+  INSERT INTO listings (id, seller_id, title, status, price) VALUES ('7002', 's1', 'Schleich gammal annons 13700', 'Aktiv', 79);
+  INSERT INTO listings (id, seller_id, title, status, price) VALUES ('7003', 's1', 'Schleich ko 13797', 'Aktiv', 59);
+  INSERT INTO listings (id, seller_id, title, status, price) VALUES ('7004', 's1', 'Schleich kalv 13798', 'Aktiv', 49);`);
 
 const ROOT = fileURLToPath(new URL("../public/", import.meta.url)); // fungerar även på Windows
 const fail = (msg) => {
@@ -308,6 +310,10 @@ await page.fill('#l-boxes [data-bcount]', "2");
 await page.fill('#l-boxes [data-bloc]', "b02");
 await page.click("#l-boxes [data-bsave]");
 await waitText("#l-status", /2 exemplar skapade i B02/, "låda för låda skapar inte exemplar");
+await page.click("#l-boxes-all").catch((e) => fail(`Lägg in alla utan låda går inte att trycka: ${e.message}`));
+await waitText("#l-status", /2 exemplar skapade utan låda/, "Lägg in alla utan låda skapar inte exemplar");
+await page.click("#l-boxes #l-ads-place");
+await waitText("#l-items", /Schleich kalv 13798/, "exemplaren utan låda syns inte under Saknar plats");
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer
 // men aldrig stoppa starten.

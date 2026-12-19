@@ -315,7 +315,6 @@ async function createItems(db, body, now) {
   if (!listing) throw new Error("Annonsen finns inte");
   const count = Math.max(1, Math.min(Number(body.count) || 1, 50));
   const loc = body.location ? String(body.location).toUpperCase().trim() : null;
-  if (!loc) throw new Error("Välj lagerplats för exemplaren");
   let p = await one(db, "SELECT * FROM purchases WHERE batch_code = ?1", OPENING_BATCH);
   if (!p) p = await one(db, "INSERT INTO purchases (created_at, bought_at, source, title, status, legacy, batch_code, note) VALUES (?1, NULL, 'gammalt', 'Ingående lager 2026', 'öppen', 1, ?2, 'Okänd historik från importen') RETURNING *", now, OPENING_BATCH);
   const r = await receive(db, { purchase_id: p.id, receipt_id: `IMP-${listing.id}`, count, location: loc, note: `annons ${listing.channel} ${listing.external_id}` }, now);
