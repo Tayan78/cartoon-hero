@@ -16,7 +16,7 @@ export const itemId = (seq) => `S${String(seq).padStart(5, "0")}`;
 export const CHANNELS = ["tradera", "vinted", "annat"];
 const channel = (v) => (CHANNELS.includes(String(v ?? "").toLowerCase()) ? String(v).toLowerCase() : "annat");
 
-class Blocked extends Error {
+export class Blocked extends Error {
   constructor(message, details) {
     super(message);
     this.details = details;
@@ -403,7 +403,7 @@ async function findOrder(db, ch, account, ext, ref) {
 
 // Registrera försäljning: en eller flera annonser i samma order. Alla berörda exemplar
 // reserveras i en enda batch – vid konflikt stoppas allt och avvikelsen visas.
-async function sale(db, body, now) {
+export async function sale(db, body, now) {
   const ch = channel(body.channel);
   const account = str(body.account, 60) ?? "";
   const ext = str(body.external_order_id, 80);

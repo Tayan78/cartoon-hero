@@ -12,6 +12,7 @@
 //   utan inköp, eller vars inköp är stängt, hamnar i partiet för ingående lager.
 import { link, receive } from "./inventory.js";
 import { OPENING_BATCH } from "./inventory-import.js";
+import { syncTraderaSales } from "./inventory-sync.js";
 
 const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
 const one = async (db, sql, ...args) => (await all(db, sql, ...args))[0] ?? null;
@@ -305,4 +306,8 @@ export const APP_ADS_OPS = {
   import_vinted_listings: importVintedListings,
   vinted_image_targets: imageTargets("vinted"),
   tradera_image_targets: imageTargets("tradera"),
+  tradera_sales_sync: async (db, body, now) => ({
+    ...(await syncTraderaSales(db, now)),
+    tradera_orders: (await one(db, "SELECT COUNT(*) AS n FROM inv_orders WHERE channel = 'tradera'")).n,
+  }),
 };

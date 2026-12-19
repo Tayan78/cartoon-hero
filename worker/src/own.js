@@ -1,6 +1,8 @@
 // Ditt Tradera-konto: nyckeln (token) och dina försäljningar ur Traderas ordrar.
 // Nyckeln lämnar bara databasen mot appens server (skyddad med APP_TOKEN).
 
+import { syncTraderaSales } from "./inventory-sync.js";
+
 const SALE_COLS = ["order_id", "item_id", "title", "quantity", "unit_price", "order_total", "shipping_cost", "shipping_type", "paid_amount", "paid_at", "created_at", "updated_at"];
 
 export async function own(db, body = {}, now = new Date().toISOString()) {
@@ -37,7 +39,9 @@ export async function own(db, body = {}, now = new Date().toISOString()) {
           .bind(JSON.stringify({ synced_at: body.synced_at, fetched: rows.length }), now)
           .run();
       }
-      return { upserted: rows.length };
+      // Etapp 2: nya Tradera-ordrar blir lagerordrar. Stoppar aldrig bokföringens hämtning.
+      const inventory = await syncTraderaSales(db, now).catch((err) => ({ error: err.message }));
+      return { upserted: rows.length, inventory };
     }
     case "sales_since": {
       // Sålda objekt sedan ett datum (rubrik, pris, antal) – för kategorierna i dashboarden.

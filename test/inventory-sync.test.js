@@ -1,0 +1,79 @@
+// Etapp 2: Tradera-försäljning till lagret (syntetiska data).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fakeD1 } from "./helpers/fake-d1.js";
+import { inventory } from "../worker/src/inventory.js";
+import { APP_ADS_OPS } from "../worker/src/inventory-ads.js";
+import { syncTraderaSales } from "../worker/src/inventory-sync.js";
+import { own } from "../worker/src/own.js";
+
+const NOW = "2026-12-19T12:00:00.000Z";
+const inv = (db, body) => inventory(db, body, NOW, APP_ADS_OPS);
+
+async function seed() {
+  const db = fakeD1();
+  db.sqlite.prepare("INSERT INTO purchases (id, created_at, bought_at, source, title, price, item_count, status) VALUES (1, ?1, '2026-11-01', 'blocket', 'Hästlåda', 300, 3, 'öppen')").run(NOW);
+  await inv(db, { op: "receive", purchase_id: 1, receipt_id: "R1", count: 3 });
+  // S00001: på både Tradera och Vinted. S00002: bara Tradera. S00003: Tradera, saknas.
+  await inv(db, { op: "link", channel: "tradera", external_id: "7001", title: "Schleich häst", price_ore: 9900, item_ids: ["S00001"] });
+  await inv(db, { op: "link", channel: "vinted", external_id: "880001", title: "Schleich häst", item_ids: ["S00001"] });
+  await inv(db, { op: "link", channel: "tradera", external_id: "7002", title: "Schleich föl", item_ids: ["S00002"] });
+  await inv(db, { op: "link", channel: "tradera", external_id: "7003", title: "Schleich ko", item_ids: ["S00003"] });
+  db.sqlite.prepare("UPDATE inventory_items SET status = 'saknas' WHERE id = 'S00003'").run();
+  return db;
+}
+const sale = (db, order, item, price, title = "x", at = "2026-12-19T10:00:00") =>
+  db.sqlite.prepare("INSERT INTO own_sales (order_id, item_id, title, quantity, unit_price, created_at) VALUES (?1, ?2, ?3, 1, ?4, ?5)").run(order, item, title, price, at);
+
+test("Tradera-order blir lagerorder: reservation, såld annons och uppgift för Vinted", async () => {
+  const db = await seed();
+  sale(db, 501, "7001", 120, "Schleich häst");
+  sale(db, 501, "7002", 80, "Schleich föl"); // samma order, två annonser
+  sale(db, 502, "9999", 50, "Inte i lagret");
+  const r = await syncTraderaSales(db, NOW);
+  assert.deepEqual([r.created, r.blocked], [1, 0]);
+  const orders = (await inv(db, { op: "orders" })).orders;
+  assert.equal(orders.length, 1);
+  const o = orders[0];
+  assert.equal(o.external_order_id, "501");
+  assert.equal(o.total_ore, 20000);
+  assert.equal(o.status, "reserverad");
+  const listings = db.sqlite.prepare("SELECT external_id, status FROM inv_listings ORDER BY external_id").all();
+  assert.deepEqual(Object.fromEntries(listings.map((l) => [l.external_id, l.status])), { 7001: "såld", 7002: "såld", 7003: "aktiv", 880001: "spärrad" });
+  const tasks = (await inv(db, { op: "tasks" })).tasks;
+  assert.deepEqual(tasks.map((t) => [t.kind, t.channel, t.external_id]), [["avpublicera", "vinted", "880001"]]);
+  // Igen: inget nytt.
+  assert.deepEqual(await syncTraderaSales(db, NOW), { created: 0, blocked: 0, remaining: 0 });
+});
+
+test("Exemplar som saknas: en utredningsuppgift med förklaring, bara en gång", async () => {
+  const db = await seed();
+  sale(db, 601, "7003", 60, "Schleich ko");
+  const r = await syncTraderaSales(db, NOW);
+  assert.deepEqual([r.created, r.blocked], [0, 1]);
+  const tasks = (await inv(db, { op: "tasks" })).tasks;
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].kind, "utred");
+  assert.match(tasks[0].note, /^Tradera-order 601: .*S00003 saknas/);
+  await syncTraderaSales(db, NOW);
+  assert.equal((await inv(db, { op: "tasks" })).tasks.length, 1, "ingen ny uppgift nästa gång");
+});
+
+test("Försäljning registrerad för hand och gammal historik hoppas över", async () => {
+  const db = await seed();
+  await inv(db, { op: "sale", channel: "tradera", lines: [{ channel: "tradera", external_id: "7002" }], client_ref: "hand-1" });
+  sale(db, 701, "7002", 80, "Schleich föl");
+  sale(db, 702, "7001", 120, "Schleich häst", "2025-01-01T10:00:00");
+  const r = await syncTraderaSales(db, NOW);
+  assert.deepEqual([r.created, r.blocked], [0, 0]);
+  assert.equal((await inv(db, { op: "orders" })).orders.length, 1);
+});
+
+test("Bokföringens hämtning av ordrar skapar lagerordern direkt", async () => {
+  const db = await seed();
+  const r = await own(db, { op: "sales_upsert", rows: [{ order_id: 801, item_id: "7002", title: "Schleich föl", quantity: 1, unit_price: 75, created_at: "2026-12-19T11:00:00", updated_at: "x" }] }, NOW);
+  assert.equal(r.upserted, 1);
+  assert.equal(r.inventory.created, 1);
+  const s = await inv(db, { op: "tradera_sales_sync" });
+  assert.deepEqual([s.created, s.tradera_orders], [0, 1]);
+});

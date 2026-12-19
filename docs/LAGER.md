@@ -94,6 +94,24 @@ Inget annat ur exporten lämnar telefonen.
 kopierar den till R2 som `inv/tradera/<annons-ID>.jpg`, så den finns kvar när annonsen
 är borta. Samma regler: bara exemplar utan bild, inget skrivs över.
 
+## Etapp 2: Tradera-försäljning till lagret
+
+Dina Tradera-ordrar hämtas redan till bokföringen (`own_sales`, varje natt, när appen
+synkar och med knappen **🔄 Hämta försäljningar från Tradera** under Lager → Order).
+Varje gång de sparas körs `syncTraderaSales` (`worker/src/inventory-sync.js`):
+
+- En ny Tradera-order vars annonser finns i lagret med exemplar blir en lagerorder
+  (status reserverad, ordernumret från Tradera). Flera annonser i samma order blir en
+  order med flera rader.
+- Annonsen markeras såld. Samma exemplar på Vinted spärras och får uppgiften
+  **Avpublicera** under Uppgifter.
+- Går exemplaret inte att reservera (saknas, redan reserverat) skapas en
+  **Utred**-uppgift med förklaring, en gång per order.
+- Annonser som redan har en order (registrerad för hand) hoppas över. Försäljningar
+  äldre än 30 dagar före lagrets start räknas som historik och hoppas över.
+- Fel i lagerdelen stoppar aldrig bokföringens hämtning.
+- Migrering 0023 lägger till `inv_tasks.note` (additiv).
+
 ## Regler som garanteras i workern
 
 - **Kostnad i hela ören.** Partiets kostnad delas jämnt. Resten går till de första
@@ -161,9 +179,8 @@ kopierar den till R2 som `inv/tradera/<annons-ID>.jpg`, så den finns kvar när 
 
 ## Fortsättning, i prioritetsordning
 
-1. **Etapp 2: kanalerna.** Hämta Tradera-försäljning automatiskt till lagret
-   (finns redan för bokföringen) och skapa order och uppgifter direkt. Vinted via
-   den månatliga Gmail-importen.
+1. **Etapp 2: kanalerna.** Tradera är klart (se ovan). Kvar: Vinted via den
+   månatliga Gmail-importen.
 2. **Etapp 3: foto.** Ladda upp foto till exemplaret direkt från kameran.
    Platser skrivs för hand (lådans namn), ingen QR-skanning behövs.
 3. **Etapp 4: ekonomi.** Koppla lagrets kostnad per exemplar till Verksamheten,
