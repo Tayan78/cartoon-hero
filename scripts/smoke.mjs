@@ -9,10 +9,14 @@ import { bookYear, taxCompare } from "../lib/books.js";
 import { fakeD1 } from "../test/helpers/fake-d1.js";
 import { inventory } from "../worker/src/inventory.js";
 import { IMPORT_OPS } from "../worker/src/inventory-import.js";
+import { APP_ADS_OPS } from "../worker/src/inventory-ads.js";
 import { purchases } from "../worker/src/purchases.js";
 
 // Lagret körs mot den riktiga logiken i en tom testdatabas (syntetiska data).
 const lagerDb = fakeD1();
+lagerDb.sqlite.exec(`INSERT INTO sellers (id, alias, own) VALUES ('s1', 'Jag', 1);
+  INSERT INTO ads (id, status, title, images, price, published_via) VALUES ('G9', 'Exporterad', 'Schleich häst 13811', '[]', 99, 'prolister');
+  INSERT INTO listings (id, seller_id, title, status, price) VALUES ('7001', 's1', 'Schleich häst 13811', 'Aktiv', 99);`);
 
 const ROOT = fileURLToPath(new URL("../public/", import.meta.url)); // fungerar även på Windows
 const fail = (msg) => {
@@ -82,7 +86,7 @@ await page.route("**/*", async (route) => {
     if (body.action === "inventory" || body.action === "purchase_save") {
       try {
         const { action, ...rest } = body;
-        const r = action === "inventory" ? await inventory(lagerDb, rest, undefined, IMPORT_OPS) : await purchases(lagerDb, { op: "save", purchase: body.purchase });
+        const r = action === "inventory" ? await inventory(lagerDb, rest, undefined, { ...IMPORT_OPS, ...APP_ADS_OPS }) : await purchases(lagerDb, { op: "save", purchase: body.purchase });
         return route.fulfill({ json: { ok: true, ...r } });
       } catch (err) {
         return route.fulfill({ status: 400, json: { ok: false, error: err.message } });
@@ -287,6 +291,14 @@ await waitText("#l-status", /A01 inventerad/, "inventeringen sparas inte");
 const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 if (wide) fail("lagervyn ger vågrät rullning i mobilbredd");
 if (process.env.SHOT5) await page.screenshot({ path: process.env.SHOT5, fullPage: true });
+// Startlager från appens annonser: ProLister-annonsen matchas på rubriken och kopplas.
+await page.click('#l-tabs [data-panel="import"]');
+await page.click("#l-ads-preview");
+await waitText("#l-ads", /Hämtas och kopplas: 1/, "förhandsgranskningen av appens annonser visar inte träffen");
+await page.click("#l-ads-apply");
+await waitText("#l-status", /1 exemplar skapade, 1 kopplade/, "appens annonser blir inte exemplar");
+await page.click("#l-ads-place");
+await waitText("#l-items", /Schleich häst 13811/, "det hämtade exemplaret syns inte under Saknar plats");
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer
 // men aldrig stoppa starten.

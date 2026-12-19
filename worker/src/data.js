@@ -10,6 +10,7 @@ import { purchases } from "./purchases.js";
 import { books } from "./books.js";
 import { inventory } from "./inventory.js";
 import { IMPORT_OPS } from "./inventory-import.js";
+import { APP_ADS_OPS } from "./inventory-ads.js";
 import { campaigns } from "./campaigns.js";
 import { catalog } from "./catalog.js";
 import { figrefs } from "./figrefs.js";
@@ -277,7 +278,7 @@ export async function handleData(request, env, path, extra = {}) {
     if (path === "/data/campaigns") return Response.json({ ok: true, ...(await campaigns(env.DB, body)) });
     if (path === "/data/purchases") return Response.json({ ok: true, ...(await purchases(env.DB, body)) });
     if (path === "/data/books") return Response.json({ ok: true, ...(await books(env.DB, body)) });
-    if (path === "/data/inventory") return Response.json({ ok: true, ...(await inventory(env.DB, body, undefined, IMPORT_OPS)) });
+    if (path === "/data/inventory") return Response.json({ ok: true, ...(await inventory(env.DB, { ...body, image_base: env.IMAGE_BASE }, undefined, { ...IMPORT_OPS, ...APP_ADS_OPS })) });
     if (path === "/data/market") return Response.json({ ok: true, ...(await marketStats(env.DB, body)) });
     if (path === "/data/needs-detail") return Response.json({ ok: true, ...(await needsDetail(env.DB, body)) });
     const { rows } = body;

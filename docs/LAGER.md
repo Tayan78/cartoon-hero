@@ -52,6 +52,21 @@ Vill du ha en egen kopia också: `npx wrangler d1 export loppis --remote --outpu
 
 Att migreringen går att köra, backa och köra igen testas i `test/inventory.test.js`.
 
+## Startlager från appens annonser
+
+Lager → Import → **Från appens annonser** (`worker/src/inventory-ads.js`). Varje annons
+som publicerats från appen blir ett exemplar med titel, modell, första bilden och inköp.
+
+- API-annonser kopplas med sitt Tradera-ID. ProLister-annonser matchas mot dina
+  annonser på Tradera med exakt samma rubrik.
+- Sålda annonser (enligt dina Tradera-försäljningar eller Inköp) hoppas över.
+- Utan säker träff blir raden osäker och hoppas över, om du inte kryssar i att
+  skapa exemplaren ändå (då utan annonskoppling).
+- Kostnaden fördelas i annonsens inköp och är preliminär tills partiet stängs.
+  Annonser utan inköp hamnar i INGÅENDE-LAGER-2026 med okänd kostnad.
+- Exemplaren får ingen plats. De syns under filtret Saknar plats.
+- Hämtningen kan köras igen: en annons blir aldrig två exemplar.
+
 ## Regler som garanteras i workern
 
 - **Kostnad i hela ören.** Partiets kostnad delas jämnt. Resten går till de första
