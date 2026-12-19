@@ -1,6 +1,6 @@
 -- Lagerhantering (etapp 1): unika exemplar från inköp till skickad order.
--- Ligger utanför worker/migrations tills den godkänts för produktion, så att
--- deployflödet inte kör den av misstag. Återställning: 0022_inventory.down.sql.
+-- Körs av deployflödet (wrangler d1 migrations apply) vid merge till master.
+-- Återställning: worker/rollback/0022_inventory.down.sql.
 -- Bara nya tabeller och nya kolumner – inga befintliga data ändras.
 --
 -- Belopp i lagret räknas i heltalsören (*_ore). Tider i UTC (ISO 8601).
