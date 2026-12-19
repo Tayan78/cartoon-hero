@@ -77,3 +77,31 @@ test("Bokföringens hämtning av ordrar skapar lagerordern direkt", async () => 
   const s = await inv(db, { op: "tradera_sales_sync" });
   assert.deepEqual([s.created, s.tradera_orders], [0, 1]);
 });
+
+import { books } from "../worker/src/books.js";
+
+test("Vinted: Gmail-importen kopplar rubriken till annonsen, paket blir uppgift, gamla markeras skickade", async () => {
+  const db = await seed();
+  // S00001 ligger på Vinted 880001 "Schleich häst" (och Tradera 7001). Ytterligare en Vinted-annons:
+  await inv(db, { op: "link", channel: "vinted", external_id: "880002", title: "Schleich  FÖL", item_ids: ["S00002"] });
+  const text = JSON.stringify([
+    { sold_at: "2026-12-18", platform: "vinted", price: 120, title: "Schleich häst", ref: "vinted:a1" },
+    { sold_at: "2026-12-01", platform: "vinted", price: 80, title: "schleich föl", ref: "vinted:a2" },
+    { sold_at: "2026-12-17", platform: "vinted", price: 218.5, title: "Bundle med 3 artiklar", ref: "vinted:a3" },
+    { sold_at: "2026-12-17", platform: "vinted", price: 50, title: "Lego City 60331", ref: "vinted:a4" },
+  ]);
+  const r = await books(db, { op: "sales_import", text }, NOW);
+  assert.equal(r.added, 4);
+  assert.deepEqual([r.inventory.created, r.inventory.bundles, r.inventory.unmatched, r.inventory.blocked], [2, 1, 1, 0]);
+  const orders = db.sqlite.prepare("SELECT channel, status, total_ore FROM inv_orders ORDER BY id").all().map((o) => [o.channel, o.status, o.total_ore]);
+  assert.deepEqual(orders, [["vinted", "skickad", 8000], ["vinted", "reserverad", 12000]], "äldst först; över 5 dagar gammal = skickad");
+  assert.equal(db.sqlite.prepare("SELECT status FROM inventory_items WHERE id = 'S00002'").get().status, "skickad");
+  const tasks = (await inv(db, { op: "tasks" })).tasks;
+  assert.deepEqual(tasks.map((t) => [t.kind, t.channel ?? null, t.external_id ?? null]).sort(), [["avpublicera", "tradera", "7001"], ["avpublicera", "tradera", "7002"], ["utred", null, null]]);
+  assert.match(tasks.find((t) => t.kind === "utred").note, /paketköp 2026-12-17/);
+  // Samma import igen: inget nytt.
+  const again = await books(db, { op: "sales_import", text }, NOW);
+  assert.equal(again.added, 0);
+  assert.deepEqual([again.inventory.created, again.inventory.bundles], [0, 0]);
+  assert.equal((await inv(db, { op: "tasks" })).tasks.length, 3);
+});

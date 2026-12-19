@@ -10,7 +10,7 @@
 //   utredningsuppgift med förklaring, en gång per order. Inget skrivs över.
 // - Bara försäljningar från 30 dagar före lagrets start räknas (äldre är historik).
 // - Köparens uppgifter finns inte i own_sales och läses aldrig.
-import { Blocked, enabled, sale } from "./inventory.js";
+import { Blocked, enabled, orderStatus, sale } from "./inventory.js";
 
 const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
 const one = async (db, sql, ...args) => (await all(db, sql, ...args))[0] ?? null;
@@ -72,4 +72,86 @@ export async function syncTraderaSales(db, now = new Date().toISOString()) {
     }
   }
   return { created, blocked, remaining: Math.max(0, orders.size - MAX_ORDERS), ...(errors.length ? { errors: errors.slice(0, 5) } : {}) };
+}
+
+// Vinted: försäljningarna kommer in via Gmail-importen till Verksamheten (sales,
+// platform = vinted) med datum, rubrik och pris. Mejlen saknar annons-ID, så de kopplas
+// med rubriken mot dina Vinted-annonser i lagret.
+// - Exakt samma rubrik (skiftläge och mellanrum spelar ingen roll) på en aktiv annons med
+//   exemplar, publicerad senast försäljningsdagen: lagerorder. Finns flera, tas den äldsta.
+// - Paketköp ("Bundle med 3 artiklar") säger inte vilka figurer det gällde: en
+//   utredningsuppgift, så att du registrerar dem för hand under Order.
+// - Ingen träff: hoppas över (oftast något som inte ligger i lagret).
+// - Vinted kräver att du skickar inom 5 dagar. Äldre försäljningar markeras därför som
+//   skickade direkt, så att den månatliga importen inte lämnar gamla order att packa.
+
+const norm = (t) => String(t ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+const BUNDLE = /^bundle\b|\bpaket med \d+|\bbundle med \d+/i;
+const SHIP_DAYS = 5;
+
+export async function syncVintedSales(db, now = new Date().toISOString()) {
+  if (!(await enabled(db))) return { skipped: "lagret är inte aktiverat" };
+  const start = await one(db, "SELECT MIN(created_at) AS at FROM inventory_items");
+  if (!start?.at) return { created: 0, bundles: 0, unmatched: 0 };
+  const cutoff = new Date(Date.parse(start.at) - 30 * 864e5).toISOString().slice(0, 10);
+  const sales = await all(
+    db,
+    `SELECT s.id, s.sold_at, s.title, s.price, s.ref FROM sales s
+      WHERE s.platform = 'vinted' AND s.sold_at >= ?1
+        AND NOT EXISTS (SELECT 1 FROM inv_orders o WHERE o.source_ref = 'sales:' || s.id)
+        AND NOT EXISTS (SELECT 1 FROM inv_tasks t WHERE t.kind = 'utred' AND t.note LIKE 'Vinted-försäljning ' || s.id || ':%')
+      ORDER BY s.sold_at, s.id LIMIT 500`,
+    cutoff,
+  );
+  if (!sales.length) return { created: 0, bundles: 0, unmatched: 0 };
+  const listings = await all(
+    db,
+    `SELECT l.id, l.title, l.first_published_at FROM inv_listings l
+      WHERE l.channel = 'vinted' AND l.status IN ('aktiv', 'spärrad')
+        AND EXISTS (SELECT 1 FROM inv_listing_items x WHERE x.listing_id = l.id)
+        AND NOT EXISTS (SELECT 1 FROM inv_order_lines ol WHERE ol.listing_id = l.id)
+      ORDER BY l.id`,
+  );
+  const used = new Set();
+  let created = 0;
+  let bundles = 0;
+  let unmatched = 0;
+  let blocked = 0;
+  const errors = [];
+  const shipBefore = new Date(Date.parse(now) - SHIP_DAYS * 864e5).toISOString().slice(0, 10);
+  for (const s of sales) {
+    if (created + bundles + blocked >= MAX_ORDERS) break;
+    if (BUNDLE.test(String(s.title ?? ""))) {
+      bundles += 1;
+      await db
+        .prepare("INSERT INTO inv_tasks (kind, status, created_at, note) VALUES ('utred', 'öppen', ?1, ?2)")
+        .bind(now, `Vinted-försäljning ${s.id}: paketköp ${s.sold_at} (${s.title}, ${s.price} kr). Mejlet säger inte vilka figurer det gällde. Registrera dem under Order → Registrera försäljning.`)
+        .run();
+      continue;
+    }
+    const listing = listings.find((l) => !used.has(l.id) && norm(l.title) === norm(s.title) && (!l.first_published_at || String(l.first_published_at).slice(0, 10) <= s.sold_at));
+    if (!listing) {
+      unmatched += 1;
+      continue;
+    }
+    used.add(listing.id);
+    try {
+      const r = await sale(db, { channel: "vinted", source_ref: `sales:${s.id}`, sold_at: s.sold_at, note: "Hämtad från Vinted-mejlen", lines: [{ listing_id: listing.id, price_ore: s.price != null ? Math.round(Number(s.price) * 100) : null }] }, now);
+      if (r.repeated) continue;
+      created += 1;
+      if (s.sold_at <= shipBefore) await orderStatus(db, { order_id: r.order_id, status: "skickad" }, now);
+    } catch (err) {
+      if (!(err instanceof Blocked)) {
+        errors.push(`${s.title}: ${err.message}`);
+        continue;
+      }
+      blocked += 1;
+      const why = (err.details?.conflicts ?? []).map((c) => `${c.item_id} ${c.reason}`).join(", ") || err.message;
+      await db
+        .prepare("INSERT INTO inv_tasks (kind, listing_id, status, created_at, note) VALUES ('utred', ?1, 'öppen', ?2, ?3)")
+        .bind(listing.id, now, `Vinted-försäljning ${s.id}: såld ${s.sold_at} (${s.title}) men kunde inte reserveras: ${why}`.slice(0, 500))
+        .run();
+    }
+  }
+  return { created, bundles, blocked, unmatched, ...(errors.length ? { errors: errors.slice(0, 5) } : {}) };
 }

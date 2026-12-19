@@ -531,7 +531,7 @@ async function orderItems(db, orderId) {
 
 // packad / skickad / avbruten. Avbrott före utskick frigör reservationerna, men inga
 // annonser återpubliceras automatiskt.
-async function orderStatus(db, body, now) {
+export async function orderStatus(db, body, now) {
   const id = int(body.order_id);
   const order = await one(db, "SELECT * FROM inv_orders WHERE id = ?1", id);
   if (!order) throw new Error("Ordern finns inte");

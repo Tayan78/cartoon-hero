@@ -364,9 +364,11 @@ async function syncTraderaSales() {
     const fetched = await api({ action: "tradera_sync" }).catch((err) => ({ error: err.message }));
     const r2 = await inv("tradera_sales_sync");
     const added = r2.tradera_orders - before;
-    const blocked = (r1.blocked ?? 0) + (r2.blocked ?? 0);
+    const v = { created: (r1.vinted?.created ?? 0) + (r2.vinted?.created ?? 0), bundles: (r1.vinted?.bundles ?? 0) + (r2.vinted?.bundles ?? 0) };
+    const blocked = (r1.blocked ?? 0) + (r2.blocked ?? 0) + (r1.vinted?.blocked ?? 0) + (r2.vinted?.blocked ?? 0);
     const warn = fetched?.sync?.skipped || fetched?.sync?.error || fetched?.error;
-    status(`✓ ${added ? `${added} nya order från Tradera` : "Inga nya Tradera-försäljningar i lagret"}.${blocked ? ` ⚠️ ${blocked} kunde inte reserveras, se Uppgifter.` : ""}${warn ? ` (Tradera: ${warn})` : ""}`);
+    const parts = [added ? `${added} nya order från Tradera` : "Inga nya från Tradera", v.created ? `${v.created} från Vinted` : null, v.bundles ? `${v.bundles} Vinted-paket att registrera (se Uppgifter)` : null].filter(Boolean);
+    status(`✓ ${parts.join(", ")}.${blocked ? ` ⚠️ ${blocked} kunde inte reserveras, se Uppgifter.` : ""}${warn ? ` (Tradera: ${warn})` : ""}`);
     loadOrders();
     loadTasks();
   } catch (err) {

@@ -3853,12 +3853,19 @@ $("b-save").addEventListener("click", async () => {
   }
 });
 
+// Vad importen gjorde i lagret (Vinted-försäljningar → lagerorder).
+function lagerNote(x) {
+  if (!x || x.skipped || x.error) return "";
+  const parts = [x.created ? `${x.created} order i lagret` : null, x.bundles ? `${x.bundles} paketköp att registrera (Lager → Uppgifter)` : null, x.blocked ? `${x.blocked} kunde inte reserveras` : null].filter(Boolean);
+  return parts.length ? ` · Lager: ${parts.join(", ")}` : "";
+}
+
 $("b-import-go").addEventListener("click", async () => {
   if (!$("b-import").value.trim()) return;
   $("b-status").textContent = "Importerar…";
   try {
     const r = await marketApi({ action: "books", op: "sales_import", text: $("b-import").value });
-    $("b-status").textContent = `✓ ${r.added} nya` + (r.skipped ? `, ${r.skipped} fanns redan` : "") + (r.errors?.length ? ` · ⚠️ ${r.errors.length} rader gick inte att läsa: ${r.errors.slice(0, 3).join(" | ")}` : "");
+    $("b-status").textContent = `✓ ${r.added} nya` + (r.skipped ? `, ${r.skipped} fanns redan` : "") + (r.errors?.length ? ` · ⚠️ ${r.errors.length} rader gick inte att läsa: ${r.errors.slice(0, 3).join(" | ")}` : "") + lagerNote(r.inventory);
     if (!r.errors?.length) $("b-import").value = "";
     await loadSales();
   } catch (err) {
