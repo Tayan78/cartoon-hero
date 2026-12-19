@@ -626,8 +626,8 @@ async function shrinkImage(blob) {
 }
 
 // Förloppet visas under knappen (statusraden högst upp syns inte så långt ned i Import).
-function zipProgress(text, done = null, total = null) {
-  const box = $("l-vinted-img");
+function zipProgress(text, done = null, total = null, boxId = "l-vinted-img") {
+  const box = $(boxId);
   box.hidden = false;
   box.innerHTML = `<p class="small">${esc(text)}</p>${total ? `<progress max="${total}" value="${done}" style="width:100%"></progress>` : ""}`;
 }
@@ -686,6 +686,56 @@ async function uploadVintedPhotos(file) {
   const text = `✓ Klart: ${items} exemplar fick bild (${annonser} annonser).${missing > 0 ? ` ${missing} annonser saknade bild i filen.` : ""}${failed ? ` ⚠️ ${failed} misslyckades (${lastError}). Kör igen så tas bara de som saknas.` : ""}`;
   zipProgress(text);
   status(text);
+}
+
+// Tradera-exemplar utan bild: workern hämtar första bilden ur annonsen och kopierar den.
+async function traderaPhotos() {
+  if (state.tradImgBusy) return;
+  state.tradImgBusy = true;
+  const btn = $("l-trad-img");
+  btn.disabled = true;
+  const box = "l-trad-img-box";
+  try {
+    zipProgress("Kollar vilka exemplar som saknar bild…", null, null, box);
+    const t = await inv("tradera_image_targets");
+    const ids = t.external_ids ?? [];
+    if (!ids.length) return zipProgress("✓ Alla exemplar från Tradera har redan bild", null, null, box);
+    let items = 0;
+    let annonser = 0;
+    let noImage = 0;
+    let failed = 0;
+    let lastError = "";
+    let handled = 0;
+    let next = 0;
+    let stop = false;
+    const show = () => zipProgress(`Hämtar bilder från Tradera: ${handled} av ${ids.length} klara${items ? `, ${items} exemplar har fått bild` : ""}. Låt appen vara öppen.`, handled, ids.length, box);
+    show();
+    const worker = async () => {
+      while (!stop && next < ids.length) {
+        const id = ids[next++];
+        try {
+          const r = await inv("tradera_image", { external_id: id });
+          if (r.updated) (annonser += 1), (items += r.updated);
+          if (r.no_image) noImage += 1;
+        } catch (err) {
+          failed += 1;
+          lastError = err.message;
+          if (/gräns|full/i.test(err.message)) stop = true;
+        }
+        handled += 1;
+        show();
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    const text = `✓ Klart: ${items} exemplar fick bild (${annonser} annonser).${noImage ? ` ${noImage} annonser hade ingen bild.` : ""}${failed ? ` ⚠️ ${failed} gick inte att hämta (${lastError}). Kör igen så tas bara de som saknas.` : ""}`;
+    zipProgress(text, null, null, box);
+    status(text);
+  } catch (err) {
+    zipProgress(`⚠️ ${err.message}`, null, null, box);
+  } finally {
+    state.tradImgBusy = false;
+    btn.disabled = false;
+  }
 }
 
 async function applyVinted() {
@@ -910,6 +960,7 @@ export function setupLager(deps) {
   });
   $("l-vinted-file").addEventListener("change", pickVintedFile);
   $("l-vinted-zip").addEventListener("change", pickVintedZip);
+  $("l-trad-img").addEventListener("click", traderaPhotos);
   $("l-vinted").addEventListener("change", (e) => e.target.id === "l-vinted-schleich" && previewVinted(e.target.checked));
   $("l-vinted").addEventListener("click", (e) => e.target.id === "l-vinted-apply" && applyVinted());
   $("l-import-file").addEventListener("change", pickImportFile);
