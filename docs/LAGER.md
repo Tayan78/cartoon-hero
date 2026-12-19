@@ -18,8 +18,8 @@ av exporten från Tradera och Vinted. Allt testat med syntetiska data.
 
 | Fil | Vad |
 | --- | --- |
-| `worker/migrations-lager/0022_inventory.sql` | Ny migrering (bara tillägg) |
-| `worker/migrations-lager/0022_inventory.down.sql` | Återställning |
+| `worker/migrations/0022_inventory.sql` | Ny migrering (bara tillägg) |
+| `worker/rollback/0022_inventory.down.sql` | Återställning (ligger utanför migrations så att den aldrig körs automatiskt) |
 | `worker/src/inventory.js` | Mottagning, fördelning, lager, flytt, inventering, annonser, order, retur, uppgifter, partivy, startsida |
 | `worker/src/inventory-import.js` | Import: klassning, förhandsgranskning, import, ångra, låda för låda |
 | `lib/inventory/alloc.js` | Fördelning i hela ören |
@@ -30,23 +30,25 @@ av exporten från Tradera och Vinted. Allt testat med syntetiska data.
 
 ## Migrering och återställning
 
-Migreringen ligger med flit i `worker/migrations-lager/` och **inte** i
-`worker/migrations/`. Därför kör deploy-flödet den inte mot produktionen vid merge.
-Tills den körs visar appen inget lagerkort, och Lager säger "Lagret är inte aktiverat än".
+Migreringen ligger i `worker/migrations/` och körs av deploy-flödet
+(`wrangler d1 migrations apply loppis --remote`) när den mergas till master.
+Innan dess visar appen inget lagerkort, och Lager säger "Lagret är inte aktiverat än".
 
 Den lägger bara till: nya tabeller, två kolumner på `purchases` (`batch_code`,
-`closed_at`) och index. Inga befintliga rader ändras.
+`closed_at`) och index. Inga befintliga rader ändras eller tas bort.
 
-**Aktivera** (när du bestämt dig):
+**Säkerhetsnät:** D1 har Time Travel, som alltid är på och är gratis. Databasen kan
+återställas till valfri minut de senaste dagarna utan att du tagit någon kopia:
+`npx wrangler d1 time-travel restore loppis --timestamp=<tid före merge, ISO 8601>`.
+Vill du ha en egen kopia också: `npx wrangler d1 export loppis --remote --output backup-före-lager.sql`
+(lägg den aldrig i repot, det är publikt).
 
-1. Ta en kopia: `npx wrangler d1 export loppis --remote --output backup-före-lager.sql`
-2. Flytta filen: `git mv worker/migrations-lager/0022_inventory.sql worker/migrations/`
-   och merga. Deploy-flödet kör `wrangler d1 migrations apply` som vanligt.
+**Återställ bara lagret** (behåller allt annat som hänt efter merge):
 
-**Återställ**:
-
-1. `npx wrangler d1 execute loppis --remote --file worker/migrations-lager/0022_inventory.down.sql`
+1. `npx wrangler d1 execute loppis --remote --file worker/rollback/0022_inventory.down.sql`
 2. `npx wrangler d1 execute loppis --remote --command "DELETE FROM d1_migrations WHERE name = '0022_inventory.sql'"`
+3. Flytta tillbaka `worker/migrations/0022_inventory.sql` ur `worker/migrations/`
+   (annars körs den igen vid nästa deploy).
 
 Att migreringen går att köra, backa och köra igen testas i `test/inventory.test.js`.
 

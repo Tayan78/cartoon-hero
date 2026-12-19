@@ -12,7 +12,7 @@ import { IMPORT_OPS } from "../worker/src/inventory-import.js";
 import { purchases } from "../worker/src/purchases.js";
 
 // Lagret körs mot den riktiga logiken i en tom testdatabas (syntetiska data).
-const lagerDb = fakeD1({ lager: true });
+const lagerDb = fakeD1();
 
 const ROOT = fileURLToPath(new URL("../public/", import.meta.url)); // fungerar även på Windows
 const fail = (msg) => {

@@ -11,7 +11,7 @@ import { splitEven, splitProportional } from "../lib/inventory/alloc.js";
 let clock = Date.parse("2026-12-19T09:00:00Z");
 const tick = () => new Date((clock += 1000)).toISOString();
 const inv = (db, body) => inventory(db, body, tick(), IMPORT_OPS);
-const newDb = () => fakeD1({ lager: true });
+const newDb = () => fakeD1();
 async function buy(db, p = {}) {
   return (await purchases(db, { op: "save", purchase: { bought_at: "2026-12-19", source: "tradera", title: "Parti hästar", price: 1200, shipping: 99, item_count: 65, ...p } }, tick())).id;
 }
@@ -33,16 +33,17 @@ test("Fördelning i ören summerar exakt", () => {
 
 test("Migreringen kan återställas och köras igen", () => {
   const db = newDb();
-  db.sqlite.exec(readFileSync(new URL("../worker/migrations-lager/0022_inventory.down.sql", import.meta.url), "utf8"));
+  db.sqlite.exec(readFileSync(new URL("../worker/rollback/0022_inventory.down.sql", import.meta.url), "utf8"));
   const names = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'inv%' OR name IN ('locations', 'batch_receipts', 'import_runs'))").all();
   assert.equal(names.length, 0);
   const cols = db.sqlite.prepare("PRAGMA table_info(purchases)").all().map((c) => c.name);
   assert.ok(!cols.includes("batch_code") && cols.includes("receipt_id"), "befintliga kolumner kvar");
-  db.sqlite.exec(readFileSync(new URL("../worker/migrations-lager/0022_inventory.sql", import.meta.url), "utf8"));
+  db.sqlite.exec(readFileSync(new URL("../worker/migrations/0022_inventory.sql", import.meta.url), "utf8"));
 });
 
-test("Utan migrering: lagret säger att det inte är aktiverat", async () => {
+test("Utan migrering (eller efter återställning): lagret säger att det inte är aktiverat", async () => {
   const db = fakeD1();
+  db.sqlite.exec(readFileSync(new URL("../worker/rollback/0022_inventory.down.sql", import.meta.url), "utf8"));
   assert.deepEqual(await inventory(db, { op: "status" }), { enabled: false });
   await assert.rejects(inventory(db, { op: "items" }), /inte aktiverat/);
 });

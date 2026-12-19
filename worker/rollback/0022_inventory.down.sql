@@ -1,7 +1,7 @@
 -- Återställning av 0022_inventory.sql. Tar bort lagrets tabeller och index.
 -- Befintliga inköp, annonser och försäljning rörs inte. Kolumnerna batch_code
 -- och closed_at på purchases tas bort sist (kräver SQLite 3.35+, som D1 har).
--- Kör: npx wrangler d1 execute loppis --remote --file worker/migrations-lager/0022_inventory.down.sql
+-- Kör: npx wrangler d1 execute loppis --remote --file worker/rollback/0022_inventory.down.sql
 -- och ta sedan bort raden för 0022_inventory.sql i tabellen d1_migrations.
 DROP TABLE IF EXISTS import_review;
 DROP TABLE IF EXISTS import_created;
