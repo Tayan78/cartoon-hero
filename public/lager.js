@@ -353,6 +353,29 @@ async function submitSale(ev) {
   status(`✓ Order ${r.order_id} reserverad${r.repeated ? " (fanns redan)" : ""}${t ? ` · ${t} annonser att avpublicera under Uppgifter` : ""}`);
 }
 
+// Etapp 2: Tradera-ordrar → lagerordrar (sker också varje natt och när ordrarna synkas).
+async function syncTraderaSales() {
+  const btn = $("l-trad-sync");
+  btn.disabled = true;
+  try {
+    status("Hämtar försäljningar från Tradera…");
+    const r1 = await inv("tradera_sales_sync");
+    const before = r1.tradera_orders - (r1.created ?? 0);
+    const fetched = await api({ action: "tradera_sync" }).catch((err) => ({ error: err.message }));
+    const r2 = await inv("tradera_sales_sync");
+    const added = r2.tradera_orders - before;
+    const blocked = (r1.blocked ?? 0) + (r2.blocked ?? 0);
+    const warn = fetched?.sync?.skipped || fetched?.sync?.error || fetched?.error;
+    status(`✓ ${added ? `${added} nya order från Tradera` : "Inga nya Tradera-försäljningar i lagret"}.${blocked ? ` ⚠️ ${blocked} kunde inte reserveras, se Uppgifter.` : ""}${warn ? ` (Tradera: ${warn})` : ""}`);
+    loadOrders();
+    loadTasks();
+  } catch (err) {
+    status(`⚠️ ${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function loadOrders() {
   if (!$("l-sale-lines").children.length) resetSale();
   const r = await run(() => inv("orders"), null);
@@ -409,7 +432,7 @@ async function loadTasks() {
           ? `<div class="home-card l-task-risk"><div class="hc-head"><b>Avpublicera ${esc(t.channel)} ${esc(t.external_id)}</b><span class="muted small">order ${t.order_id}</span></div>
             <p class="small">${esc(t.title ?? "")}${t.listing_status === "spärrad" ? " · spärrad här, men ligger kvar hos kanalen" : ""}</p>
             <div class="l-row">${t.url ? `<a class="secondary link-btn" href="${esc(t.url)}" target="_blank" rel="noopener">Öppna annonsen</a>` : ""}<button type="button" class="primary" data-task="${t.id}" data-confirm="1">✓ Borttagen hos ${esc(t.channel)}</button></div></div>`
-          : `<div class="home-card"><div class="hc-head"><b>Utred ${esc(t.item_id ?? "")}</b><span class="muted small">${esc(t.created_at?.slice(0, 10) ?? "")}</span></div><p class="small">${esc(t.note ?? "Saknades vid inventering.")}</p><button type="button" class="secondary" data-task="${t.id}">Klar</button></div>`,
+          : `<div class="home-card"><div class="hc-head"><b>Utred ${esc(t.item_id ?? `${t.channel ?? ""} ${t.external_id ?? ""}`)}</b><span class="muted small">${esc(t.created_at?.slice(0, 10) ?? "")}</span></div><p class="small">${esc(t.note ?? "Saknades vid inventering.")}</p><button type="button" class="secondary" data-task="${t.id}">Klar</button></div>`,
       )
       .join("") || `<p class="hint">Inga öppna uppgifter.</p>`;
 }
@@ -961,6 +984,7 @@ export function setupLager(deps) {
   $("l-vinted-file").addEventListener("change", pickVintedFile);
   $("l-vinted-zip").addEventListener("change", pickVintedZip);
   $("l-trad-img").addEventListener("click", traderaPhotos);
+  $("l-trad-sync").addEventListener("click", syncTraderaSales);
   $("l-vinted").addEventListener("change", (e) => e.target.id === "l-vinted-schleich" && previewVinted(e.target.checked));
   $("l-vinted").addEventListener("click", (e) => e.target.id === "l-vinted-apply" && applyVinted());
   $("l-import-file").addEventListener("change", pickImportFile);

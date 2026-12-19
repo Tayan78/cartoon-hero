@@ -1,0 +1,75 @@
+// Etapp 2: Tradera-försäljning till lagret. Dina Tradera-ordrar hämtas redan till
+// bokföringen (own_sales, varje natt och när appen synkar). Här blir varje ny order med
+// en annons som finns i lagret en lagerorder: exemplaren reserveras, annonsen markeras
+// såld och samma figur på andra kanaler (Vinted) får en uppgift om att tas bort.
+//
+// Regler:
+// - Samma Tradera-order blir aldrig två lagerordrar (ordernumret är unikt i lagret).
+// - Annonser som redan har en order (t.ex. registrerad för hand) hoppas över.
+// - Går exemplaret inte att reservera (saknas, redan reserverat) skapas en
+//   utredningsuppgift med förklaring, en gång per order. Inget skrivs över.
+// - Bara försäljningar från 30 dagar före lagrets start räknas (äldre är historik).
+// - Köparens uppgifter finns inte i own_sales och läses aldrig.
+import { Blocked, enabled, sale } from "./inventory.js";
+
+const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
+const one = async (db, sql, ...args) => (await all(db, sql, ...args))[0] ?? null;
+const MAX_ORDERS = 50; // per körning; resten tas nästa gång
+
+export async function syncTraderaSales(db, now = new Date().toISOString()) {
+  if (!(await enabled(db))) return { skipped: "lagret är inte aktiverat" };
+  const start = await one(db, "SELECT MIN(created_at) AS at FROM inventory_items");
+  if (!start?.at) return { created: 0, blocked: 0 };
+  const cutoff = new Date(Date.parse(start.at) - 30 * 864e5).toISOString();
+  const rows = await all(
+    db,
+    `SELECT s.order_id, s.item_id, s.title, s.quantity, s.unit_price, s.created_at, l.id AS listing_id
+       FROM own_sales s
+       JOIN inv_listings l ON l.channel = 'tradera' AND l.account = '' AND l.external_id = s.item_id
+      WHERE s.created_at >= ?1
+        AND EXISTS (SELECT 1 FROM inv_listing_items x WHERE x.listing_id = l.id)
+        AND NOT EXISTS (SELECT 1 FROM inv_order_lines ol WHERE ol.listing_id = l.id)
+        AND NOT EXISTS (SELECT 1 FROM inv_orders o WHERE o.channel = 'tradera' AND o.account = '' AND o.external_order_id = CAST(s.order_id AS TEXT))
+        AND NOT EXISTS (SELECT 1 FROM inv_tasks t WHERE t.kind = 'utred' AND t.note LIKE 'Tradera-order ' || s.order_id || ':%')
+      ORDER BY s.created_at, s.order_id, s.item_id
+      LIMIT 500`,
+    cutoff,
+  );
+  const orders = new Map();
+  for (const r of rows) {
+    if (!orders.has(r.order_id)) orders.set(r.order_id, []);
+    orders.get(r.order_id).push(r);
+  }
+  let created = 0;
+  let blocked = 0;
+  const errors = [];
+  for (const [orderId, lines] of [...orders].slice(0, MAX_ORDERS)) {
+    try {
+      const r = await sale(
+        db,
+        {
+          channel: "tradera",
+          external_order_id: String(orderId),
+          sold_at: lines[0].created_at,
+          note: "Hämtad automatiskt från Tradera",
+          lines: lines.map((l) => ({ listing_id: l.listing_id, price_ore: l.unit_price != null ? Math.round(Number(l.unit_price) * (Number(l.quantity) || 1) * 100) : null })),
+        },
+        now,
+      );
+      if (!r.repeated) created += 1;
+    } catch (err) {
+      if (!(err instanceof Blocked)) {
+        errors.push(`order ${orderId}: ${err.message}`);
+        continue;
+      }
+      blocked += 1;
+      const why = (err.details?.conflicts ?? []).map((c) => `${c.item_id} ${c.reason}`).join(", ") || err.message;
+      const note = `Tradera-order ${orderId}: såld på Tradera (${lines.map((l) => l.title ?? l.item_id).join(", ")}) men kunde inte reserveras: ${why}`;
+      await db
+        .prepare("INSERT INTO inv_tasks (kind, listing_id, status, created_at, note) VALUES ('utred', ?1, 'öppen', ?2, ?3)")
+        .bind(lines[0].listing_id, now, note.slice(0, 500))
+        .run();
+    }
+  }
+  return { created, blocked, remaining: Math.max(0, orders.size - MAX_ORDERS), ...(errors.length ? { errors: errors.slice(0, 5) } : {}) };
+}
