@@ -64,6 +64,10 @@
         <div class="meter"><span id="h-purchase-bar"></span></div>
         <small id="h-purchase-total" class="muted small hc-sub"></small>
       </button>
+      <button id="h-lager" type="button" class="home-card hc-button" hidden>
+        <div class="hc-head"><b>📦 Lager</b><span id="h-lager-note" class="muted small"></span></div>
+        <div id="h-lager-rows" class="small"></div>
+      </button>
       <button id="h-books" type="button" class="home-card hc-button" hidden>
         <div class="hc-head"><b id="h-books-title">📒 Verksamheten</b><span id="h-books-note" class="muted small"></span></div>
         <small id="h-books-sub" class="muted small hc-sub"></small>
@@ -80,6 +84,7 @@
         <button id="h-go-capture" type="button" class="link">📷 Fota</button>
         <button id="h-go-purchases" type="button" class="link">🧾 Inköp</button>
         <button id="h-go-books" type="button" class="link">📒 Verksamheten</button>
+        <button id="h-go-lager" type="button" class="link">📦 Lager</button>
         <button id="h-go-scan" type="button" class="link">🔍 Skanna på loppis</button>
       </div>
       <p id="h-status" class="hint"></p>
@@ -483,6 +488,138 @@
       <button id="m-discover" class="secondary big">🔍 Hitta konkurrenter</button>
       <p id="m-discover-status" class="hint"></p>
       <ul id="m-found" class="lego-lots"></ul>
+      </div>
+    </section>
+
+    <!-- Lager: exemplar, platser, order, uppgifter, partier och import -->
+    <section id="view-lager" class="view" hidden>
+      <div id="l-tabs" class="chips seg" role="tablist" aria-label="Lager">
+        <button type="button" class="chip on" data-panel="items">Lager</button>
+        <button type="button" class="chip" data-panel="count">Inventera</button>
+        <button type="button" class="chip" data-panel="orders">Order <span id="l-n-orders"></span></button>
+        <button type="button" class="chip" data-panel="tasks">Uppgifter <span id="l-n-tasks"></span></button>
+        <button type="button" class="chip" data-panel="batches">Partier</button>
+        <button type="button" class="chip" data-panel="import">Import</button>
+      </div>
+      <p id="l-status" class="hint" role="status"></p>
+      <p id="l-off" class="hint" hidden>Lagret är inte aktiverat än. Databasen behöver migreringen 0022 (se leveransen) innan något kan sparas här.</p>
+
+      <div id="l-panel-items" class="l-panel">
+        <div class="l-search">
+          <input id="l-q" type="search" placeholder="Sök id, modell, namn, parti eller plats" aria-label="Sök i lagret">
+          <select id="l-filter" aria-label="Filter">
+            <option value="">Alla i lager</option>
+            <option value="saknar_plats">Saknar plats</option>
+            <option value="opublicerat">Ej publicerade</option>
+            <option value="reserverat">Reserverade</option>
+            <option value="saknas">Saknas</option>
+            <option value="retur">Retur att kontrollera</option>
+            <option value="utan_modell">Utan modellnummer</option>
+            <option value="utan_foto">Utan foto</option>
+          </select>
+        </div>
+        <p id="l-count" class="muted small"></p>
+        <div id="l-items" class="l-list"></div>
+        <div id="l-actions" class="l-actions" hidden>
+          <span id="l-sel" class="small"></span>
+          <div class="l-row">
+            <input id="l-move-to" placeholder="Ny plats, t.ex. A04" autocapitalize="characters" aria-label="Flytta till plats">
+            <button id="l-move" type="button" class="primary">Flytta markerade</button>
+          </div>
+          <div class="l-row">
+            <button id="l-link-open" type="button" class="secondary">🔗 Koppla annons</button>
+            <button id="l-labels" type="button" class="secondary">🏷️ Etiketter</button>
+            <button id="l-clear" type="button" class="secondary">Avmarkera</button>
+          </div>
+          <form id="l-link-form" class="l-form" hidden>
+            <div class="p-grid">
+              <label class="field"><span>Kanal</span><select id="l-link-channel"><option value="tradera">Tradera</option><option value="vinted">Vinted</option><option value="annat">Annat</option></select></label>
+              <label class="field"><span>Annons-ID</span><input id="l-link-ext" required inputmode="numeric"></label>
+              <label class="field"><span>Pris (kr)</span><input id="l-link-price" type="number" inputmode="decimal" min="0" step="0.01"></label>
+              <label class="field"><span>Länk (valfri)</span><input id="l-link-url" type="url"></label>
+            </div>
+            <label class="field"><span>Rubrik</span><input id="l-link-title"></label>
+            <button type="submit" class="primary big">Koppla markerade till annonsen</button>
+          </form>
+        </div>
+      </div>
+
+      <div id="l-panel-count" class="l-panel" hidden>
+        <p class="hint">Skriv lådans platskod, bocka av det du hittar och spara. Utkastet sparas i telefonen tills du sparar eller rensar.</p>
+        <div class="l-row">
+          <input id="l-count-loc" placeholder="Plats, t.ex. A01" autocapitalize="characters" aria-label="Plats att inventera">
+          <button id="l-count-load" type="button" class="primary">Hämta</button>
+        </div>
+        <div id="l-count-body"></div>
+        <div class="l-row">
+          <input id="l-count-add" placeholder="Annat id, t.ex. S00124" autocapitalize="characters" aria-label="Lägg till hittat exemplar">
+          <button id="l-count-add-btn" type="button" class="secondary">Lägg till</button>
+        </div>
+        <div id="l-count-diff"></div>
+        <div class="l-row">
+          <button id="l-count-preview" type="button" class="secondary">Visa skillnad</button>
+          <button id="l-count-save" type="button" class="primary" disabled>Spara inventering</button>
+          <button id="l-count-reset" type="button" class="secondary">Rensa utkast</button>
+        </div>
+      </div>
+
+      <div id="l-panel-orders" class="l-panel" hidden>
+        <details id="l-sale" class="fold">
+          <summary>➕ Registrera försäljning</summary>
+          <form id="l-sale-form" class="l-form">
+            <div class="p-grid">
+              <label class="field"><span>Kanal</span><select id="l-sale-channel"><option value="tradera">Tradera</option><option value="vinted">Vinted</option><option value="annat">Annat</option></select></label>
+              <label class="field"><span>Ordernummer (om det finns)</span><input id="l-sale-ext"></label>
+              <label class="field"><span>Datum</span><input id="l-sale-date" type="date"></label>
+              <label class="field"><span>Totalt betalt (kr)</span><input id="l-sale-total" type="number" inputmode="decimal" min="0" step="0.01"></label>
+              <label class="field"><span>Avgifter (kr)</span><input id="l-sale-fees" type="number" inputmode="decimal" min="0" step="0.01"></label>
+              <label class="field"><span>Frakt betald av köparen (kr)</span><input id="l-sale-ship" type="number" inputmode="decimal" min="0" step="0.01"></label>
+            </div>
+            <p class="hint">Annonser i ordern (en rad per annons, Annons-ID och pris i kr):</p>
+            <div id="l-sale-lines"></div>
+            <button id="l-sale-add-line" type="button" class="secondary">+ Fler annonser</button>
+            <button type="submit" class="primary big">Reservera och spara order</button>
+          </form>
+        </details>
+        <div id="l-orders"></div>
+        <div id="l-order"></div>
+      </div>
+
+      <div id="l-panel-tasks" class="l-panel" hidden>
+        <p class="hint">Annonser som måste tas bort hos kanalen eftersom exemplaret sålts någon annanstans. Bocka av först när annonsen faktiskt är borttagen.</p>
+        <div id="l-tasks"></div>
+      </div>
+
+      <div id="l-panel-batches" class="l-panel" hidden>
+        <details id="l-new" class="fold">
+          <summary>➕ Nytt inköp</summary>
+          <form id="l-new-form" class="l-form">
+            <label class="field"><span>Vad köpte du?</span><input id="l-new-title" required placeholder="t.ex. Låda hästar från Blocket"></label>
+            <div class="p-grid">
+              <label class="field"><span>Datum</span><input id="l-new-date" type="date" required></label>
+              <label class="field"><span>Var</span><select id="l-new-source"><option value="blocket">Blocket</option><option value="facebook">Marketplace / Facebook</option><option value="tradera">Tradera</option><option value="vinted">Vinted</option><option value="loppis">Loppis</option><option value="annat">Annat</option></select></label>
+              <label class="field"><span>Pris (kr)</span><input id="l-new-price" type="number" inputmode="numeric" min="0" step="1" required></label>
+              <label class="field"><span>Frakt (kr)</span><input id="l-new-ship" type="number" inputmode="numeric" min="0" step="1"></label>
+              <label class="field"><span>Avgifter (kr)</span><input id="l-new-fees" type="number" inputmode="numeric" min="0" step="1"></label>
+              <label class="field"><span>Väntat antal</span><input id="l-new-count" type="number" inputmode="numeric" min="1"></label>
+            </div>
+            <button type="submit" class="primary big">Spara inköp</button>
+          </form>
+        </details>
+        <div id="l-batches"></div>
+        <div id="l-batch"></div>
+      </div>
+
+      <div id="l-panel-import" class="l-panel" hidden>
+        <p class="hint">Läs in exporten från Tradera och Vinted (xlsx). Först visas vad som skulle hända. Inget sparas förrän du trycker Importera.</p>
+        <label class="secondary big l-file">📄 Välj exportfil<input id="l-import-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+        <div id="l-import-preview"></div>
+        <h3>Låda för låda</h3>
+        <p class="hint">Aktiva annonser som ännu saknar exemplar. Bekräfta antal och plats, så skapas exemplar i partiet INGÅENDE-LAGER-2026 (okänd kostnad).</p>
+        <input id="l-boxes-q" type="search" placeholder="Sök annons" aria-label="Sök annons">
+        <div id="l-boxes"></div>
+        <h3>Tidigare importer</h3>
+        <div id="l-runs"></div>
       </div>
     </section>
 

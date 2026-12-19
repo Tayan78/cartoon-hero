@@ -6,6 +6,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { bookYear, taxCompare } from "../lib/books.js";
+import { fakeD1 } from "../test/helpers/fake-d1.js";
+import { inventory } from "../worker/src/inventory.js";
+import { IMPORT_OPS } from "../worker/src/inventory-import.js";
+import { purchases } from "../worker/src/purchases.js";
+
+// Lagret körs mot den riktiga logiken i en tom testdatabas (syntetiska data).
+const lagerDb = fakeD1({ lager: true });
 
 const ROOT = fileURLToPath(new URL("../public/", import.meta.url)); // fungerar även på Windows
 const fail = (msg) => {
@@ -71,6 +78,15 @@ await page.route("**/*", async (route) => {
     }
     if (body.action === "books" && (body.op ?? "list") === "list") {
       return route.fulfill({ json: { ok: true, year: 2027, expenses: [{ id: 1, spent_at: "2027-01-05", amount: 149, category: "förpackning", note: "Bubbelplast", receipt_id: 3 }], expenses_total: 149, by_category: { förpackning: 149 }, opening: [{ year: 2027, value: 11870, item_count: 357 }] } });
+    }
+    if (body.action === "inventory" || body.action === "purchase_save") {
+      try {
+        const { action, ...rest } = body;
+        const r = action === "inventory" ? await inventory(lagerDb, rest, undefined, IMPORT_OPS) : await purchases(lagerDb, { op: "save", purchase: body.purchase });
+        return route.fulfill({ json: { ok: true, ...r } });
+      } catch (err) {
+        return route.fulfill({ status: 400, json: { ok: false, error: err.message } });
+      }
     }
     return route.fulfill({ json: { ok: true, listings: [], sellers: [], purchases: [] } });
   }
@@ -197,6 +213,80 @@ if ((await page.locator("#b-list .pc.private").count()) !== 1) fail("privat för
 if (!/kr/.test(await page.textContent("#o-result"))) fail("resultatet syns inte i översikten");
 if ((await page.locator("#o-tax tr").count()) < 5) fail("skattejämförelsen syns inte");
 if (process.env.SHOT2) await page.screenshot({ path: process.env.SHOT2, fullPage: true });
+
+// Lagret i mobilbredd: Nytt inköp → Ta emot → Flytta → Koppla annonser → Order →
+// Avpublicera → Plocka → Skickad, och ett inventeringsutkast som överlever omladdning.
+page.on("dialog", (d) => d.accept());
+const waitText = (sel, re, what) =>
+  page.waitForFunction(([s, r]) => new RegExp(r).test(document.querySelector(s)?.textContent ?? ""), [sel, re.source], { timeout: 4000 }).catch(async () => fail(`${what}: ${await page.textContent(sel).catch(() => "")}`));
+await page.click('[data-tab="home"]');
+await page.waitForTimeout(400);
+if (!(await page.isVisible("#h-lager"))) fail("lagerkortet syns inte på startsidan");
+await page.click("#h-go-lager").catch((e) => fail(`Lager går inte att öppna: ${e.message}`));
+await page.click('#l-tabs [data-panel="batches"]');
+await page.click("#l-new summary");
+await page.fill("#l-new-title", "Låda hästar (test)");
+await page.fill("#l-new-price", "1299");
+await page.fill("#l-new-count", "65");
+await page.click('#l-new-form button[type="submit"]');
+await page.waitForSelector("#l-recv", { timeout: 4000 }).catch(() => fail("Ta emot syns inte efter nytt inköp"));
+await page.fill("#l-recv-count", "65");
+await page.fill("#l-recv-loc", "IN01");
+await page.click('#l-recv button[type="submit"]');
+await waitText("#l-status", /P-\d{4}-001: 65 nya exemplar \(S00001–S00065\) · kostnad 1.299.kr \(preliminär\)/, "mottagningen visar inte batch-ID, antal och kostnad");
+await page.click('#l-tabs [data-panel="items"]');
+await waitText("#l-count", /^65 exemplar/, "lagerlistan visar inte 65 exemplar");
+await page.check('[data-sel="S00001"]');
+await page.check('[data-sel="S00002"]');
+await page.fill("#l-move-to", "a01");
+await page.click("#l-move");
+await waitText("#l-status", /2 flyttade till A01 \(2 från IN01\)/, "flytten bekräftas inte");
+for (const [ch, ext] of [["tradera", "111"], ["vinted", "222"]]) {
+  await page.check('[data-sel="S00001"]');
+  await page.click("#l-link-open");
+  await page.selectOption("#l-link-channel", ch);
+  await page.fill("#l-link-ext", ext);
+  await page.fill("#l-link-price", "99");
+  await page.click('#l-link-form button[type="submit"]');
+  await waitText("#l-status", /Kopplade till annonsen/, `kopplingen till ${ch} bekräftas inte`);
+}
+await page.click('#l-tabs [data-panel="orders"]');
+await page.click("#l-sale summary");
+await page.fill("#l-sale-lines [data-ext]", "111");
+await page.fill("#l-sale-lines [data-price]", "99");
+await page.click('#l-sale-form button[type="submit"]');
+await waitText("#l-status", /Order 1 reserverad · 1 annonser att avpublicera/, "försäljningen reserverar inte eller skapar ingen uppgift");
+await page.click('#l-tabs [data-panel="tasks"]');
+await waitText("#l-tasks", /Avpublicera vinted 222/, "uppgiften att avpublicera Vinted syns inte");
+await page.click("#l-tasks [data-confirm]");
+await waitText("#l-tasks", /Inga öppna uppgifter/, "uppgiften stängs inte efter bekräftelse");
+await page.click('#l-tabs [data-panel="orders"]');
+await page.click('#l-orders [data-order="1"]').catch((e) => fail(`ordern går inte att öppna: ${e.message}`));
+await waitText("#l-order", /A01 · S00001/, "plocklistan visar inte plats och id");
+await page.check('#l-order [data-pick="S00001"]');
+await page.waitForTimeout(200);
+await page.click('#l-order [data-ost="skickad"]');
+await waitText("#l-status", /Order 1: skickad/, "ordern markeras inte som skickad");
+if (process.env.SHOT4) await page.screenshot({ path: process.env.SHOT4, fullPage: true });
+// Inventering: utkastet ligger kvar efter omladdning.
+await page.click('#l-tabs [data-panel="count"]');
+await page.fill("#l-count-loc", "a01");
+await page.click("#l-count-load");
+await page.waitForSelector('[data-found="S00002"]', { timeout: 4000 }).catch(() => fail("inventeringen visar inte lådans exemplar"));
+await page.check('[data-found="S00002"]');
+await page.reload();
+await page.waitForTimeout(800);
+await page.click("#h-go-lager");
+await page.click('#l-tabs [data-panel="count"]');
+await page.waitForSelector('[data-found="S00002"]', { timeout: 4000 }).catch(() => fail("inventeringsutkastet överlevde inte omladdningen"));
+if (!(await page.isChecked('[data-found="S00002"]'))) fail("avbockningen i inventeringen försvann vid omladdning");
+await page.click("#l-count-preview");
+await waitText("#l-count-diff", /Hittade: 1 av 1/, "skillnaden visas inte före sparande");
+await page.click("#l-count-save");
+await waitText("#l-status", /A01 inventerad/, "inventeringen sparas inte");
+const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+if (wide) fail("lagervyn ger vågrät rullning i mobilbredd");
+if (process.env.SHOT5) await page.screenshot({ path: process.env.SHOT5, fullPage: true });
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer
 // men aldrig stoppa starten.
