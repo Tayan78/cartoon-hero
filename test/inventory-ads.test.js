@@ -124,3 +124,48 @@ test("Låda för låda utan låda: exemplaret skapas utan plats och syns under S
   const items = (await inv(db, { op: "items", filter: "saknar_plats" })).items;
   assert.ok(items.some((i) => i.id === made.created[0] && i.channels === "tradera"));
 });
+
+// Syntetisk Vinted-export i samma form som Vinteds index.html.
+const vintedCell = (id, title, brand, price, created) => `<div class="cell" itemscope>
+  <div class="cell-header" itemprop="title"> ${title} </div>
+  <div class="cell-description">Varumärke: <span itemprop="brand"> ${brand} </span></div>
+  <div class="cell-description">Skick: <span itemprop="status"> Mycket bra </span></div>
+  <div class="cell-description">Uppladdningsdatum: <span itemprop="created_at"> ${created} 16:38:54 +0100 </span></div>
+  <div class="cell-description">Pris: <span itemprop="order_value"> ${price} SEK </span></div>
+  <div class="cell-images" itemscope><div class="cell-images__item"><a href="photos/${id}/01_x.webp"><img src="photos/${id}/01_x.webp" itemprop="item_photo"></a></div></div>
+</div>`;
+export const VINTED_HTML = `<html><body><div class="cell"><div class="cell-header cell-header--large"> Annonser </div></div>
+${vintedCell("4970227283", "Schleich Kanin Liggande", "Schleich", "70.0", "2024-09-01")}
+${vintedCell("5087036686", "Schleich riddare &amp; häst", "Schleich", "50.0", "2024-09-22")}
+${vintedCell("5100000001", "Lattjo Laban spel", "", "25.0", "2024-03-10")}
+${vintedCell("5200000002", "Häst", "Schleich", "45.5", "2025-01-03")}
+</body></html>`;
+
+test("Vinted-export: parsern läser id, rubrik, pris och datum", async () => {
+  const { parseVintedExport, isSchleich } = await import("../public/vinted-export.js");
+  const rows = parseVintedExport(VINTED_HTML);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows[1], { external_id: "5087036686", title: "Schleich riddare & häst", brand: "Schleich", condition: "Mycket bra", price_ore: 5000, created: "2024-09-22" });
+  assert.equal(rows[3].price_ore, 4550);
+  assert.deepEqual(rows.filter(isSchleich).map((r) => r.external_id), ["4970227283", "5087036686", "5200000002"]);
+  assert.throws(() => parseVintedExport("<html></html>"), /Vinteds dataexport/);
+});
+
+test("Vinted-export: sålda enligt Verksamheten hoppas över, resten till Låda för låda, utan dubbletter", async () => {
+  const db = seed();
+  const { parseVintedExport, isSchleich } = await import("../public/vinted-export.js");
+  const listings = parseVintedExport(VINTED_HTML).filter(isSchleich);
+  db.sqlite.prepare("INSERT INTO sales (created_at, sold_at, platform, title, price) VALUES (?1, '2024-10-01', 'vinted', 'Schleich Kanin Liggande', 70)").run(NOW);
+  db.sqlite.prepare("INSERT INTO sales (created_at, sold_at, platform, title, price) VALUES (?1, '2024-01-01', 'vinted', 'Häst', 40)").run(NOW);
+  const pre = await inv(db, { op: "import_vinted_listings", listings: [...listings, listings[1]] });
+  assert.deepEqual(pre.counts, { såld: 1, ny: 2, fel: 1 }, "försäljning före uppladdning räknas inte; dubbletten i filen är fel");
+  const r = await inv(db, { op: "import_vinted_listings", listings, dry_run: false });
+  assert.equal(r.added, 2);
+  const again = await inv(db, { op: "import_vinted_listings", listings });
+  assert.equal(again.counts.finns, 2);
+  const ops = (await import("../worker/src/inventory-import.js")).IMPORT_OPS;
+  const boxes = (await inventory(db, { op: "import_boxes", q: "riddare" }, NOW, ops)).listings;
+  assert.equal(boxes[0].channel, "vinted");
+  assert.equal(boxes[0].url, "https://www.vinted.se/items/5087036686");
+  assert.equal(boxes[0].price_ore, 5000);
+});

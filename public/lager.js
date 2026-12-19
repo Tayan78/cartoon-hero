@@ -1,6 +1,7 @@
 // Lagret: exemplar med plats, inventering, order med reservation, uppgifter,
 // partier och import. All logik som måste vara rätt (fördelning, reservation,
 // idempotens) ligger i workern; här visas och samlas bara uppgifterna in.
+import { isSchleich, parseVintedExport } from "./vinted-export.js";
 import { readXlsx } from "./xlsx.js";
 
 let api;
@@ -570,6 +571,47 @@ async function importTradera() {
   loadBoxes();
 }
 
+// Vinteds dataexport → Låda för låda.
+async function pickVintedFile(ev) {
+  const file = ev.target.files?.[0];
+  ev.target.value = "";
+  if (!file) return;
+  try {
+    state.vinted = parseVintedExport(await file.text());
+  } catch (err) {
+    return status(`⚠️ ${err.message}`);
+  }
+  previewVinted(true);
+}
+
+async function previewVinted(onlySchleich) {
+  const list = onlySchleich ? state.vinted.filter(isSchleich) : state.vinted;
+  const r = await run(() => inv("import_vinted_listings", { listings: list }), "Jämför med lagret och Verksamheten…");
+  if (!r) return;
+  state.vintedPick = list;
+  const label = { ny: "Läggs i Låda för låda", såld: "Sålda (hoppas över)", finns: "Finns redan", fel: "Fel" };
+  const n = r.counts.ny ?? 0;
+  $("l-vinted").innerHTML = `<div class="home-card">
+    <p class="small">${state.vinted.length} annonser i filen, varav ${state.vinted.filter(isSchleich).length} Schleich.</p>
+    <label class="l-check-line"><input id="l-vinted-schleich" type="checkbox" ${onlySchleich ? "checked" : ""}> Bara Schleich</label>
+    <p class="small">${Object.entries(label).filter(([k]) => r.counts[k]).map(([k, t]) => `${t}: <b>${r.counts[k]}</b>`).join("<br>")}</p>
+    ${Object.keys(label)
+      .filter((k) => r.counts[k])
+      .map((k) => `<details class="fold"><summary>${label[k]} (${r.counts[k]})</summary><ul class="small">${r.rows.filter((x) => x.status === k).slice(0, 300).map((x) => `<li>${esc(x.title)} · ${kr(x.price_ore)} · <span class="muted">${esc(x.reason)}</span></li>`).join("")}</ul></details>`)
+      .join("")}
+    <p class="hint">Vinteds export visar inte vilka som är sålda. Annonser som sålts men inte finns i Verksamheten kommer med, så hoppa över dem i Låda för låda.</p>
+    <button id="l-vinted-apply" type="button" class="primary big" ${n ? "" : "disabled"}>Lägg ${n} i Låda för låda</button>
+  </div>`;
+}
+
+async function applyVinted() {
+  const r = await run(() => inv("import_vinted_listings", { listings: state.vintedPick, dry_run: false }));
+  if (!r) return;
+  $("l-vinted").innerHTML = "";
+  status(`✓ ${r.added} Vinted-annonser väntar i Låda för låda nedan`);
+  loadBoxes();
+}
+
 // ---------- import ----------
 async function loadImport() {
   loadBoxes();
@@ -782,6 +824,9 @@ export function setupLager(deps) {
     if (e.target.id === "l-ads-apply") applyAppAds();
     if (e.target.id === "l-ads-place") openLager("items", { filter: "saknar_plats" });
   });
+  $("l-vinted-file").addEventListener("change", pickVintedFile);
+  $("l-vinted").addEventListener("change", (e) => e.target.id === "l-vinted-schleich" && previewVinted(e.target.checked));
+  $("l-vinted").addEventListener("click", (e) => e.target.id === "l-vinted-apply" && applyVinted());
   $("l-import-file").addEventListener("change", pickImportFile);
   $("l-import-preview").addEventListener("click", (e) => e.target.id === "l-import-apply" && applyImport());
   $("l-boxes-q").addEventListener("input", () => {
