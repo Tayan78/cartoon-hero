@@ -555,6 +555,21 @@ async function applyAppAds() {
   status(`✓ ${created} exemplar skapade, ${linked} kopplade till annonser${warnings.length ? ` · ⚠️ ${warnings.length} varningar` : ""}`);
 }
 
+// Övriga Tradera-annonser (skapade utanför appen) till Låda för låda.
+async function importTradera() {
+  const pre = await run(() => inv("import_tradera_listings"), "Räknar dina Tradera-annonser…");
+  if (!pre) return;
+  if (!pre.new_listings) {
+    status(pre.without_items ? `${pre.without_items} annonser väntar redan nedan.` : "Alla dina aktiva Tradera-annonser har exemplar.");
+    return loadBoxes();
+  }
+  if (!confirm(`${pre.new_listings} aktiva Tradera-annonser saknar exemplar. Lägga dem i Låda för låda?`)) return;
+  const r = await run(() => inv("import_tradera_listings", { dry_run: false }), "Hämtar…");
+  if (!r) return;
+  status(`✓ ${r.added} annonser väntar nedan. Bekräfta antal och låda för var och en.`);
+  loadBoxes();
+}
+
 // ---------- import ----------
 async function loadImport() {
   loadBoxes();
@@ -607,7 +622,7 @@ async function loadBoxes() {
   if (!r) return;
   $("l-boxes").innerHTML =
     r.listings
-      .slice(0, 100)
+      .slice(0, 300)
       .map((l) => `<div class="home-card" data-box="${l.id}"><b>${esc(l.title ?? l.external_id)}</b><br><span class="muted small">${esc(l.channel)} ${esc(l.external_id)} · ${kr(l.price_ore)}</span>
         <div class="l-row"><input data-bcount type="number" inputmode="numeric" min="1" max="50" value="1" aria-label="Antal exemplar"><input data-bloc placeholder="Plats" autocapitalize="characters" aria-label="Plats"><button type="button" class="primary" data-bsave="${l.id}">Bekräfta</button></div></div>`)
       .join("") || `<p class="hint">Alla aktiva annonser har exemplar.</p>`;
@@ -740,6 +755,7 @@ export function setupLager(deps) {
   });
 
   $("l-ads-preview").addEventListener("click", previewAppAds);
+  $("l-trad").addEventListener("click", importTradera);
   $("l-ads").addEventListener("click", (e) => {
     if (e.target.id === "l-ads-apply") applyAppAds();
     if (e.target.id === "l-ads-place") openLager("items", { filter: "saknar_plats" });

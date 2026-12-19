@@ -67,6 +67,11 @@ som publicerats från appen blir ett exemplar med titel, modell, första bilden 
 - Exemplaren får ingen plats. De syns under filtret Saknar plats.
 - Hämtningen kan köras igen: en annons blir aldrig två exemplar.
 
+**Övriga Tradera-annonser** (skapade utanför appen): knappen "Hämta övriga
+Tradera-annonser" lägger dina aktiva annonser utan exemplar i Låda för låda.
+Där bekräftar du antal och låda, så skapas exemplaren i INGÅENDE-LAGER-2026 och
+kopplas. Sålda och annonser som redan har exemplar tas inte med.
+
 ## Regler som garanteras i workern
 
 - **Kostnad i hela ören.** Partiets kostnad delas jämnt. Resten går till de första
