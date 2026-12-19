@@ -689,16 +689,16 @@ async function confirmBox(id) {
 }
 
 // Alla på en gång, ett exemplar per annons och utan låda. Platsen ges senare under
-// Lager → Saknar plats. Ett anrop per annons, så att varje svar är litet.
+// Lager → Saknar plats. Högst 50 annonser per anrop.
 async function confirmAllBoxes() {
   const ids = [...(state.boxes ?? [])];
   if (!ids.length || !confirm(`Lägga in ${ids.length} annonser med 1 exemplar var och utan låda? Annonser med flera figurer kan du rätta efteråt.`)) return;
   let done = 0;
-  for (const id of ids) {
-    status(`Lägger in ${done + 1} av ${ids.length}…`);
+  for (let i = 0; i < ids.length; i += 50) {
+    status(`Lägger in ${Math.min(i + 50, ids.length)} av ${ids.length}…`);
     try {
-      const r = await inv("import_create_items", { listing_id: id, count: 1 });
-      if (!r.repeated) done++;
+      const r = await inv("import_create_all", { listing_ids: ids.slice(i, i + 50) });
+      if (!r.repeated) done += r.created;
     } catch (err) {
       status(`⚠️ Stannade efter ${done} av ${ids.length}: ${err.message}. Tryck igen, inget blir dubbelt.`);
       return loadBoxes();
