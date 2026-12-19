@@ -214,3 +214,64 @@ test("Lägg in alla: 50 annonser per anrop, ett exemplar var, utan låda och uta
   assert.ok(items.every((i) => i.channels === "tradera" && i.cost_source === "okänd"));
   assert.ok(items.some((i) => i.model_number === "13759"));
 });
+
+// En minimal zip-skrivare för testet (CRC kontrolleras inte av läsaren).
+async function makeZip(files) {
+  const { deflateRawSync } = await import("node:zlib");
+  const local = [];
+  const central = [];
+  let offset = 0;
+  for (const [name, text, deflate] of files) {
+    const raw = Buffer.from(text);
+    const data = deflate ? deflateRawSync(raw) : raw;
+    const n = Buffer.from(name);
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(deflate ? 8 : 0, 8); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(n.length, 26);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(deflate ? 8 : 0, 10); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(offset, 42);
+    local.push(h, n, data);
+    central.push(c, n);
+    offset += h.length + n.length + data.length;
+  }
+  const cd = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  return new Blob([...local, cd, end]);
+}
+
+test("Vinted-bilder: zip läses bit för bit, första bilden per annons, bara exemplar utan bild", async () => {
+  const { zipEntries, readEntry, vintedPhotos } = await import("../public/zip-read.js");
+  const zip = await makeZip([
+    ["tayan78/listings/index.html", "<html>", true],
+    ["tayan78/listings/photos/123456789/20.jpeg", "andra", false],
+    ["tayan78/listings/photos/123456789/3.jpeg", "första", true],
+    ["tayan78/listings/photos/555555555/1.jpeg", "inte efterfrågad", false],
+    ["tayan78/messages/köpare.txt", "privat", true],
+  ]);
+  const entries = await zipEntries(zip);
+  assert.equal(entries.length, 5);
+  const photos = vintedPhotos(entries, ["123456789", "987654321"]);
+  assert.deepEqual([...photos.keys()], ["123456789"]);
+  assert.equal(await (await readEntry(zip, photos.get("123456789"))).text(), "första", "lägst nummer, och deflate packas upp");
+  assert.equal(await (await readEntry(zip, entries[1])).text(), "andra", "lagrad fil läses rakt av");
+
+  const { vintedImage } = await import("../worker/src/inventory-ads.js");
+  const db = seed();
+  await inv(db, { op: "import_vinted_listings", listings: [{ external_id: "123456789", title: "Schleich häst", created: "2024-01-01" }, { external_id: "222222222", title: "Schleich ko", created: "2024-01-01" }], dry_run: false });
+  const ops = (await import("../worker/src/inventory-import.js")).IMPORT_OPS;
+  const ids = (await inventory(db, { op: "import_boxes" }, NOW, ops)).listings.map((l) => l.id);
+  await inventory(db, { op: "import_create_all", listing_ids: ids }, NOW, ops);
+  db.sqlite.prepare("UPDATE inventory_items SET image = 'https://bilder.test/egen.jpg' WHERE title = 'Schleich ko'").run();
+  assert.deepEqual((await inv(db, { op: "vinted_image_targets" })).external_ids, ["123456789"], "exemplar med bild lämnas i fred");
+  const puts = [];
+  const put = async (key, image) => (puts.push([key, image]), key);
+  const call = (body) => inventory(db, { image_base: "https://bilder.test", ...body }, NOW, { vinted_image: (d, b, now) => vintedImage(d, b, now, put) });
+  const r = await call({ op: "vinted_image", external_id: "123456789", image: "data:image/jpeg;base64,AA==" });
+  assert.equal(r.updated, 1);
+  assert.equal(r.image, "https://bilder.test/inv/vinted/123456789.jpg");
+  assert.equal((await call({ op: "vinted_image", external_id: "123456789", image: "x" })).updated, 0, "andra gången laddas inget upp");
+  assert.equal((await call({ op: "vinted_image", external_id: "222222222", image: "x" })).updated, 0);
+  assert.equal(puts.length, 1);
+  assert.equal(db.sqlite.prepare("SELECT image FROM inventory_items WHERE title = 'Schleich ko'").get().image, "https://bilder.test/egen.jpg");
+  assert.deepEqual((await inv(db, { op: "vinted_image_targets" })).external_ids, []);
+});
