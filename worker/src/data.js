@@ -10,12 +10,25 @@ import { purchases } from "./purchases.js";
 import { books } from "./books.js";
 import { inventory } from "./inventory.js";
 import { IMPORT_OPS } from "./inventory-import.js";
-import { APP_ADS_OPS, vintedImage } from "./inventory-ads.js";
+import { APP_ADS_OPS, traderaImage, vintedImage } from "./inventory-ads.js";
+import { traderaGet } from "../../lib/tradera.js";
 import { campaigns } from "./campaigns.js";
 import { catalog } from "./catalog.js";
 import { figrefs } from "./figrefs.js";
 import { site } from "./site.js";
 import { addUsage, competitors, dashboard, productStats, recordRun, weekStats } from "./monitor.js";
+
+// Första bilden i en egen Tradera-annons (annonsdetaljen, GET /v4/items/{id}).
+async function traderaFirstImage(env, id) {
+  const item = await traderaGet(`/v4/items/${id}`);
+  await addUsage(env.DB, { tradera_item: 1 }).catch(() => {});
+  const links = [...(item?.imageLinks ?? item?.ImageLinks ?? []), ...(item?.detailedImageLinks ?? []).map((l) => l?.url)];
+  const url = links.find((u) => typeof u === "string" && /^https:\/\//.test(u));
+  if (!url) return null;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Bilden kunde inte hämtas från Tradera (${res.status})`);
+  return new Uint8Array(await res.arrayBuffer());
+}
 
 export const LISTING_COLUMNS = [
   "id", "seller", "seller_id", "title", "model_number", "number_source", "type", "status", "price",
@@ -282,6 +295,7 @@ export async function handleData(request, env, path, extra = {}) {
             ...IMPORT_OPS,
             ...APP_ADS_OPS,
             vinted_image: (db, b, now) => vintedImage(db, b, now, (key, image) => putImage(env, key, dataUrlBytes(image))),
+            tradera_image: (db, b, now) => traderaImage(db, b, now, (id) => traderaFirstImage(env, id), (key, bytes) => putImage(env, key, bytes)),
           })) });
     if (path === "/data/market") return Response.json({ ok: true, ...(await marketStats(env.DB, body)) });
     if (path === "/data/needs-detail") return Response.json({ ok: true, ...(await needsDetail(env.DB, body)) });

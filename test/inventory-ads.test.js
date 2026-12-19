@@ -275,3 +275,28 @@ test("Vinted-bilder: zip läses bit för bit, första bilden per annons, bara ex
   assert.equal(db.sqlite.prepare("SELECT image FROM inventory_items WHERE title = 'Schleich ko'").get().image, "https://bilder.test/egen.jpg");
   assert.deepEqual((await inv(db, { op: "vinted_image_targets" })).external_ids, []);
 });
+
+test("Tradera-bilder: första bilden ur annonsen kopieras till exemplar utan bild", async () => {
+  const { traderaImage } = await import("../worker/src/inventory-ads.js");
+  const ops = (await import("../worker/src/inventory-import.js")).IMPORT_OPS;
+  const db = seed();
+  await inv(db, { op: "import_tradera_listings", dry_run: false });
+  const ids = (await inventory(db, { op: "import_boxes" }, NOW, ops)).listings.map((l) => l.id);
+  await inventory(db, { op: "import_create_all", listing_ids: ids }, NOW, ops);
+  const targets = (await inv(db, { op: "tradera_image_targets" })).external_ids;
+  assert.ok(targets.length >= 1);
+  const fetched = [];
+  const puts = [];
+  const call = (body, image = new Uint8Array([1, 2, 3])) =>
+    inventory(db, { image_base: "https://bilder.test", ...body }, NOW, {
+      tradera_image: (d, b, now) => traderaImage(d, b, now, async (id) => (fetched.push(id), image), async (key, bytes) => (puts.push([key, bytes.length]), key)),
+    });
+  const [first, ...rest] = targets;
+  const r = await call({ op: "tradera_image", external_id: first });
+  assert.equal(r.image, `https://bilder.test/inv/tradera/${first}.jpg`);
+  assert.equal((await call({ op: "tradera_image", external_id: first })).updated, 0, "redan klar: ingen ny hämtning");
+  assert.equal(fetched.length, 1);
+  if (rest.length) assert.deepEqual(await call({ op: "tradera_image", external_id: rest[0] }, null), { updated: 0, no_image: true });
+  assert.ok(!(await inv(db, { op: "tradera_image_targets" })).external_ids.includes(first));
+  assert.deepEqual(puts, [[`inv/tradera/${first}.jpg`, 3]]);
+});

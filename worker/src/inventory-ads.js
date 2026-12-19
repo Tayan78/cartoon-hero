@@ -246,50 +246,63 @@ async function importVintedListings(db, body, now) {
   return { counts, added: fresh.length };
 }
 
-// Bilder ur Vinteds dataexport. Appen läser zip-filen i telefonen och skickar bara den
-// första bilden för annonser vars exemplar saknar bild. Befintliga bilder skrivs aldrig över.
-const imageless = (db, externalId) =>
+// Bilder till exemplar som saknar bild, från annonsen de är kopplade till.
+// Vinted: appen läser zip-filen i telefonen och skickar bara första bilden.
+// Tradera: workern hämtar första bilden ur annonsen (Traderas API) och kopierar den.
+// Befintliga bilder skrivs aldrig över.
+const imageless = (db, channel, externalId) =>
   all(
     db,
     `SELECT DISTINCT i.id, i.purchase_id FROM inv_listings l
        JOIN inv_listing_items x ON x.listing_id = l.id
        JOIN inventory_items i ON i.id = x.item_id
-      WHERE l.channel = 'vinted' AND l.account = '' AND l.external_id = ?1 AND i.image IS NULL`,
+      WHERE l.channel = ?1 AND l.account = '' AND l.external_id = ?2 AND i.image IS NULL`,
+    channel,
     externalId,
   );
 
-async function vintedImageTargets(db) {
+const imageTargets = (channel) => async (db) => {
   const rows = await all(
     db,
     `SELECT DISTINCT l.external_id FROM inv_listings l
        JOIN inv_listing_items x ON x.listing_id = l.id
        JOIN inventory_items i ON i.id = x.item_id
-      WHERE l.channel = 'vinted' AND l.account = '' AND i.image IS NULL`,
+      WHERE l.channel = ?1 AND l.account = '' AND i.image IS NULL`,
+    channel,
   );
   return { external_ids: rows.map((r) => r.external_id) };
-}
+};
 
-export async function vintedImage(db, body, now, putImage) {
+// getBytes() hämtar bilden först när det är klart att den behövs.
+async function setListingImage(db, body, now, channel, getBytes, putImage) {
   const id = String(body.external_id ?? "");
-  if (!/^\d{5,}$/.test(id)) throw new Error("Ogiltigt annons-ID");
-  const items = await imageless(db, id);
+  if (!/^\d{1,20}$/.test(id)) throw new Error("Ogiltigt annons-ID");
+  const items = await imageless(db, channel, id);
   if (!items.length) return { updated: 0 };
-  const key = await putImage(`inv/vinted/${id}.jpg`, body.image);
+  const bytes = await getBytes(id);
+  if (!bytes) return { updated: 0, no_image: true };
+  const key = await putImage(`inv/${channel}/${id}.jpg`, bytes);
   const url = `${String(body.image_base ?? "").replace(/\/$/, "")}/${key}`;
   await db.batch(
     items.flatMap((it) => [
       db.prepare("UPDATE inventory_items SET image = ?2, updated_at = ?3 WHERE id = ?1 AND image IS NULL").bind(it.id, url, now),
       db
-        .prepare("INSERT INTO inventory_events (at, item_id, purchase_id, kind, old_value, new_value, reason, source, ref) VALUES (?1, ?2, ?3, 'ändrad', NULL, ?4, 'bild från Vinteds export', 'import', ?5)")
-        .bind(now, it.id, it.purchase_id, url, id),
+        .prepare("INSERT INTO inventory_events (at, item_id, purchase_id, kind, old_value, new_value, reason, source, ref) VALUES (?1, ?2, ?3, 'ändrad', NULL, ?4, ?5, 'import', ?6)")
+        .bind(now, it.id, it.purchase_id, url, channel === "vinted" ? "bild från Vinteds export" : "bild från Tradera-annonsen", id),
     ]),
   );
   return { updated: items.length, image: url };
 }
 
+export const vintedImage = (db, body, now, putImage) => setListingImage(db, body, now, "vinted", async () => body.image, putImage);
+
+// fetchImage(id) → bildens bytes (eller null om annonsen saknar bild).
+export const traderaImage = (db, body, now, fetchImage, putImage) => setListingImage(db, body, now, "tradera", fetchImage, putImage);
+
 export const APP_ADS_OPS = {
   import_app_ads: importAppAds,
   import_tradera_listings: importTraderaListings,
   import_vinted_listings: importVintedListings,
-  vinted_image_targets: vintedImageTargets,
+  vinted_image_targets: imageTargets("vinted"),
+  tradera_image_targets: imageTargets("tradera"),
 };

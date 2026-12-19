@@ -89,6 +89,11 @@ skrivs aldrig över. Bilden skalas ned till högst 1200 px och sparas i R2 som
 `inv/vinted/<annons-ID>.jpg` (samma dygns- och lagringsspärrar som annonsbilderna).
 Inget annat ur exporten lämnar telefonen.
 
+**Bilder från Tradera**: för Tradera-exemplar utan bild hämtar workern annonsdetaljen
+(`GET /v4/items/{id}`, räknas i användningen som `tradera_item`), tar första bilden och
+kopierar den till R2 som `inv/tradera/<annons-ID>.jpg`, så den finns kvar när annonsen
+är borta. Samma regler: bara exemplar utan bild, inget skrivs över.
+
 ## Regler som garanteras i workern
 
 - **Kostnad i hela ören.** Partiets kostnad delas jämnt. Resten går till de första
