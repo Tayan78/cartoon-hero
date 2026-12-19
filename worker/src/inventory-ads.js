@@ -194,4 +194,56 @@ async function importTraderaListings(db, body, now) {
   return { without_items: rows.length, added: fresh.length };
 }
 
-export const APP_ADS_OPS = { import_app_ads: importAppAds, import_tradera_listings: importTraderaListings };
+// Vinteds dataexport (index.html, "Annonser"): appen läser filen i telefonen och skickar
+// annons-ID, rubrik, pris och datum. Exporten säger inte vilka som är sålda, så de
+// stäms av mot dina Vinted-försäljningar i Verksamheten (samma rubrik, såld efter att
+// annonsen lades upp). Varje försäljning räknas bara mot en annons.
+async function importVintedListings(db, body, now) {
+  const input = (Array.isArray(body.listings) ? body.listings : []).slice(0, 2000);
+  const known = new Set((await all(db, "SELECT external_id FROM inv_listings WHERE channel = 'vinted' AND account = ''")).map((r) => r.external_id));
+  // Försäljningar ur exportens Beställningar (om filen valts), annars Verksamheten.
+  const given = Array.isArray(body.sold) ? body.sold.slice(0, 5000) : null;
+  const sales = given
+    ? given.map((x, i) => ({ id: `e${i}`, sold_at: String(x.sold_at ?? ""), title: String(x.title ?? "") })).sort((a, b) => a.sold_at.localeCompare(b.sold_at))
+    : await all(db, "SELECT id, sold_at, title FROM sales WHERE platform = 'vinted' ORDER BY sold_at");
+  const usedSale = new Set();
+  const seen = new Set();
+  const rows = [];
+  const sorted = [...input].sort((a, b) => String(a.created ?? "").localeCompare(String(b.created ?? "")));
+  for (const l of sorted) {
+    const id = String(l.external_id ?? "").trim();
+    const row = { external_id: id, title: String(l.title ?? "").slice(0, 200), price_ore: Number.isFinite(l.price_ore) ? Math.round(l.price_ore) : null, created: String(l.created ?? "").slice(0, 10) || null };
+    if (!/^\d{5,}$/.test(id) || seen.has(id)) {
+      rows.push({ ...row, status: "fel", reason: seen.has(id) ? "dubblett i filen" : "annons-ID saknas" });
+      continue;
+    }
+    seen.add(id);
+    if (known.has(id)) {
+      rows.push({ ...row, status: "finns", reason: "finns redan i lagret" });
+      continue;
+    }
+    const sale = sales.find((s) => !usedSale.has(s.id) && norm(s.title) === norm(row.title) && (!row.created || s.sold_at >= row.created));
+    if (sale) {
+      usedSale.add(sale.id);
+      rows.push({ ...row, status: "såld", reason: `såld ${sale.sold_at} enligt ${given ? "Vinteds beställningar" : "Verksamheten"}` });
+      continue;
+    }
+    rows.push({ ...row, status: "ny", reason: "läggs i Låda för låda" });
+  }
+  const counts = {};
+  for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
+  if (body.dry_run !== false) return { counts, rows, sold_source: given ? "export" : "verksamheten" };
+  const fresh = rows.filter((r) => r.status === "ny");
+  const stmts = fresh.map((r) =>
+    db
+      .prepare(
+        `INSERT INTO inv_listings (channel, account, external_id, title, price_ore, url, status, first_published_at, checked_at, created_at, updated_at)
+         VALUES ('vinted', '', ?1, ?2, ?3, ?4, 'aktiv', ?5, ?6, ?6, ?6) ON CONFLICT (channel, account, external_id) DO NOTHING`,
+      )
+      .bind(r.external_id, r.title || null, r.price_ore, `https://www.vinted.se/items/${r.external_id}`, r.created, now),
+  );
+  for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+  return { counts, added: fresh.length };
+}
+
+export const APP_ADS_OPS = { import_app_ads: importAppAds, import_tradera_listings: importTraderaListings, import_vinted_listings: importVintedListings };

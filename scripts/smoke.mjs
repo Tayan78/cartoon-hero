@@ -314,6 +314,14 @@ await page.click("#l-boxes-all").catch((e) => fail(`Lägg in alla utan låda gå
 await waitText("#l-status", /2 exemplar skapade utan låda/, "Lägg in alla utan låda skapar inte exemplar");
 await page.click("#l-boxes #l-ads-place");
 await waitText("#l-items", /Schleich kalv 13798/, "exemplaren utan låda syns inte under Saknar plats");
+// Vinteds dataexport (syntetisk index.html) → Låda för låda.
+await page.click('#l-tabs [data-panel="import"]');
+const cell = (id, title, brand) => `<div class="cell" itemscope><div class="cell-header" itemprop="title"> ${title} </div><span itemprop="brand">${brand}</span><span itemprop="created_at">2026-01-02 10:00:00 +0100</span><span itemprop="order_value">60.0 SEK</span><a href="photos/${id}/1.webp"></a></div>`;
+await page.setInputFiles("#l-vinted-file", { name: "index.html", mimeType: "text/html", buffer: Buffer.from(`<html><body>${cell("6000000001", "Schleich gris 13782", "Schleich")}${cell("6000000002", "Barnbok", "")}</body></html>`) });
+await waitText("#l-vinted", /2 annonser i filen, varav 1 Schleich/, "Vinted-exporten läses inte");
+await page.click("#l-vinted-apply");
+await waitText("#l-status", /1 Vinted-annonser väntar/, "Vinted-annonserna läggs inte i Låda för låda");
+await waitText("#l-boxes", /Schleich gris 13782/, "Vinted-annonsen syns inte i Låda för låda");
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer
 // men aldrig stoppa starten.

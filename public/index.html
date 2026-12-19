@@ -615,6 +615,10 @@
         <p class="hint">Allt du publicerat från appen (Tradera API och ProLister) blir exemplar med titel, modell, bild och inköp. Sålda annonser hoppas över. Exemplaren får ingen plats än, den ger du dem under Lager → Saknar plats.</p>
         <button id="l-ads-preview" type="button" class="secondary big">Visa vad som hämtas</button>
         <div id="l-ads"></div>
+        <h3>Vinteds dataexport</h3>
+        <p class="hint">Begär ut dina uppgifter hos Vinted och packa upp zip-filen. Välj index.html med Annonser och gärna även den med Beställningar (båda på en gång går bra). Dina annonser läggs i Låda för låda nedan, sålda hoppas över. Köparnas namn läses aldrig.</p>
+        <label class="secondary big l-file">📄 Välj index.html från Vinted<input id="l-vinted-file" type="file" accept=".html,.htm,text/html" multiple hidden></label>
+        <div id="l-vinted"></div>
         <h3>Exportfil från Tradera och Vinted</h3>
         <p class="hint">Läs in exporten från Tradera och Vinted (xlsx). Först visas vad som skulle hända. Inget sparas förrän du trycker Importera.</p>
         <label class="secondary big l-file">📄 Välj exportfil<input id="l-import-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>

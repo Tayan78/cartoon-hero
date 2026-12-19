@@ -74,6 +74,13 @@ kopplas. Sålda och annonser som redan har exemplar tas inte med.
 Lådan är valfri. "Lägg in alla utan låda" skapar ett exemplar per annons utan plats;
 platsen ges senare under Lager → Saknar plats.
 
+**Vinteds dataexport** (index.html ur zip-filen från Vinted): läses i telefonen
+(`public/vinted-export.js`). Annonserna, som standard bara Schleich, läggs i Låda för
+låda. Annonserna säger inte vilka som är sålda. Väljs även exportens Beställningar
+stäms de av mot dina slutförda försäljningar där (samma rubrik, såld efter uppladdning,
+avbrutna räknas inte, köparens namn läses aldrig). Annars används Vinted-försäljningarna
+i Verksamheten.
+
 ## Regler som garanteras i workern
 
 - **Kostnad i hela ören.** Partiets kostnad delas jämnt. Resten går till de första
