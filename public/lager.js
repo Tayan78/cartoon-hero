@@ -84,6 +84,30 @@ function setPanel(name) {
   ({ items: loadItems, count: restoreCount, orders: loadOrders, tasks: loadTasks, batches: loadBatches, import: loadImport })[name]?.();
 }
 
+// Bundet kapital och takt (Etapp 4). Okänd kostnad visas som antal, aldrig som 0 kr.
+const pct = (v) => `${Number(v).toLocaleString("sv-SE")} %`;
+const krRound = (ore) => `${Math.round(ore / 100).toLocaleString("sv-SE")} kr`;
+export function ecoLine(e) {
+  if (!e) return "";
+  const a = e.tied.available;
+  const r = e.tied.reserved;
+  const unknown = a.unknown_items + r.unknown_items;
+  const parts = [
+    `<b>Bundet kapital ${krRound(e.tied_ore)}</b>`,
+    `tillgängligt ${krRound(a.known + a.estimated)}`,
+    r.known + r.estimated ? `reserverat ${krRound(r.known + r.estimated)}` : "",
+    a.estimated + r.estimated ? `varav uppskattat ${krRound(a.estimated + r.estimated)}` : "",
+    unknown ? `${unknown} exemplar med okänd kostnad` : "",
+  ].filter(Boolean);
+  const pace = [
+    e.cost_coverage != null ? `kostnad känd för ${pct(e.cost_coverage)}` : "",
+    e.sell_through_30d != null ? `försäljningsgrad 30 d ${pct(e.sell_through_30d)} (${e.sold_30d} st)` : "",
+    e.stock_age_days != null ? `lagerålder ${e.stock_age_days} d (median)` : "",
+    e.listing_age_days != null ? `annonsålder ${e.listing_age_days} d` : "",
+  ].filter(Boolean);
+  return `${parts.join(" · ")}<br>${pace.join(" · ")}`;
+}
+
 // Startsidan: vad som kräver åtgärd. Döljs helt tills lagret är aktiverat.
 export async function renderHomeLager() {
   const card = $("h-lager");
@@ -102,6 +126,7 @@ export async function renderHomeLager() {
       ["unpub", d.unpublished, "exemplar ej publicerat", "exemplar ej publicerade", "items:opublicerat"],
     ].filter((r) => r[1]);
     $("h-lager-note").textContent = `${d.in_stock} i lager`;
+    $("h-lager-eco").innerHTML = ecoLine(d.economy);
     $("h-lager-rows").innerHTML = rows.length
       ? rows.map(([k, n, one, many, go]) => `<span class="hc-row todo${k === "risk" ? " l-risk" : ""}" data-go="${go}">${n} ${n === 1 ? one : many}</span>`).join("")
       : `<span class="muted">Inget att göra i lagret.</span>`;

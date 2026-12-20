@@ -755,6 +755,7 @@ async function dashboard(db, body, now) {
     one(db, "SELECT COUNT(*) AS n FROM inventory_items WHERE status IN ('i_lager', 'saknas', 'retur')"),
   ]);
   return {
+    economy: await economy(db, now),
     risk: risk.n,
     to_pack: pack.n,
     no_location: noLoc.n,
@@ -763,6 +764,61 @@ async function dashboard(db, body, now) {
     unpublished: unpub.n,
     in_stock: received.n,
     checked: Object.fromEntries(checked.map((c) => [c.channel, c.at])),
+  };
+}
+
+// Bundet kapital och takt: kostnaden för det som ligger i lagret, uppdelat på tillgängligt och
+// reserverat, och på känd (fördelad), uppskattad (preliminär, partiet inte stängt) och okänd.
+// Lagerålder från mottagandet, annonsålder från första publiceringen, försäljningsgrad = sålda
+// exemplar senaste 30 dagarna / (sålda + osålda i lager; reserverade räknas som sålda).
+async function economy(db, now) {
+  const since = new Date(Date.parse(now) - 30 * 864e5).toISOString();
+  const median = (xs) => {
+    if (!xs.length) return null;
+    const v = xs.map(Number).sort((a, b) => a - b);
+    const m = Math.floor(v.length / 2);
+    return Math.round(v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2);
+  };
+  const [stock, sold, ages, listingAges] = await Promise.all([
+    all(
+      db,
+      `SELECT CASE WHEN r.order_id IS NULL THEN 'available' ELSE 'reserved' END AS part,
+              CASE WHEN i.cost_ore IS NULL THEN 'unknown' WHEN i.cost_source = 'fördelad' THEN 'known' ELSE 'estimated' END AS kind,
+              COUNT(*) AS n, COALESCE(SUM(i.cost_ore), 0) AS ore
+       FROM inventory_items i LEFT JOIN inv_reservations r ON r.item_id = i.id AND r.released_at IS NULL
+       WHERE i.status IN ('i_lager', 'saknas', 'retur') GROUP BY 1, 2`,
+    ),
+    one(
+      db,
+      `SELECT COUNT(DISTINCT x.item_id) AS n FROM inv_orders o JOIN inv_order_lines ol ON ol.order_id = o.id JOIN inv_order_line_items x ON x.line_id = ol.id
+       WHERE o.status IN ('reserverad', 'packad', 'skickad') AND o.sold_at >= ?1`,
+      since,
+    ),
+    all(db, "SELECT CAST(julianday(?1) - julianday(received_at) AS INTEGER) AS d FROM inventory_items WHERE status = 'i_lager'", now),
+    all(db, "SELECT CAST(julianday(?1) - julianday(first_published_at) AS INTEGER) AS d FROM inv_listings WHERE status = 'aktiv' AND first_published_at IS NOT NULL", now),
+  ]);
+  const tied = { available: { known: 0, estimated: 0, unknown_items: 0 }, reserved: { known: 0, estimated: 0, unknown_items: 0 } };
+  let items = 0;
+  let unsold = 0;
+  let withCost = 0;
+  for (const s of stock) {
+    items += s.n;
+    if (s.part === "available") unsold += s.n;
+    if (s.kind === "unknown") tied[s.part].unknown_items += s.n;
+    else {
+      tied[s.part][s.kind] += s.ore;
+      withCost += s.n;
+    }
+  }
+  const soldN = sold?.n ?? 0;
+  return {
+    tied_ore: tied.available.known + tied.available.estimated + tied.reserved.known + tied.reserved.estimated,
+    tied,
+    cost_coverage: items ? Math.round((1000 * withCost) / items) / 10 : null,
+    sold_30d: soldN,
+    sell_through_30d: soldN + unsold ? Math.round((1000 * soldN) / (soldN + unsold)) / 10 : null,
+    stock_age_days: median(ages.map((a) => a.d)),
+    listing_age_days: median(listingAges.map((a) => a.d)),
   };
 }
 

@@ -203,9 +203,22 @@ finns kvar under "Fotolänk" för den som vill klistra in en adress.
   och kräver en liten justering i `worker/src/inventory-import.js`.
 - Etiketterna skrivs ut via webbläsarens utskrift, utan streckkod (medvetet).
 
+## Etapp 4: ekonomi
+
+- **Verksamheten** räknar sålda figurers kostnad från exemplaret när försäljningen är kopplad
+  till lagret (Tradera via ordernumret och annonsen, Vinted-mejlen via `sales:<id>`) och alla
+  exemplarens kostnader är kända. Övriga försäljningar räknas som förut till snittet.
+  Utgående lager = allt som fanns att sälja minus det som sålts, så kronorna går jämnt ut.
+  Kortet visar hur många som fått exemplarets kostnad (täckningsgrad) och deras
+  realiserade täckningsbidrag (pris − avgift − exemplarets kostnad).
+- **Startsidans lagerkort** visar bundet kapital: tillgängligt och reserverat, varav uppskattat
+  (partiet inte stängt), och antal exemplar med okänd kostnad (aldrig 0 kr). Dessutom
+  kostnadsdatans täckningsgrad, försäljningsgrad 30 dagar (sålda / sålda + osålda; reserverade
+  räknas som sålda), lagerålder (median från mottagandet) och annonsålder (median från
+  första publiceringen).
+
 ## Fortsättning, i prioritetsordning
 
 1. **Etapp 2: kanalerna.** Klar: Tradera automatiskt, Vinted via Gmail-importen.
 2. **Etapp 3: foto.** Klar (se ovan). Platser skrivs för hand, ingen QR-skanning.
-3. **Etapp 4: ekonomi.** Koppla lagrets kostnad per exemplar till Verksamheten,
-   så att sålda figurers kostnad tas från exemplaret i stället för snittet.
+3. **Etapp 4: ekonomi.** Klar (se ovan).

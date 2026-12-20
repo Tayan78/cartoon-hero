@@ -118,6 +118,38 @@ async function salesList(db, year, fee = {}) {
   return { sales: list, sales_totals: totals };
 }
 
+// Exemplarens kostnad för försäljningar som är kopplade till lagret: Tradera via ordernumret
+// och annonsen, Vinted-mejlen via sales:<id>. Ger nyckel → { cost (kr, eller null om någon
+// kostnad är okänd), items }. Tomt om lagret inte är aktiverat.
+export async function itemCosts(db) {
+  const out = new Map();
+  let rows;
+  try {
+    rows = (
+      await db
+        .prepare(
+          `SELECT o.channel, o.external_order_id, o.source_ref, l.external_id, i.cost_ore
+           FROM inv_orders o JOIN inv_order_lines ol ON ol.order_id = o.id JOIN inv_order_line_items x ON x.line_id = ol.id
+           JOIN inventory_items i ON i.id = x.item_id LEFT JOIN inv_listings l ON l.id = ol.listing_id
+           WHERE o.status <> 'avbruten' AND ((o.channel = 'tradera' AND o.external_order_id IS NOT NULL) OR o.source_ref LIKE 'sales:%')`,
+        )
+        .all()
+    ).results;
+  } catch {
+    return out;
+  }
+  for (const r of rows) {
+    const key = r.source_ref?.startsWith("sales:") ? r.source_ref.slice(6) : `${r.external_order_id}:${r.external_id}`;
+    const c = out.get(key) ?? { ore: 0, items: 0, unknown: 0 };
+    c.items++;
+    if (r.cost_ore == null) c.unknown++;
+    else c.ore += r.cost_ore;
+    out.set(key, c);
+  }
+  for (const c of out.values()) c.cost = c.unknown ? null : Math.round(c.ore) / 100;
+  return out;
+}
+
 // Översikten för ett år: startlagret är det sparade (första året) eller förra årets
 // utgående lager. Inköpen räknas från första bokföringsåret; gammalt lager räknas inte.
 async function overview(db, year, body) {
@@ -126,6 +158,7 @@ async function overview(db, year, body) {
   if (!first || year < first) return { year, before_start: true, first_year: first ?? null };
   let opening = openings[0];
   let y = null;
+  const costs = await itemCosts(db);
   for (let yr = first; yr <= year; yr++) {
     const stored = openings.find((o) => o.year === yr);
     if (stored && yr !== first) opening = stored;
@@ -136,6 +169,10 @@ async function overview(db, year, body) {
       db.prepare("SELECT spent_at, amount FROM expenses WHERE spent_at >= ?1 AND spent_at < ?2").bind(from, to),
     ]);
     const { sales } = await salesList(db, yr, body.fee);
+    for (const s of sales) {
+      const c = costs.get(s.key);
+      if (c) s.item_cost = c.cost;
+    }
     y = bookYear({ year: yr, opening, purchases: purchases.results, expenses: expenses.results, sales });
     opening = y.closing;
   }
