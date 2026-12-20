@@ -1,6 +1,9 @@
 // Loppisskannern – fas 1: fota (1–4 vinklar) → (inköpspris) → skanna → resultatkort.
 
-import { openLager, renderHomeLager, setupLager } from "./lager.js";
+import { renderGoalsEditor, renderHome, setupGoalsEditor, setupHome } from "./home.js";
+import { inv, lagerEnabled, openLager, setupLager } from "./lager.js";
+import { hasLocalDraft } from "./receive.js";
+import { setResume } from "./resume.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -100,22 +103,39 @@ const TITLES = {
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
-const TAB_ROOTS = ["home", "capture", "groups", "hub", "ops"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "ops", market: "ops", purchases: "home", books: "home", lager: "home", campaign: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+// Menyn: Hem, Lager, Skapa (ark), Annonser, Analys. Drift och inställningar nås från
+// kugghjulet på Hem, Verksamheten och Inköp från Analys.
+const TAB_ROOTS = ["home", "lager", "groups", "hub"];
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 function markTab(name) {
-  const tab = name === "result" ? (historyIndex >= 0 ? "history" : "scan") : name in TAB_OF ? TAB_OF[name] : name;
+  const tab = name === "capture" ? (captureFrom === "groups" ? "groups" : captureFrom === "lager" ? "lager" : "home") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
 }
 function show(name) {
   if (name !== "capture") stopCamera();
   for (const v of views) $(`view-${v}`).hidden = v !== name;
   currentView = name;
+  document.body.dataset.view = name;
   $("top-title").textContent = TITLES[name] ?? "Loppisskannern";
   // Tillbaka-pilen behövs bara under en flik (resultat, granskning, inställningar …).
   $("btn-back").hidden = TAB_ROOTS.includes(name) && !(name === "capture" && ["groups", "lager"].includes(captureFrom));
   markTab(name);
-  $("btn-settings").hidden = true; // inställningarna nås från Drift
+  $("btn-settings").hidden = true; // inställningarna nås från kugghjulet på Hem
+  route(name);
   window.scrollTo(0, 0);
+}
+
+// Webbläsarens bakåtknapp och direktlänkar (#lager, #books …): varje vy får en
+// historikpost. Bakåtpilen i appen ersätter posten i stället för att lägga till en.
+let routing = false; // true medan en vy öppnas från adressen (popstate/start)
+let replaceRoute = false;
+function route(name) {
+  if (routing || location.hash === `#${name}`) return;
+  try {
+    if (replaceRoute || !history.state) history.replaceState({ view: name }, "", `#${name}`);
+    else history.pushState({ view: name }, "", `#${name}`);
+  } catch {}
+  replaceRoute = false;
 }
 
 // ---------- bilder ----------
@@ -1029,6 +1049,8 @@ $("c-next").addEventListener("click", async () => {
   try {
     await putGroup(group);
     askPersistent();
+    // Ett utkast som inte skickas direkt kan återupptas från Hem.
+    if (!group.send && !group.inv_item) setResume({ kind: "draft", id: group.id });
   } catch (err) {
     $("c-hint").textContent = `⚠️ Kunde inte spara: ${err.message}`;
     return;
@@ -1961,11 +1983,41 @@ function openSettings(message = "") {
     ? `Den här månaden (denna telefon): ${month.scans} skanningar, ${month.sek.toFixed(2).replace(".", ",")} kr. Exakt kostnad per skanning loggas i Sheet.`
     : "";
   $("s-test").textContent = message;
+  $("s-firstname").value = store.get("first_name", "");
   show("settings");
+  if (getToken()) {
+    renderGoalsEditor();
+    marketApi({ action: "dashboard" }).then(paintOpsNote).catch(() => paintOpsNote(null));
+  }
+}
+$("s-firstname").addEventListener("change", (e) => store.set("first_name", e.target.value.trim()));
+
+// Inställningar → Drift: en prick och kort status (fel och varningar från kanalerna).
+function paintOpsNote(d) {
+  if (!d) {
+    $("s-ops-note").textContent = "kanalstatus, körningar och loggar";
+    $("s-ops-dot").className = "dot";
+    return;
+  }
+  const bad = opsHealth(d).filter(([l]) => l !== "ok");
+  $("s-ops-note").textContent = bad.length ? `${bad.length} saker att titta på` : "Allt rullar";
+  $("s-ops-dot").className = `dot ${bad.some(([l]) => l === "bad") ? "bad" : bad.length ? "warn" : "ok"}`;
+}
+
+// Annonsflödet för Hem: att granska och godkända att exportera.
+async function homeListings() {
+  const res = await fetch("/api/home", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-app-token": getToken() },
+    body: JSON.stringify({ since: getSettings().budget.google_spent_at, ...backend() }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Fel ${res.status}`);
+  return data.listings ?? {};
 }
 
 $("btn-settings").addEventListener("click", () => openSettings());
-// ---------- startsidan och tillbaka-pilen ----------
+// ---------- startsidan, menyn och tillbaka-pilen ----------
 function openHome() {
   leaveHistoryCard();
   show("home");
@@ -1973,36 +2025,83 @@ function openHome() {
 }
 
 // Tillbaka går ett steg upp: granskning → annonser, kort i historiken → historik,
-// resultat → skanna, inställningar → där du var, allt annat → startsidan.
+// resultat → skanna, drift → inställningar, Analys-vyer → Analys, allt annat → Hem.
 function goBack() {
   if (currentView === "capture" && groupPhotos.length && !editingGroup && !confirm("Bilderna för den här annonsen är inte sparade. Lämna ändå?")) return;
+  replaceRoute = true;
   if (currentView === "review") return openGroups();
   if (currentView === "result") return historyIndex >= 0 ? openHistory() : show("scan");
   if (currentView === "capture") return captureFrom === "groups" ? openGroups() : captureFrom === "lager" ? openLager("photo") : openHome();
-  if (currentView === "settings" && viewBeforeSettings !== "home") return viewBeforeSettings === "ops" ? openOps() : show(viewBeforeSettings);
+  if (currentView === "settings" && !["home", "ops", "market"].includes(viewBeforeSettings)) return show(viewBeforeSettings);
+  if (currentView === "ops") return openSettings();
   if (currentView === "market") return openOps();
   if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
-  if (["bi", "lots", "seller", "models", "mydash", "site"].includes(currentView)) return openHub();
+  if (["bi", "lots", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
   if (currentView === "purchases" && purchasesFrom === "hub") return openHub();
   openHome();
 }
 
 $("btn-back").addEventListener("click", goBack);
-const TAB_OPEN = { home: openHome, capture: () => openCapture(null, "home"), groups: () => openGroups(), analytics: () => openHub(), ops: openOps };
+const leaveCapture = () => !(currentView === "capture" && groupPhotos.length && !editingGroup && !confirm("Bilderna för den här annonsen är inte sparade. Lämna ändå?"));
+const TAB_OPEN = { home: openHome, lager: () => openLager(), create: openCreate, groups: () => openGroups(), analytics: () => openHub() };
 for (const b of document.querySelectorAll("#tabbar .tab")) {
   b.addEventListener("click", () => {
-    if (currentView === "capture" && groupPhotos.length && !editingGroup && !confirm("Bilderna för den här annonsen är inte sparade. Lämna ändå?")) return;
+    if (b.dataset.tab !== "create" && !leaveCapture()) return;
     TAB_OPEN[b.dataset.tab]();
   });
 }
-$("h-go-scan").addEventListener("click", resetScan);
-$("h-go-capture").addEventListener("click", () => openCapture(null, "home"));
-$("h-todo-send").addEventListener("click", () => openGroups("send"));
-$("h-todo-review").addEventListener("click", () => openGroups("review"));
-$("h-todo-ready").addEventListener("click", () => openGroups("ready"));
-$("h-lots").addEventListener("click", () => openAnalytics("lots"));
-$("h-ops").addEventListener("click", openOps);
-$("h-purchase").addEventListener("click", () => openPurchases());
+
+// Skapa: ett ark ovanpå vyn du står i. Fliken och scrollläget ligger kvar under arket.
+const createSheet = $("create-sheet");
+function openCreate() {
+  if (createSheet.open) return;
+  createSheet.showModal();
+  $("tabbar").querySelector('[data-tab="create"]').setAttribute("aria-expanded", "true");
+  createSheet.querySelector('[data-create="photo-stock"]').focus();
+}
+createSheet.addEventListener("close", () => $("tabbar").querySelector('[data-tab="create"]').setAttribute("aria-expanded", "false"));
+const toForm = (id) => requestAnimationFrame(() => $(id)?.scrollIntoView({ block: "center" }));
+const CREATE = {
+  "photo-stock": () => openLager("photo"),
+  "photo-new": () => openCapture(null),
+  purchase: () => (openPurchases("home"), toForm("p-title")),
+  receive: () => openLager("batches"),
+  sale: () => (openBooks(), toForm("b-date")),
+  expense: () => (openPurchases("home"), toForm("e-date")),
+  scan: resetScan,
+};
+createSheet.addEventListener("click", (e) => {
+  if (e.target === createSheet) return createSheet.close(); // tryck utanför arket
+  const b = e.target.closest("[data-create]");
+  if (!b) return;
+  createSheet.close();
+  if (b.dataset.create !== "close" && leaveCapture()) CREATE[b.dataset.create]?.();
+});
+
+// Direktlänkar: #vy öppnar vyn med sin egen laddning.
+const OPEN_BY_HASH = {
+  home: openHome, lager: () => openLager(), groups: () => openGroups(), review: () => openGroups("review"), hub: () => openHub(), analytics: () => openHub(),
+  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"),
+  mydash: () => openMyDash(), site: () => openSite(), campaign: () => openCampaign("hub"), books: () => openBooks(), purchases: () => openPurchases("hub"),
+  ops: () => openOps(), settings: () => openSettings(), market: () => openMarket(), scan: () => resetScan(), result: () => resetScan(), history: () => openHistory(), capture: () => openCapture(null, "home"),
+};
+function openFromHash() {
+  const name = location.hash.slice(1);
+  const open = OPEN_BY_HASH[name] ?? OPEN_BY_HASH.home;
+  routing = true;
+  try {
+    open();
+  } finally {
+    routing = false;
+  }
+}
+window.addEventListener("popstate", () => {
+  if (createSheet.open) createSheet.close();
+  if (location.hash.slice(1) === currentView) return;
+  if (!leaveCapture()) return history.pushState({ view: currentView }, "", `#${currentView}`);
+  openFromHash();
+});
+$("s-go-ops").addEventListener("click", openOps);
 $("o-go-market").addEventListener("click", openMarket);
 $("o-go-settings").addEventListener("click", () => openSettings());
 
@@ -2013,6 +2112,7 @@ function openAnalytics(sub = "bi") {
   if (sub === "models") return openModels();
   show("bi");
   loadBi();
+  renderHomeWeek(); // marknadens vecka/månad, andel och topplista (flyttat från Hem)
 }
 
 function openOps() {
@@ -2026,40 +2126,6 @@ function meter(id, share) {
   const p = Math.max(0, Math.min(1, share));
   bar.style.width = `${Math.round(p * 100)}%`;
   bar.className = p <= 0.05 ? "empty" : p <= 0.2 ? "low" : "";
-}
-
-// Startsidan: dagens läge – vad som väntar i annonsflödet, pågående inköp, fynd
-// och om något i driften har stannat. Varje kort leder dit du ska.
-async function renderHome() {
-  const unsent = (await allGroups().catch(() => [])).length;
-  const row = (id, n, one, many, done) => {
-    $(id).textContent = n ? `${n} ${n === 1 ? one : many}` : done;
-    $(id).classList.toggle("todo", Boolean(n));
-  };
-  row("h-todo-send", unsent, "annons att skicka till AI", "annonser att skicka till AI", "Inget att skicka – fota med ＋");
-  renderHomeLots();
-  renderHomePurchase();
-  renderHomeBooks();
-  if (!getToken()) return;
-  renderHomeLager();
-  try {
-    const res = await fetch("/api/home", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-app-token": getToken() },
-      body: JSON.stringify({ since: getSettings().budget.google_spent_at, ...backend() }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `Fel ${res.status}`);
-    const l = data.listings ?? {};
-    row("h-todo-review", l.ready ?? 0, "annons att granska", "annonser att granska", "Inget att granska");
-    row("h-todo-ready", l.approved ?? 0, "godkänd att exportera", "godkända att exportera", "Inget att exportera");
-    $("h-todo-note").textContent = l.exported ? `${l.exported} exporterade totalt` : "";
-    $("h-status").textContent = "";
-  } catch (err) {
-    $("h-status").textContent = `⚠️ Kunde inte hämta annonserna: ${err.message}`;
-  }
-  renderHomeOps();
-  renderHomeWeek();
 }
 
 // Veckoligan: måndag–söndag, placering, förändring sedan i går och förra veckans resultat.
@@ -2237,47 +2303,6 @@ function renderReviewMarket(m) {
   box.replaceChildren(head, grid, ...(m.recent?.length ? [el("p", "metric-label vm-head", "Senast sålda"), list] : []));
 }
 
-
-function renderHomeLots() {
-  const d = store.get("lots_djur", null);
-  if (!d) {
-    $("h-lots-text").textContent = "Partier av Schleich-djur och smurfar – billigt per figur.";
-    $("h-lots-note").textContent = "";
-    return;
-  }
-  const deals = (d.deals ?? []).filter((l) => l.deal);
-  const auctions = (d.deals ?? []).filter((l) => l.under_max).length;
-  $("h-lots-text").textContent = `${deals.length} Köp nu-fynd · ${auctions} auktioner under budtak`;
-  $("h-lots-note").textContent = d.fetched_at ? `hämtat ${new Date(d.fetched_at).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" })}` : "";
-}
-
-function renderHomePurchase() {
-  const p = purchaseList.find((x) => x.status !== "klar" && !x.legacy) ?? purchaseList.find((x) => x.status !== "klar");
-  $("h-purchase").hidden = !p;
-  if (!p) return;
-  $("h-purchase-title").textContent = `🧾 ${p.title || "Inköp"}`;
-  const n = purchaseNumbers(p);
-  $("h-purchase-note").textContent = n.result >= 0 && n.net ? `vinst ${kr(n.result)}` : `${Math.round(n.share * 100)} % till break-even`;
-  meter("h-purchase-bar", n.share);
-  $("h-purchase-bar").className = "";
-  const t = store.get("purchase_totals", null);
-  if (t?.cost) {
-    const all = purchaseNumbers({ total_cost: t.cost, sold_revenue: t.sold_revenue, sold_count: t.sold_count });
-    $("h-purchase-total").textContent = `Alla inköp: betalt ${kr(t.cost)} · sålt för ${kr(all.net)} · ${all.result >= 0 ? "+" : "−"}${kr(Math.abs(all.result))}`;
-  } else $("h-purchase-total").textContent = "";
-}
-
-async function renderHomeOps() {
-  try {
-    const d = await marketApi({ action: "dashboard" });
-    const bad = opsHealth(d).filter(([l]) => l !== "ok");
-    $("h-ops-note").textContent = bad.length ? `⚠️ ${bad.length} saker att titta på` : "Allt rullar";
-    $("h-ops-dot").className = `dot ${bad.some(([l]) => l === "bad") ? "bad" : bad.length ? "warn" : "ok"}`;
-  } catch {
-    $("h-ops-note").textContent = "Drift";
-    $("h-ops-dot").className = "dot";
-  }
-}
 
 $("btn-settings-save").addEventListener("click", () => {
   store.set("token", $("s-token").value.trim());
@@ -3191,8 +3216,7 @@ function renderOps(d) {
       return li;
     }),
   );
-  const bad = opsHealth(d).filter(([l]) => l !== "ok").length;
-  $("h-ops-note").textContent = bad ? `⚠️ ${bad} saker att titta på` : "Allt rullar";
+  paintOpsNote(d);
 
   // Körningar: de tre senaste per typ + bevakningen.
   const runCards = Object.entries(RUN_INFO).map(([name, info]) => {
@@ -3997,24 +4021,6 @@ for (const [id, key] of [["o-salary", "books_salary"], ["o-abfixed", "books_abfi
   });
 }
 
-// Startsidan: årets resultat i korthet (från telefonens kopia, uppdateras högst var 10:e minut).
-function paintHomeBooks(o) {
-  const b = o?.book;
-  $("h-books").hidden = !b;
-  if (!b) return;
-  $("h-books-title").textContent = `📒 Verksamheten ${o.year}`;
-  $("h-books-note").textContent = `resultat ${signed(b.result)}`;
-  $("h-books-sub").textContent = `Sålt för ${kr(b.sales)} (${b.sold} st) · lager ${b.closing.item_count} st för ${kr(b.closing.value)}`;
-}
-function renderHomeBooks() {
-  const year = new Date().getFullYear();
-  const cached = store.get(overviewKey(year), null);
-  paintHomeBooks(cached);
-  if (!getToken() || (cached && Date.now() - (cached.at ?? 0) < 10 * 60 * 1000)) return;
-  fetchOverview(year).then(paintHomeBooks).catch(() => {});
-}
-$("h-books").addEventListener("click", () => openBooks());
-
 function openBooks() {
   show("books");
   const now = new Date().getFullYear();
@@ -4027,7 +4033,7 @@ function openBooks() {
   renderSales();
   loadSales();
 }
-$("h-go-books").addEventListener("click", openBooks);
+const pendingAds = async () => (await allGroups().catch(() => [])).filter((g) => g.inv_item).map((g) => ({ item: g.inv_item, upload: g.upload, error: g.uploadError || "", photos: g.photos?.length ?? 0 }));
 setupLager({
   marketApi,
   show,
@@ -4037,7 +4043,7 @@ setupLager({
     openCapture(null, item.box ? "lager" : "home");
   },
   // Bildgrupper i telefonen med lager-ID som inte är klara på servern än (fotopass i låda).
-  pendingAds: async () => (await allGroups().catch(() => [])).filter((g) => g.inv_item).map((g) => ({ item: g.inv_item, upload: g.upload, error: g.uploadError || "", photos: g.photos?.length ?? 0 })),
+  pendingAds,
 });
 
 // ---------- Ditt Tradera-konto (token login) ----------
@@ -4147,14 +4153,23 @@ function openPurchases(from = "home") {
   renderBooks();
   loadBooks();
 }
-$("h-go-purchases").addEventListener("click", openPurchases);
 
 // ---------- start ----------
 // Sist i filen, så att allt ovan är definierat.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+setupHome({
+  store, marketApi, getToken, inv, lagerEnabled, pendingAds, hasLocalDraft, ago,
+  fee: () => getSettings().platforms?.Tradera ?? {},
+  allGroups: () => allGroups(),
+  homeListings,
+  openSettings: () => openSettings(), openBooks: () => openBooks(), openOps: () => openOps(),
+  openLager: (panel, opts) => openLager(panel, opts), openGroups: (panel) => openGroups(panel), openCapture: (group) => openCapture(group, "home"),
+});
+setupGoalsEditor();
 if (!getToken()) openSettings("Välkommen! Ange ditt lösenord (APP_TOKEN) och tryck Spara.");
 else {
-  openHome();
+  if (location.hash.length > 1) openFromHash();
+  else openHome();
   retryFailed();
 }
 
@@ -4733,6 +4748,7 @@ for (const card of document.querySelectorAll("#view-hub .hub-card")) {
     if (go === "site") return openSite();
     if (go === "campaign") return openCampaign("hub");
     if (go === "purchases") return openPurchases("hub");
+    if (go === "books") return openBooks();
     openAnalytics(go);
   });
 }

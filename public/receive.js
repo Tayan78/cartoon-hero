@@ -7,6 +7,7 @@
 // (dubbeltryck, nätet bröts efter svaret) ger samma mottagning. En äldre version från en
 // annan enhet skriver aldrig över en nyare.
 import { boxCompare, columnOf, lookalikes, nextColumn, nextFree, normBox, sameBox } from "./boxes.js";
+import { clearResume, setResume } from "./resume.js";
 
 const BOX_GROUPS = [
   { key: "premium", label: "Premium", hint: "ryttare, fjordingar, samlarobjekt" },
@@ -219,6 +220,7 @@ function change(fn, { rerender = true } = {}) {
   draft.dirty = true;
   draft.paused_at = null;
   writeLocal(draft);
+  setResume({ kind: "receive", purchase_id: draft.purchase_id, receipt_id: draft.receipt_id });
   setSave("Sparat i telefonen", "local");
   scheduleSave();
   if (rerender) render();
@@ -774,6 +776,7 @@ async function confirmReceive() {
     return review();
   }
   clearLocal(draft.purchase_id);
+  clearResume((x) => x.kind === "receive" && x.purchase_id === draft.purchase_id);
   rememberColumn(columnOf(effectiveRows(draft).at(-1)?.box));
   const ids = r.created ?? [];
   const sold = r.affected_sold?.length ? ` · ${r.affected_sold.length} redan sålda fick ny kostnad` : "";

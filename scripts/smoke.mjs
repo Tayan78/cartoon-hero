@@ -11,6 +11,7 @@ import { inventory } from "../worker/src/inventory.js";
 import { IMPORT_OPS } from "../worker/src/inventory-import.js";
 import { APP_ADS_OPS } from "../worker/src/inventory-ads.js";
 import { purchases } from "../worker/src/purchases.js";
+import { books } from "../worker/src/books.js";
 
 // Lagret körs mot den riktiga logiken i en tom testdatabas (syntetiska data).
 const lagerDb = fakeD1();
@@ -79,6 +80,14 @@ const handler = async (route) => {
         { item_id: "11", title: "Schleich häst kampanj", from: 100, to: 90 },
       ] } });
     }
+    // Hem: försäljning och mål ur den riktiga logiken (testdatabasen).
+    if (body.action === "books" && ["home", "goal_save"].includes(body.op)) {
+      const { action, ...rest } = body;
+      if (globalThis.HOME_FAIL) return route.fulfill({ status: 503, json: { ok: false, error: "Databasen svarar inte" } });
+      return route.fulfill({ json: { ok: true, ...(await books(lagerDb, rest, globalThis.HOME_NOW)) } });
+    }
+    if (body.action === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ json: { ok: true, own_auth: { connected: true, expires: "2026-01-01T00:00:00Z", synced_at: "2026-01-01T00:00:00Z" } } });
+    if (body.action === "inventory" && body.op === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ status: 503, json: { ok: false, error: "D1 överbelastad" } });
     // Verksamheten: startlager och en kostnad med kvitto.
     if (body.action === "books" && body.op === "overview") {
       const book = bookYear({ year: 2027, opening: { value: 11870, item_count: 357 }, purchases: [{ bought_at: "2027-01-20", total_cost: 900, item_count: 30 }], expenses: [{ spent_at: "2027-01-05", amount: 149 }], sales: [{ sold_at: "2027-02-04", price: 4200, fee: 420, item_count: 45 }] });
@@ -112,12 +121,24 @@ await page.addInitScript(() => localStorage.setItem("token", JSON.stringify("tes
 await page.goto("http://app.local/");
 await page.waitForTimeout(800);
 
-for (const tab of ["groups", "capture", "analytics", "ops", "home"]) {
+// Skapa-arket: öppnas ovanpå vyn, raden väljer målet.
+const create = async (pg, what) => {
+  await pg.click('[data-tab="create"]');
+  await pg.click(`#create-sheet [data-create="${what}"]`, { timeout: 3000 }).catch((e) => fail(`Skapa → ${what} går inte att välja: ${e.message}`));
+  await pg.waitForTimeout(200);
+};
+// Hem → Att göra: rad för nyckel (fäller ut "Visa alla" vid behov).
+const homeTask = async (pg, go) => {
+  await pg.waitForSelector("#h-todo-rows .h2-row", { timeout: 4000 }).catch(() => {});
+  if (!(await pg.locator(`#h-todo-rows [data-go="${go}"]`).count()) && (await pg.isVisible("#h-todo-all"))) await pg.click("#h-todo-all");
+  await pg.click(`#h-todo-rows [data-go="${go}"]`, { timeout: 4000 }).catch(async (e) => fail(`Hem visar inte uppgiften ${go}: ${await pg.textContent("#h-todo").catch(() => "")}`));
+};
+for (const tab of ["groups", "lager", "analytics", "home"]) {
   await page.click(`[data-tab="${tab}"]`, { timeout: 3000 }).catch((e) => fail(`fliken ${tab} går inte att klicka: ${e.message}`));
   await page.waitForTimeout(300);
 }
 // Fota → Tillbehör: läget visar typ/pris och en förhandsrubrik utan AI.
-await page.click('[data-tab="capture"]');
+await create(page, "photo-new");
 await page.click('#c-kind [data-kind="accessory"]', { timeout: 3000 }).catch((e) => fail(`Tillbehör går inte att välja: ${e.message}`));
 await page.waitForTimeout(200);
 if (!(await page.isVisible("#c-acc"))) fail("Tillbehörspanelen syns inte");
@@ -208,20 +229,24 @@ await page.click('[data-tab="home"]');
 await page.waitForTimeout(300);
 const homeVisible = await page.isVisible("#view-home");
 if (!homeVisible) fail("Hem syns inte efter klick på fliken");
-await page.click('[data-tab="ops"]');
-await page.click("#o-go-settings", { timeout: 3000 }).catch((e) => fail(`Inställningar går inte att öppna: ${e.message}`));
+await page.click("#h-gear");
+await page.waitForTimeout(300);
+if (!(await page.isVisible("#view-settings"))) fail("Inställningar syns inte från kugghjulet");
+await page.click("#s-go-ops").catch((e) => fail(`Drift går inte att öppna från Inställningar: ${e.message}`));
+await page.waitForTimeout(300);
+if (!(await page.isVisible("#view-ops"))) fail("Drift syns inte");
+await page.click("#o-go-settings", { timeout: 3000 }).catch((e) => fail(`Inställningar går inte att öppna från Drift: ${e.message}`));
 await page.waitForTimeout(300);
 if (!(await page.isVisible("#view-settings"))) fail("Inställningar syns inte");
 // Inköp → Kostnader i verksamheten: startlagret och årets kostnader.
-await page.click('[data-tab="home"]');
-await page.click("#h-go-purchases").catch((e) => fail(`Inköp går inte att öppna: ${e.message}`));
+await create(page, "expense");
 await page.waitForTimeout(500);
 if (!/357 figurer/.test(await page.textContent("#e-opening"))) fail("startlagret syns inte under Kostnader");
 if (!/149 kr/.test(await page.textContent("#e-list"))) fail("kostnaden syns inte i listan");
 if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
 // Hem → Verksamheten: försäljningen med Tradera och en privat försäljning.
-await page.click('[data-tab="home"]');
-await page.click("#h-go-books").catch((e) => fail(`Verksamheten går inte att öppna: ${e.message}`));
+await page.click('[data-tab="analytics"]');
+await page.click('#view-hub [data-go="books"]').catch((e) => fail(`Verksamheten går inte att öppna från Analys: ${e.message}`));
 await page.waitForTimeout(500);
 if (!/sålt för 120 kr/.test(await page.textContent("#b-summary"))) fail("försäljningen summeras inte i Verksamheten");
 if ((await page.locator("#b-list .pc.private").count()) !== 1) fail("privat försäljning markeras inte");
@@ -234,10 +259,7 @@ if (process.env.SHOT2) await page.screenshot({ path: process.env.SHOT2, fullPage
 page.on("dialog", (d) => d.accept());
 const waitText = (sel, re, what) =>
   page.waitForFunction(([s, r]) => new RegExp(r).test(document.querySelector(s)?.textContent ?? ""), [sel, re.source], { timeout: 4000 }).catch(async () => fail(`${what}: ${await page.textContent(sel).catch(() => "")}`));
-await page.click('[data-tab="home"]');
-await page.waitForTimeout(400);
-if (!(await page.isVisible("#h-lager"))) fail("lagerkortet syns inte på startsidan");
-await page.click("#h-go-lager").catch((e) => fail(`Lager går inte att öppna: ${e.message}`));
+await page.click('[data-tab="lager"]').catch((e) => fail(`Lager går inte att öppna: ${e.message}`));
 await page.click('#l-tabs [data-panel="batches"]');
 await page.click("#l-new summary");
 await page.fill("#l-new-title", "Låda hästar (test)");
@@ -262,7 +284,7 @@ await waitText("#rc-inbox", /^12$/, "räknaren visar inte 12 i lådan");
 await page.waitForTimeout(300);
 await page.reload();
 await page.waitForTimeout(800);
-await page.click("#h-go-lager");
+await page.click('[data-tab="lager"]');
 await page.click('#l-tabs [data-panel="batches"]');
 await page.click("#l-batches [data-batch]");
 await waitText("[data-receive]", /Fortsätt ta emot/, "påbörjad mottagning visas inte som Fortsätt");
@@ -319,7 +341,7 @@ await page.waitForSelector('[data-found="S00002"]', { timeout: 4000 }).catch(() 
 await page.check('[data-found="S00002"]');
 await page.reload();
 await page.waitForTimeout(800);
-await page.click("#h-go-lager");
+await page.click('[data-tab="lager"]');
 await page.click('#l-tabs [data-panel="count"]');
 await page.waitForSelector('[data-found="S00002"]', { timeout: 4000 }).catch(() => fail("inventeringsutkastet överlevde inte omladdningen"));
 if (!(await page.isChecked('[data-found="S00002"]'))) fail("avbockningen i inventeringen försvann vid omladdning");
@@ -362,7 +384,7 @@ await waitText("#l-boxes", /Schleich gris 13782/, "Vinted-annonsen syns inte i L
 // Blandparti: premium, reservdelar, oräknad påse och kassation; sortera sedan ur påsen.
 await page.click('[data-tab="home"]');
 await page.waitForTimeout(300);
-await page.click("#h-go-lager");
+await page.click('[data-tab="lager"]');
 await page.click('#l-tabs [data-panel="batches"]');
 await page.click("#l-new summary");
 await page.fill("#l-new-title", "Blandlåda (test)");
@@ -436,7 +458,7 @@ await page.click('[data-rc="pause"]');
 await waitText("#l-status", new RegExp(`Pausat i ${box(1)}`), "pausen bekräftas inte");
 await page.reload();
 await page.waitForTimeout(800);
-await page.click("#h-go-lager");
+await page.click('[data-tab="lager"]');
 await page.click('#l-tabs [data-panel="batches"]');
 await page.click('#l-batches [data-batch]:has-text("Hästar, ryttare")');
 await waitText("#l-batch", new RegExp(`Påbörjad mottagning: ${box(0)} \\(15\\), ${box(1)} \\(12\\)`), "påbörjad mottagning visar inte lådorna");
@@ -457,8 +479,7 @@ await waitText("#l-status", new RegExp(`35 exemplar .* i ${box(0)}, ${box(1)}, $
 // Fotografera en låda: Hem → Väntar på fotografering → låda → Fortsätt.
 await page.click('[data-tab="home"]');
 await page.waitForTimeout(400);
-await waitText("#h-lager-rows", /lådor väntar på fotografering/, "startsidan visar inte lådor att fotografera");
-await page.click('#h-lager-rows [data-go="photo"]');
+await homeTask(page, "lager:photo");
 await waitText("#l-photo", new RegExp(`${box(0)}0 av 15 klara · 15 kvar`), "lådan syns inte i fotokön");
 await page.click(`#l-photo [data-box="${box(0)}"]`);
 await waitText("#bp", /0 av 15 klara · 15 kvar/, "lådan öppnas inte");
@@ -483,6 +504,25 @@ if (!adRow || adRow.n !== 1) fail(`bildgruppen kopplades inte till ${shot} på s
 const wide3 = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 if (wide3) fail("fotovyn ger vågrät rullning i mobilbredd");
 
+// Hem → Fortsätt: lådan återupptas efter omladdning, nästa bild går 1/15 → 2/15 utan nytt lagerexemplar.
+const stockBefore = lagerDb.sqlite.prepare("SELECT COUNT(*) AS n FROM inventory_items").get().n;
+await page.reload();
+await page.waitForTimeout(800);
+await page.click('[data-tab="home"]');
+await waitText("#h-resume-text", new RegExp(`Fortsätt fota i ${box(0)}`), "Fortsätt visar inte lådan efter omladdning");
+await waitText("#h-resume-sub", /1 av 15 klara · 14 kvar/, "Fortsätt visar inte läget i lådan");
+if (/Fotografera[^\n]*${box(0)}/.test((await page.textContent("#h-todo").catch(() => "")) ?? "")) fail("lådan i Fortsätt räknas också i fotokön");
+if (process.env.SHOT_HOME_RESUME) await page.screenshot({ path: process.env.SHOT_HOME_RESUME, fullPage: true });
+await page.click("#h-resume-go");
+await waitText("#c-hint", new RegExp(`låda ${box(0)}`), "Fortsätt öppnar inte kameran för nästa exemplar");
+await page.setInputFiles("#c-gallery", join(ROOT, "icons/icon-192.png"));
+await page.waitForFunction(() => !document.querySelector("#c-next")?.disabled, null, { timeout: 4000 }).catch(() => fail("bilden läggs inte till"));
+await page.click("#c-next");
+await waitText("#bp", /2 av 15 klara · 13 kvar/, "nästa bild räknas inte 1/15 → 2/15");
+if (lagerDb.sqlite.prepare("SELECT COUNT(*) AS n FROM inventory_items").get().n !== stockBefore) fail("fotografering från lager skapade ett nytt lagerexemplar");
+await page.click('#bp [data-pb="pause"]');
+await page.waitForTimeout(300);
+
 // En separat desktopsession ser samma läge utan telefonens lokala data.
 const desk = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 desk.on("pageerror", (e) => errors.push(e.message));
@@ -490,9 +530,9 @@ await desk.route("**/*", handler);
 await desk.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
 await desk.goto("http://app.local/");
 await desk.waitForTimeout(800);
-await desk.click("#h-go-lager");
+await desk.click('[data-tab="lager"]');
 await desk.click('#l-tabs [data-panel="photo"]');
-await desk.waitForFunction((re) => new RegExp(re).test(document.querySelector("#l-photo")?.textContent ?? ""), `${box(0)}1 av 15 klara · 14 kvar`, { timeout: 4000 }).catch(async () => fail(`datorn ser inte samma fotoläge: ${await desk.textContent("#l-photo")}`));
+await desk.waitForFunction((re) => new RegExp(re).test(document.querySelector("#l-photo")?.textContent ?? ""), `${box(0)}2 av 15 klara · 13 kvar`, { timeout: 4000 }).catch(async () => fail(`datorn ser inte samma fotoläge: ${await desk.textContent("#l-photo")}`));
 await desk.click(`#l-photo [data-box="${box(0)}"]`);
 await desk.waitForSelector("#bp", { timeout: 4000 });
 if (process.env.SHOT_DESK) await desk.screenshot({ path: process.env.SHOT_DESK, fullPage: true });
@@ -502,7 +542,7 @@ await desk.close();
 // och markeras preliminär; stallet väntar på genomgång utan att hamna i fotokön.
 await page.click('[data-tab="home"]');
 await page.waitForTimeout(300);
-await page.click("#h-go-lager");
+await page.click('[data-tab="lager"]');
 await page.click('#l-tabs [data-panel="batches"]');
 await page.click("#l-new summary");
 await page.fill("#l-new-title", "Stallparti");
@@ -529,8 +569,7 @@ await waitText("#l-status", /5 exemplar/, "stallpartiet bokas inte");
 await waitText("#l-batch", /1 stall\/fordon utan fastställd fördelning/, "partiet visar inte preliminär fördelning");
 await page.click('[data-tab="home"]');
 await page.waitForTimeout(400);
-await waitText("#h-lager-rows", /1 stall\/fordon väntar på genomgång/, "startsidan visar inte stall att gå igenom");
-await page.click('#h-lager-rows [data-go="large"]');
+await homeTask(page, "lager:large");
 await waitText("#lg-counts", /1 ej kontrollerade/, "arbetskön visar inte stallet");
 await page.click("#lg-list [data-lopen]");
 await page.fill("#lg-miss-name", "Tak");
@@ -558,11 +597,106 @@ await deskL.route("**/*", handler);
 await deskL.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
 await deskL.goto("http://app.local/");
 await deskL.waitForTimeout(800);
-await deskL.click("#h-go-lager");
+await deskL.click('[data-tab="lager"]');
 await deskL.click('#l-tabs [data-panel="large"]');
 await deskL.waitForFunction(() => /1 ej kontrollerade · 0 saknar delar · 1 klara/.test(document.querySelector("#lg-counts")?.textContent ?? ""), null, { timeout: 4000 }).catch(async () => fail(`datorn ser inte samma stallkö: ${await deskL.textContent("#l-large")}`));
 if (process.env.SHOT_LG_DESK) await deskL.screenshot({ path: process.env.SHOT_LG_DESK, fullPage: true });
 await deskL.close();
+
+// Hem i 320/390/430 och desktop: normal vy (mål, att göra, senaste försäljningar) och felvy.
+lagerDb.sqlite.exec(`INSERT INTO sales (sold_at, platform, title, price, fee, item_count, private, created_at) VALUES ('2027-01-03', 'vinted', 'Schleich häst 13811', 1850, 0, 1, 0, '2027-01-03'), ('2027-01-15', 'loppis', 'Schleich ko och kalv', 3000, 0, 2, 0, '2027-01-15');`);
+globalThis.HOME_NOW = "2027-01-18T10:00:00Z";
+const homePage = async (width, height, fail_ = false) => {
+  globalThis.HOME_FAIL = fail_;
+  const pg = await browser.newPage({ viewport: { width, height } });
+  pg.on("pageerror", (e) => errors.push(e.message));
+  await pg.route("**/*", handler);
+  await pg.addInitScript(() => {
+    localStorage.setItem("token", JSON.stringify("test"));
+    localStorage.setItem("first_name", JSON.stringify("Mattias"));
+  });
+  await pg.clock.install({ time: new Date("2027-01-18T10:00:00+01:00") });
+  await pg.goto("http://app.local/");
+  await pg.waitForTimeout(1200);
+  return pg;
+};
+for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
+  const pg = await homePage(w, h);
+  await pg.waitForFunction(() => /4\s850 kr/.test(document.querySelector("#h-sales-month")?.textContent ?? ""), null, { timeout: 4000 }).catch(async () => fail(`Hem ${w}: månadens försäljning stämmer inte: ${await pg.textContent("#h-sales-month")}`));
+  const goal = await pg.textContent("#h-sales-goal");
+  if (!/6\s000 kr · 81\s% · ▲ 1\s366 kr före plan/.test(goal)) fail(`Hem ${w}: målraden stämmer inte: ${goal}`);
+  if (!/4,85\s%/.test(await pg.textContent("#h-sales-year"))) fail(`Hem ${w}: årsraden stämmer inte`);
+  if (!/2027: 4\s850 kr av 100\s000 kr/.test(await pg.textContent("#h-sales-year"))) fail(`Hem ${w}: årets mål saknas`);
+  if (!/(Hej|God morgon), Mattias/.test(await pg.textContent("#h-greet"))) fail(`Hem ${w}: hälsningen saknar förnamnet`);
+  if (!(await pg.isVisible("#h-recent"))) fail(`Hem ${w}: senaste försäljningar syns inte`);
+  if (await pg.isVisible("#h-caught") && (await pg.isVisible("#h-todo"))) fail(`Hem ${w}: Du är ikapp visas samtidigt som uppgifter`);
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail(`Hem ${w}: vågrät rullning`);
+  // Målet och första uppgiften syns direkt i 390×844.
+  if (w === 390) {
+    const below = await pg.evaluate(() => [document.querySelector("#h-sales-goal"), document.querySelector("#h-todo:not([hidden]) .h2-row")].filter(Boolean).some((el) => el.getBoundingClientRect().bottom > window.innerHeight - document.querySelector("#tabbar").offsetHeight));
+    if (below) fail("Hem 390: målet eller första uppgiften hamnar under menyn");
+  }
+  // Menyn täcker aldrig sista raden.
+  await pg.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const covered = await pg.evaluate(() => {
+    const last = [...document.querySelectorAll("#view-home .h2-card:not([hidden]), #view-home .h2-caught:not([hidden])")].at(-1);
+    return last ? last.getBoundingClientRect().bottom > document.querySelector("#tabbar").getBoundingClientRect().top + 1 : false;
+  });
+  if (covered) fail(`Hem ${w}: menyn täcker sista kortet`);
+  await pg.evaluate(() => window.scrollTo(0, 0));
+  if (process.env.SHOT_HOME) await pg.screenshot({ path: process.env.SHOT_HOME.replace(".png", `-${w}.png`), fullPage: true });
+  if (w === 390) {
+    // Skapa-arket behåller fliken och vyn under.
+    await pg.click('[data-tab="create"]');
+    if (!(await pg.isVisible("#create-sheet"))) fail("Skapa-arket öppnas inte");
+    if (!(await pg.isVisible("#view-home"))) fail("vyn under Skapa-arket byts");
+    if (process.env.SHOT_HOME) await pg.screenshot({ path: process.env.SHOT_HOME.replace(".png", "-skapa.png") });
+    await pg.click('#create-sheet [data-create="close"]');
+    // Försäljningskortet öppnar perioden i Analys; webbläsarens bakåt går tillbaka till Hem.
+    await pg.click("#h-sales");
+    await pg.waitForTimeout(300);
+    if (!(await pg.isVisible("#view-books"))) fail("försäljningskortet öppnar inte Verksamheten");
+    await pg.goBack();
+    await pg.waitForTimeout(400);
+    if (!(await pg.isVisible("#view-home"))) fail("webbläsarens bakåt går inte till Hem");
+    // Flyttade funktioner: Marknad, Fynd, Inköp, Drift, Annonser.
+    await pg.click('[data-tab="analytics"]');
+    await pg.click('#view-hub [data-go="bi"]');
+    await pg.waitForTimeout(300);
+    if (!(await pg.isVisible("#view-bi")) || !(await pg.locator("#view-bi #h-week").count())) fail("marknadens vecka finns inte i Analys → Marknad");
+    await pg.click("#btn-back");
+    await pg.click('#view-hub [data-go="lots"]');
+    await pg.waitForTimeout(200);
+    if (!(await pg.isVisible("#view-lots"))) fail("Fynd nås inte från Analys");
+    await pg.click("#btn-back");
+    await pg.click('#view-hub [data-go="purchases"]');
+    await pg.waitForTimeout(200);
+    if (!(await pg.isVisible("#view-purchases"))) fail("Inköp och break-even nås inte från Analys");
+    await pg.close();
+    // Direktlänk.
+    const dl = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await dl.route("**/*", handler);
+    await dl.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+    await dl.goto("http://app.local/#lots");
+    await dl.waitForTimeout(600);
+    if (!(await dl.isVisible("#view-lots"))) fail("direktlänken #lots öppnar inte Fynd");
+    await dl.close();
+    continue;
+  }
+  await pg.close();
+}
+// Felvy: utloggat Tradera-konto och lagret svarar inte → fel först, aldrig "Du är ikapp!".
+{
+  const pg = await homePage(390, 844, true);
+  await pg.waitForTimeout(600);
+  const rows = await pg.textContent("#h-todo-rows").catch(() => "");
+  if (!/utloggat/.test(rows)) fail(`felvyn visar inte synkfelet först: ${rows}`);
+  if (!/Kunde inte hämta lagret/.test(rows)) fail("felvyn visar inte att lagret inte svarade");
+  if (await pg.isVisible("#h-caught")) fail("Du är ikapp visas trots fel");
+  if (process.env.SHOT_HOME) await pg.screenshot({ path: process.env.SHOT_HOME.replace(".png", "-fel.png"), fullPage: true });
+  await pg.close();
+  globalThis.HOME_FAIL = false;
+}
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer
 // men aldrig stoppa starten.

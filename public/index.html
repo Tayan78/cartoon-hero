@@ -24,72 +24,39 @@
 
   <main>
     <!-- Startsida -->
-    <section id="view-home" class="view">
-      <div class="home-card">
-        <div class="hc-head"><b>Att göra</b><span id="h-todo-note" class="muted small"></span></div>
-        <button id="h-todo-send" type="button" class="hc-row"></button>
-        <button id="h-todo-review" type="button" class="hc-row"></button>
-        <button id="h-todo-ready" type="button" class="hc-row"></button>
+    <section id="view-home" class="view home2">
+      <header class="h2-head">
+        <div class="h2-hello"><h2 id="h-greet">Hej</h2><p id="h-date" class="h2-date"></p></div>
+        <button id="h-gear" type="button" class="h2-gear" aria-label="Inställningar, drift och försäljningsmål"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      </header>
+      <button id="h-sales" type="button" class="h2-card h2-sales" aria-describedby="h-sales-legend">
+        <span class="h2-cardhead"><span id="h-sales-title" class="h2-title">Försäljning</span><span class="h2-chev" aria-hidden="true">›</span></span>
+        <span id="h-sales-month" class="h2-big">–</span>
+        <span id="h-sales-goal" class="h2-line"></span>
+        <span id="h-bar-month" class="h2-bar" role="img" aria-label=""><span class="h2-fill"></span><span class="h2-mark"></span></span>
+        <span id="h-sales-year" class="h2-line h2-small"></span>
+        <span id="h-bar-year" class="h2-bar" role="img" aria-label=""><span class="h2-fill"></span><span class="h2-mark"></span></span>
+        <span id="h-sales-stats" class="h2-stats"></span>
+        <span id="h-sales-legend" class="h2-legend">Vit markering = plan hittills i dag</span>
+      </button>
+      <div id="h-todo" class="h2-card" hidden>
+        <div class="h2-cardhead"><h3 class="h2-title">Att göra</h3><span id="h-todo-count" class="h2-muted"></span></div>
+        <div id="h-todo-rows" class="h2-rows"></div>
+        <button id="h-todo-all" type="button" class="h2-more" hidden>Visa alla</button>
       </div>
-      <div id="h-week" class="home-card" hidden>
-        <div class="hc-head"><b id="h-week-title">Veckan</b><span class="wk-headright"><span id="h-week-dates" class="muted small"></span><button id="h-week-refresh" type="button" class="chip wk-refresh" aria-label="Hämta senaste försäljningarna">↻</button></span></div>
-        <p id="h-week-refresh-status" class="muted small wk-refresh-status" hidden></p>
-        <div id="h-week-period" class="chips seg wk-tabs" role="tablist" aria-label="Period">
-          <button type="button" class="chip on" data-period="week">Vecka</button>
-          <button type="button" class="chip" data-period="month">Månad</button>
-        </div>
-        <div id="h-week-tabs" class="chips seg wk-tabs" role="tablist" aria-label="Denna eller förra">
-          <button type="button" class="chip on" data-week="0">Denna vecka</button>
-          <button type="button" class="chip" data-week="-1">Förra veckan</button>
-        </div>
-        <div class="wk-day"><div class="meter"><span id="h-week-day"></span></div><span id="h-week-day-note" class="muted small"></span></div>
-        <div class="wk-vs">
-          <div><span class="metric-label">Du</span><span id="h-week-mine" class="metric-value big-number">–</span><span id="h-week-mine-note" class="metric-note"></span></div>
-          <div><span class="metric-label">Hela marknaden</span><span id="h-week-market" class="metric-value big-number">–</span><span id="h-week-market-note" class="metric-note"></span></div>
-        </div>
-        <p id="h-week-rank" class="wk-rankline"></p>
-        <p id="h-week-share" class="muted small wk-share"></p>
-        <div class="wk-listhead">
-          <p id="h-week-listtitle" class="metric-label wk-title">Topplista – Schleich</p>
-          <div id="h-week-metric" class="chips wk-metric" role="group" aria-label="Räkna på">
-            <button type="button" class="chip on" data-metric="revenue">Omsättning</button>
-            <button type="button" class="chip" data-metric="count">Antal</button>
-          </div>
-        </div>
-        <ol id="h-week-top" class="wk-top"></ol>
-        <p id="h-week-history" class="muted small wk-history"></p>
+      <div id="h-resume" class="h2-card" hidden>
+        <div class="h2-cardhead"><h3 class="h2-title">Fortsätt där du slutade</h3></div>
+        <p id="h-resume-text" class="h2-line"></p>
+        <p id="h-resume-sub" class="h2-muted"></p>
+        <button id="h-resume-go" type="button" class="primary big h2-go">Fortsätt</button>
       </div>
-      <button id="h-purchase" type="button" class="home-card hc-button" hidden>
-        <div class="hc-head"><b id="h-purchase-title">Inköp</b><span id="h-purchase-note" class="muted small"></span></div>
-        <div class="meter"><span id="h-purchase-bar"></span></div>
-        <small id="h-purchase-total" class="muted small hc-sub"></small>
-      </button>
-      <button id="h-lager" type="button" class="home-card hc-button" hidden>
-        <div class="hc-head"><b>📦 Lager</b><span id="h-lager-note" class="muted small"></span></div>
-        <div id="h-lager-rows" class="small"></div>
-        <div id="h-lager-eco" class="muted small l-eco"></div>
-        <div id="h-lager-checked" class="muted small"></div>
-      </button>
-      <button id="h-books" type="button" class="home-card hc-button" hidden>
-        <div class="hc-head"><b id="h-books-title">📒 Verksamheten</b><span id="h-books-note" class="muted small"></span></div>
-        <small id="h-books-sub" class="muted small hc-sub"></small>
-      </button>
-      <button id="h-lots" type="button" class="home-card hc-button">
-        <div class="hc-head"><b>💎 Fynd</b><span id="h-lots-note" class="muted small"></span></div>
-        <div id="h-lots-text" class="small"></div>
-      </button>
-      <button id="h-ops" type="button" class="home-card hc-button hc-inline">
-        <span><span id="h-ops-dot" class="dot"></span><span id="h-ops-note">Drift</span></span>
-        <span class="muted small">Drift →</span>
-      </button>
-      <div class="home-links">
-        <button id="h-go-capture" type="button" class="link">📷 Fota</button>
-        <button id="h-go-purchases" type="button" class="link">🧾 Inköp</button>
-        <button id="h-go-books" type="button" class="link">📒 Verksamheten</button>
-        <button id="h-go-lager" type="button" class="link">📦 Lager</button>
-        <button id="h-go-scan" type="button" class="link">🔍 Skanna på loppis</button>
+      <p id="h-caught" class="h2-caught" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg><span>Du är ikapp!</span></p>
+      <div id="h-recent" class="h2-card" hidden>
+        <div class="h2-cardhead"><h3 class="h2-title">Senaste försäljningar</h3></div>
+        <div id="h-recent-rows" class="h2-rows"></div>
+        <button id="h-recent-all" type="button" class="h2-more">Visa alla</button>
       </div>
-      <p id="h-status" class="hint"></p>
+      <p id="h-status" class="hint" role="status"></p>
     </section>
 
     <!-- Skanna -->
@@ -798,6 +765,34 @@
 
     <!-- Marknadsanalys: Schleich på Tradera, räknat ur databasen -->
     <section id="view-bi" class="view" hidden>
+      <div id="h-week" class="home-card" hidden>
+        <div class="hc-head"><b id="h-week-title">Veckan</b><span class="wk-headright"><span id="h-week-dates" class="muted small"></span><button id="h-week-refresh" type="button" class="chip wk-refresh" aria-label="Hämta senaste försäljningarna">↻</button></span></div>
+        <p id="h-week-refresh-status" class="muted small wk-refresh-status" hidden></p>
+        <div id="h-week-period" class="chips seg wk-tabs" role="tablist" aria-label="Period">
+          <button type="button" class="chip on" data-period="week">Vecka</button>
+          <button type="button" class="chip" data-period="month">Månad</button>
+        </div>
+        <div id="h-week-tabs" class="chips seg wk-tabs" role="tablist" aria-label="Denna eller förra">
+          <button type="button" class="chip on" data-week="0">Denna vecka</button>
+          <button type="button" class="chip" data-week="-1">Förra veckan</button>
+        </div>
+        <div class="wk-day"><div class="meter"><span id="h-week-day"></span></div><span id="h-week-day-note" class="muted small"></span></div>
+        <div class="wk-vs">
+          <div><span class="metric-label">Du</span><span id="h-week-mine" class="metric-value big-number">–</span><span id="h-week-mine-note" class="metric-note"></span></div>
+          <div><span class="metric-label">Hela marknaden</span><span id="h-week-market" class="metric-value big-number">–</span><span id="h-week-market-note" class="metric-note"></span></div>
+        </div>
+        <p id="h-week-rank" class="wk-rankline"></p>
+        <p id="h-week-share" class="muted small wk-share"></p>
+        <div class="wk-listhead">
+          <p id="h-week-listtitle" class="metric-label wk-title">Topplista – Schleich</p>
+          <div id="h-week-metric" class="chips wk-metric" role="group" aria-label="Räkna på">
+            <button type="button" class="chip on" data-metric="revenue">Omsättning</button>
+            <button type="button" class="chip" data-metric="count">Antal</button>
+          </div>
+        </div>
+        <ol id="h-week-top" class="wk-top"></ol>
+        <p id="h-week-history" class="muted small wk-history"></p>
+      </div>
       <div id="bi-period" class="chips" role="group" aria-label="Period">
         <button type="button" class="chip" data-days="7">7 dagar</button>
         <button type="button" class="chip on" data-days="30">30 dagar</button>
@@ -960,6 +955,10 @@
         <button type="button" class="hub-card" data-go="purchases"><span class="hub-ico">💰</span><span class="hub-text"><strong>Inköp och break-even</strong><small>Hur dina partier betalar sig</small></span><span class="hub-kpi"></span></button>
       </div>
       <div class="hub-group">
+        <h3>Ekonomi</h3>
+        <button type="button" class="hub-card" data-go="books"><span class="hub-ico">📒</span><span class="hub-text"><strong>Verksamheten</strong><small>Försäljningshistorik, resultat och lager per år</small></span><span class="hub-kpi"></span></button>
+      </div>
+      <div class="hub-group">
         <h3>Sajten</h3>
         <button type="button" class="hub-card" data-go="site"><span class="hub-ico">🌸</span><span class="hub-text"><strong>Lelutalli.fi</strong><small>Klick på köpknappen och sålt efter klick</small></span><span id="hub-k-site" class="hub-kpi"></span></button>
       </div>
@@ -1108,6 +1107,15 @@
 
     <section id="view-settings" class="view" hidden>
       <h2>Inställningar</h2>
+      <button id="s-go-ops" type="button" class="home-card hc-button hc-inline"><span><span id="s-ops-dot" class="dot"></span> <b>Drift</b> <span id="s-ops-note" class="muted small">kanalstatus, körningar och loggar</span></span><span class="muted small">›</span></button>
+      <div id="s-goals" class="home-card">
+        <div class="hc-head"><b>Försäljningsmål</b><span id="s-goals-note" class="muted small"></span></div>
+        <div class="l-row"><label class="field"><span>År</span><select id="s-goals-year"></select></label><label class="field"><span>Årsmål (kr)</span><input id="s-goals-total" type="number" inputmode="numeric" min="0"></label></div>
+        <div id="s-goals-months" class="s-goals-grid"></div>
+        <p id="s-goals-sum" class="small"></p>
+        <div class="l-row"><button id="s-goals-save" type="button" class="primary">Spara mål</button><button id="s-goals-spread" type="button" class="secondary">Fördela årsmålet</button></div>
+      </div>
+      <label class="field"><span>Förnamn (för hälsningen på Hem, frivilligt)</span><input id="s-firstname" autocomplete="given-name"></label>
       <label class="field">
         <span>Lösenord (APP_TOKEN)</span>
         <input id="s-token" type="password" autocomplete="current-password">
@@ -1202,11 +1210,25 @@
   <!-- Flikrad längst ner, som i Vinted -->
   <nav id="tabbar" class="tabbar" aria-label="Huvudmeny">
     <button type="button" class="tab" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Hem</span></button>
+    <button type="button" class="tab" data-tab="lager"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg><span>Lager</span></button>
+    <button type="button" class="tab tab-fab" data-tab="create" aria-label="Skapa" aria-haspopup="dialog" aria-controls="create-sheet"><span class="fab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></span><span>Skapa</span></button>
     <button type="button" class="tab" data-tab="groups"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg><span>Annonser</span></button>
-    <button type="button" class="tab tab-fab" data-tab="capture" aria-label="Fota"><span class="fab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></span><span>Fota</span></button>
     <button type="button" class="tab" data-tab="analytics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Analys</span></button>
-    <button type="button" class="tab" data-tab="ops"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>Drift</span></button>
   </nav>
+
+  <!-- Skapa: meny nedifrån. Bevarar fliken och scrollpositionen under. -->
+  <dialog id="create-sheet" class="sheet" aria-labelledby="create-title">
+    <div class="sheet-head"><h2 id="create-title">Skapa</h2><button type="button" class="sheet-close" data-create="close" aria-label="Stäng">×</button></div>
+    <div class="sheet-list">
+      <button type="button" class="sheet-item" data-create="photo-stock"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><circle cx="12" cy="12" r="2.5"/></svg><span><b>Fotografera från lager</b><small>Låda för låda, samma lager-ID</small></span></button>
+      <button type="button" class="sheet-item" data-create="photo-new"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span><b>Fota ny produkt</b><small>Ny annons utan lagerpost</small></span></button>
+      <button type="button" class="sheet-item" data-create="purchase"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span><b>Registrera inköp</b><small>Pris, frakt och avgifter</small></span></button>
+      <button type="button" class="sheet-item" data-create="receive"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M12 8v6M9 11l3 3 3-3"/></svg><span><b>Ta emot parti</b><small>Packa upp i lådor</small></span></button>
+      <button type="button" class="sheet-item" data-create="sale"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l8-8 8 8-8 8z"/><path d="M12 9v6M9 12h6"/></svg><span><b>Registrera försäljning</b><small>Vinted, loppis och annat</small></span></button>
+      <button type="button" class="sheet-item" data-create="expense"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/></svg><span><b>Registrera kostnad</b><small>Förpackning, frakt, utrustning</small></span></button>
+      <button type="button" class="sheet-item" data-create="scan"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span><b>Skanna på loppis</b><small>Värdera ett föremål med kameran</small></span></button>
+    </div>
+  </dialog>
 
   <script src="/app.js" type="module"></script>
 </body>
