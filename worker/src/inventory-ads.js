@@ -300,6 +300,24 @@ export const vintedImage = (db, body, now, putImage) => setListingImage(db, body
 // fetchImage(id) → bildens bytes (eller null om annonsen saknar bild).
 export const traderaImage = (db, body, now, fetchImage, putImage) => setListingImage(db, body, now, "tradera", fetchImage, putImage);
 
+// Etapp 3: foto från kameran till ett exemplar. Appen skalar ned bilden i telefonen
+// (högst 1200 px) och skickar den; den sparas i R2 med ett unikt namn och ersätter
+// exemplarets bild. Ändringen loggas i historiken med den gamla bilden.
+export async function itemPhoto(db, body, now, putImage) {
+  const id = String(body.item_id ?? "");
+  const item = await one(db, "SELECT id, purchase_id, image FROM inventory_items WHERE id = ?1", id);
+  if (!item) throw new Error("Exemplaret finns inte");
+  const key = await putImage(`inv/items/${id}-${Date.parse(now).toString(36)}.jpg`, body.image);
+  const url = `${String(body.image_base ?? "").replace(/\/$/, "")}/${key}`;
+  await db.batch([
+    db.prepare("UPDATE inventory_items SET image = ?2, updated_at = ?3 WHERE id = ?1").bind(id, url, now),
+    db
+      .prepare("INSERT INTO inventory_events (at, item_id, purchase_id, kind, old_value, new_value, reason, source) VALUES (?1, ?2, ?3, 'ändrad', ?4, ?5, 'foto', 'app')")
+      .bind(now, id, item.purchase_id, item.image, url),
+  ]);
+  return { image: url };
+}
+
 export const APP_ADS_OPS = {
   import_app_ads: importAppAds,
   import_tradera_listings: importTraderaListings,

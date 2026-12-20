@@ -130,6 +130,14 @@ köparen). Direkt efter importen körs `syncVintedSales`:
 - Ingen träff: hoppas över (oftast något som inte ligger i lagret, t.ex. Lego).
 - Samma försäljning blir aldrig två order, och fel stoppar aldrig importen.
 
+## Etapp 3: foto från kameran
+
+Öppna ett exemplar under Lager och tryck **📷 Ta foto** (eller **Ta nytt foto**).
+Kameran öppnas direkt. Bilden skalas ned i telefonen till högst 1200 px, sparas i R2
+som `inv/items/<id>-<tid>.jpg` (samma dygns- och lagringsspärrar som annonsbilderna)
+och ersätter exemplarets bild. Den gamla bilden står kvar i historiken. Fotolänken
+finns kvar under "Fotolänk" för den som vill klistra in en adress.
+
 ## Regler som garanteras i workern
 
 - **Kostnad i hela ören.** Partiets kostnad delas jämnt. Resten går till de första
@@ -198,7 +206,6 @@ köparen). Direkt efter importen körs `syncVintedSales`:
 ## Fortsättning, i prioritetsordning
 
 1. **Etapp 2: kanalerna.** Klar: Tradera automatiskt, Vinted via Gmail-importen.
-2. **Etapp 3: foto.** Ladda upp foto till exemplaret direkt från kameran.
-   Platser skrivs för hand (lådans namn), ingen QR-skanning behövs.
+2. **Etapp 3: foto.** Klar (se ovan). Platser skrivs för hand, ingen QR-skanning.
 3. **Etapp 4: ekonomi.** Koppla lagrets kostnad per exemplar till Verksamheten,
    så att sålda figurers kostnad tas från exemplaret i stället för snittet.
