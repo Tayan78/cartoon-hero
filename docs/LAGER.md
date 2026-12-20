@@ -213,9 +213,11 @@ finns kvar under "Fotolänk" för den som vill klistra in en adress.
   realiserade täckningsbidrag (pris − avgift − exemplarets kostnad).
 - **Startsidans lagerkort** visar bundet kapital: tillgängligt och reserverat, varav uppskattat
   (partiet inte stängt), och antal exemplar med okänd kostnad (aldrig 0 kr). Dessutom
-  kostnadsdatans täckningsgrad, försäljningsgrad 30 dagar (sålda / sålda + osålda; reserverade
-  räknas som sålda), lagerålder (median från mottagandet) och annonsålder (median från
-  första publiceringen).
+  kostnadsdatans täckningsgrad, försäljningsgrad 30 dagar (andel av exemplaren som var
+  tillgängliga och annonserade vid periodstart som sålts utan retur; "för kort historik" tills
+  det finns 30 dagars underlag), lagerålder (median från mottagandet), annonsålder (median från
+  första publiceringen) och när kanalstatus senast kontrollerades.
+- Tider sparas i UTC och visas i svensk tid. Plocklistan visar exemplarets foto.
 
 ## Fortsättning, i prioritetsordning
 

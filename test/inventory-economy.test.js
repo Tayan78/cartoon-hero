@@ -70,8 +70,13 @@ test("Startsidan: bundet kapital per del och kostnadskälla, takt och åldrar", 
   assert.deepEqual(e.tied, { available: { known: 0, estimated: 10000, unknown_items: 1 }, reserved: { known: 0, estimated: 4000, unknown_items: 0 } });
   assert.equal(e.tied_ore, 14000);
   assert.equal(e.cost_coverage, 66.7);
-  assert.equal(e.sold_30d, 1);
-  assert.equal(e.sell_through_30d, 33.3);
+  // Allt mottogs för mindre än 30 dagar sedan: för kort historik.
+  assert.equal(e.sell_through_30d, null);
+  // Backdatera: allt mottaget och annonserat före periodstart. S00003 är inte annonserad.
+  db.sqlite.prepare("UPDATE inventory_items SET received_at = '2026-11-01T00:00:00Z'").run();
+  db.sqlite.prepare("UPDATE inv_listings SET first_published_at = '2026-11-02'").run();
+  const e2 = (await inv(db, { op: "dashboard" })).economy;
+  assert.deepEqual([e2.sold_30d, e2.sell_through_base, e2.sell_through_30d], [1, 2, 50]);
   assert.equal(e.listing_age_days, 15);
   assert.equal(typeof e.stock_age_days, "number");
 });
