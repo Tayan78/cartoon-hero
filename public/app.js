@@ -911,14 +911,18 @@ function captureToast(text) {
 }
 
 let captureFrom = "home"; // vart tillbaka-pilen leder från fotovyn
+// Annons för ett exemplar som redan finns i lagret (Lager → Skapa annons): annonsen bär
+// lager-ID:t, så att importen kopplar den till samma exemplar i stället för att skapa ett nytt.
+let captureFor = null; // { item_id, purchase_id }
 
 async function openCapture(group = null, from = currentView === "groups" ? "groups" : "home") {
   captureFrom = from;
   editingGroup = group;
+  if (group) captureFor = null;
   groupPhotos = group ? [...group.photos] : [];
   $("c-note").value = group?.note ?? "";
-  $("c-hint").textContent = "";
-  renderPurchasePicker(group ? group.purchase_id ?? "" : null);
+  $("c-hint").textContent = captureFor ? `Annons för ${captureFor.item_id} – kopplas till exemplaret i lagret.` : "";
+  renderPurchasePicker(group ? group.purchase_id ?? "" : captureFor?.purchase_id ?? null);
   show("capture");
   renderCapture();
   startCamera();
@@ -1013,6 +1017,7 @@ $("c-next").addEventListener("click", async () => {
     ? { ...editingGroup, photos: groupPhotos, note: $("c-note").value.trim(), purchase_id, upload: "ny", version: (editingGroup.version ?? 0) + 1 }
     : {
         id: `G${Date.now()}`, ts: Date.now(), photos: groupPhotos, note: $("c-note").value.trim(), purchase_id, selected: true, upload: "ny", version: 1,
+        ...(captureFor ? { inv_item: captureFor.item_id } : {}),
         // Tillbehör och reservdelar kostar ingen AI – skickas alltid direkt.
         ...(captureKind === "accessory"
           ? { send: true, accessory: { type: $("c-acc-type").value, color: $("c-acc-color").value.trim(), price: Number($("c-acc-price").value) || undefined } }
@@ -1031,6 +1036,7 @@ $("c-next").addEventListener("click", async () => {
   runUploads();
   if (editingGroup) return openGroups();
   groupPhotos = [];
+  captureFor = null; // nästa annons gäller inget särskilt exemplar
   $("c-note").value = "";
   $("c-acc-color").value = "";
   if (captureKind === "accessory") renderAccPreview();
@@ -1239,7 +1245,7 @@ function uploadText(g) {
 async function uploadGroup(g) {
   // En bild per anrop, så att även 8 bilder ryms.
   // capture: "part" styr servern till reservdelsjämförelsen i stället för Lens/Gemini.
-  const settings = g.part ? { ...getSettings(), capture: "part" } : getSettings();
+  const settings = { ...getSettings(), ...(g.part ? { capture: "part" } : {}), ...(g.inv_item ? { inv_item: g.inv_item } : {}) };
   await withRetry(() => listingsApi({ action: "submit", id: g.id, note: g.note, settings, ...("purchase_id" in g ? { purchase_id: g.purchase_id } : {}) }));
   for (const image of g.photos) await withRetry(() => listingsApi({ action: "image", id: g.id, image }));
   // Ändrades annonsen under tiden laddas den upp igen i nästa varv.
@@ -3921,9 +3927,10 @@ function renderOverview(o) {
   $("o-sales").textContent = kr(b.sales);
   $("o-sales-note").textContent = `${b.sold} ${b.sold === 1 ? "figur" : "figurer"}`;
   $("o-cogs").textContent = kr(b.cogs);
-  $("o-cogs-note").textContent = b.exact_sold
+  const partsNote = b.parts_unmatched ? ` · ⚠️ ${b.parts_unmatched} reservdelsförsäljningar (${kr(b.parts_unmatched_sales)}) behöver matchas mot ett parti, kostnaden är inte avstämd` : "";
+  $("o-cogs-note").textContent = (b.exact_sold
     ? `${b.exact_sold} av ${b.sold} med exemplarets kostnad (${Number(b.cost_coverage).toLocaleString("sv-SE")} %), resten snitt ${kr(b.avg_cost)}` + (b.contribution != null ? ` · täckningsbidrag för dem ${signed(b.contribution)}` : "")
-    : `snitt ${kr(b.avg_cost)} per figur`;
+    : `snitt ${kr(b.avg_cost)} per figur`) + partsNote;
   $("o-costs").textContent = kr(b.fees + b.expenses);
   $("o-costs-note").textContent = `avgifter ${kr(b.fees)} · kostnader ${kr(b.expenses)}`;
   $("o-stock").textContent = `${b.closing.item_count} st`;
@@ -4013,7 +4020,15 @@ function openBooks() {
   loadSales();
 }
 $("h-go-books").addEventListener("click", openBooks);
-setupLager({ marketApi, show });
+setupLager({
+  marketApi,
+  show,
+  // Lager → Skapa annons: Fota med exemplarets lager-ID och inköp.
+  createAd: (item) => {
+    captureFor = { item_id: item.id, purchase_id: item.purchase_id ?? null };
+    openCapture(null, "home");
+  },
+});
 
 // ---------- Ditt Tradera-konto (token login) ----------
 // Engångsnyckeln (skey) skapas här och sparas tills du godkänt, så att fönstret

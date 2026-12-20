@@ -38,9 +38,25 @@ function firstImage(images, base) {
 export async function classifyAds(db, imageBase) {
   const ads = await all(
     db,
-    `SELECT id, title, confirmed, model_number, images, price, purchase_id, tradera_item_id, published_via, exported_at
+    `SELECT id, title, confirmed, model_number, images, price, purchase_id, tradera_item_id, published_via, exported_at, settings
      FROM ads WHERE status = 'Exporterad' ORDER BY COALESCE(exported_at, updated_at), id`,
   );
+  // Annonser som skapats från ett exemplar i lagret (Fota med lager-ID): kopplas till
+  // just det exemplaret, aldrig till ett nytt.
+  const invItemOf = (ad) => {
+    try {
+      const id = JSON.parse(ad.settings || "{}").inv_item;
+      return /^S\d{5,}$/.test(String(id ?? "")) ? String(id) : null;
+    } catch {
+      return null;
+    }
+  };
+  const wanted = [...new Set(ads.map(invItemOf).filter(Boolean))];
+  const invItems = new Map();
+  for (let i = 0; i < wanted.length; i += 90) {
+    const part = wanted.slice(i, i + 90);
+    for (const r of await all(db, `SELECT id, status FROM inventory_items WHERE id IN (${part.map((_, k) => `?${k + 1}`).join(", ")})`, ...part)) invItems.set(r.id, r);
+  }
   const own = await one(db, "SELECT id FROM sellers WHERE own = 1");
   const listings = own ? await all(db, "SELECT id, title, status, price, url FROM listings WHERE seller_id = ?1", own.id) : [];
   const byId = new Map(listings.map((l) => [String(l.id), l]));
@@ -66,7 +82,10 @@ export async function classifyAds(db, imageBase) {
       via: ad.published_via ?? (ad.tradera_item_id ? "api" : "prolister"),
       purchase_id: p && !p.closed_at ? p.id : null,
       listing: null,
+      item_id: null,
     };
+    const inv = invItemOf(ad);
+    if (inv && invItems.get(inv)?.status && invItems.get(inv).status !== "borta") row.item_id = inv;
     const add = (status, reason) => rows.push({ ...row, status, reason });
     if (done.has(ad.id)) {
       add("finns", "redan i lagret");
@@ -93,6 +112,9 @@ export async function classifyAds(db, imageBase) {
       else if (cands.some(isSold)) {
         add("såld", "annonsen med samma rubrik är såld");
         continue;
+      } else if (row.item_id) {
+        add("ny", `kopplas till ${row.item_id} (annonsen hittas inte på Tradera än)`);
+        continue;
       } else if (cands.length) {
         add("osäker", "annonsen avslutades osåld, ligger figuren kvar?");
         continue;
@@ -107,7 +129,7 @@ export async function classifyAds(db, imageBase) {
       continue;
     }
     used.add(ext);
-    rows.push({ ...row, listing: { external_id: ext, title: listing.title ?? ad.title, price_ore: listing.price != null ? Math.round(Number(listing.price) * 100) : null, url: listing.url ?? null }, status: "ny", reason: `kopplas till Tradera ${ext}${row.purchase_id ? "" : ", utan inköp"}` });
+    rows.push({ ...row, listing: { external_id: ext, title: listing.title ?? ad.title, price_ore: listing.price != null ? Math.round(Number(listing.price) * 100) : null, url: listing.url ?? null }, status: "ny", reason: `kopplas till Tradera ${ext}${row.item_id ? ` och ${row.item_id}` : row.purchase_id ? "" : ", utan inköp"}` });
   }
   const counts = {};
   for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
@@ -130,14 +152,28 @@ async function importAppAds(db, body, now) {
   const pick = rows.filter((r) => (r.status === "ny" || (body.include_uncertain && r.status === "osäker")) && (!want || want.has(r.ad_id))).slice(0, 25);
   if (!pick.length) return { created: 0, linked: 0, items: [] };
 
-  const groups = new Map();
-  for (const r of pick) {
-    const k = r.purchase_id ?? "opening";
-    groups.set(k, [...(groups.get(k) ?? []), r]);
-  }
   const out = [];
   let linked = 0;
   const warnings = [];
+  // Annonser från ett befintligt exemplar: samma lager-ID, ingen ny mottagning, ingen ny
+  // kostnadsfördelning. Exemplarets egen bild behålls (annonsens bildserie ligger kvar i annonsen).
+  for (const r of pick.filter((x) => x.item_id)) {
+    const it = await one(db, "SELECT id, purchase_id FROM inventory_items WHERE id = ?1", r.item_id);
+    await db.batch([
+      db.prepare("UPDATE inventory_items SET title = COALESCE(title, ?2), model_number = COALESCE(model_number, ?3), image = COALESCE(image, ?4), updated_at = ?5 WHERE id = ?1").bind(it.id, r.title || null, r.model_number, r.image, now),
+      db.prepare("INSERT INTO inventory_events (at, item_id, purchase_id, kind, new_value, source, ref) VALUES (?1, ?2, ?3, ?4, ?5, 'app', ?6)").bind(now, it.id, it.purchase_id, KIND, r.title || null, r.ad_id),
+    ]);
+    out.push({ ad_id: r.ad_id, item_id: it.id, listing: r.listing?.external_id ?? null, existing: true });
+    if (!r.listing) continue;
+    const l = await link(db, { channel: "tradera", external_id: r.listing.external_id, title: r.listing.title, price_ore: r.listing.price_ore, url: r.listing.url, item_ids: [it.id] }, now);
+    linked++;
+    warnings.push(...(l.warnings ?? []));
+  }
+  const groups = new Map();
+  for (const r of pick.filter((x) => !x.item_id)) {
+    const k = r.purchase_id ?? "opening";
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
   for (const [k, list] of groups) {
     const pid = k === "opening" ? (await openingPurchase(db, now)).id : k;
     const receipt = `APP-${await sha(list.map((r) => r.ad_id).sort().join(","))}`;
@@ -162,7 +198,7 @@ async function importAppAds(db, body, now) {
       warnings.push(...(l.warnings ?? []));
     }
   }
-  return { created: out.length, linked, items: out, warnings };
+  return { created: out.filter((o) => !o.existing).length, reused: out.filter((o) => o.existing).length, linked, items: out, warnings };
 }
 
 // Övriga aktiva Tradera-annonser (skapade utanför appen): läggs in som annonser utan

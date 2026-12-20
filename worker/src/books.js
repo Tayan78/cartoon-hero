@@ -2,6 +2,7 @@
 // Inköpen ligger kvar i purchases (se purchases.js) och kan också få ett kvitto.
 // Försäljningen på Tradera kommer ur own_sales (hämtas automatiskt); resten ligger i sales.
 import { bookYear, taxCompare } from "../../lib/books.js";
+import { categorize } from "../../lib/ownclass.js";
 import { syncVintedSales } from "./inventory-sync.js";
 
 export const SALE_PLATFORMS = ["vinted", "blocket", "marketplace", "loppis", "annat"];
@@ -172,6 +173,7 @@ async function overview(db, year, body) {
     for (const s of sales) {
       const c = costs.get(s.key);
       if (c) s.item_cost = c.cost;
+      if (categorize({ title: s.title ?? "" }) === "reservdelar") s.part = true;
     }
     y = bookYear({ year: yr, opening, purchases: purchases.results, expenses: expenses.results, sales });
     opening = y.closing;

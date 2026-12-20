@@ -33,7 +33,8 @@ test("Fördelning i ören summerar exakt", () => {
 
 test("Migreringen kan återställas och köras igen", () => {
   const db = newDb();
-  db.sqlite.exec(readFileSync(new URL("../worker/rollback/0022_inventory.down.sql", import.meta.url), "utf8"));
+  // Återställning i omvänd ordning: senaste migreringen först.
+  for (const f of ["0024_receiving", "0023_inv_task_note", "0022_inventory"]) db.sqlite.exec(readFileSync(new URL(`../worker/rollback/${f}.down.sql`, import.meta.url), "utf8"));
   const names = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'inv%' OR name IN ('locations', 'batch_receipts', 'import_runs'))").all();
   assert.equal(names.length, 0);
   const cols = db.sqlite.prepare("PRAGMA table_info(purchases)").all().map((c) => c.name);
@@ -43,7 +44,7 @@ test("Migreringen kan återställas och köras igen", () => {
 
 test("Utan migrering (eller efter återställning): lagret säger att det inte är aktiverat", async () => {
   const db = fakeD1();
-  db.sqlite.exec(readFileSync(new URL("../worker/rollback/0022_inventory.down.sql", import.meta.url), "utf8"));
+  for (const f of ["0024_receiving", "0023_inv_task_note", "0022_inventory"]) db.sqlite.exec(readFileSync(new URL(`../worker/rollback/${f}.down.sql`, import.meta.url), "utf8"));
   assert.deepEqual(await inventory(db, { op: "status" }), { enabled: false });
   await assert.rejects(inventory(db, { op: "items" }), /inte aktiverat/);
 });
