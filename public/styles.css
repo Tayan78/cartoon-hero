@@ -712,3 +712,4 @@ button:disabled { opacity: .4; }
 }
 .l-photo { margin: 10px 0; }
 .l-photo-img { display: block; width: 100%; max-height: 320px; object-fit: contain; border-radius: 10px; background: var(--card, #111); }
+.l-eco { border-top: 1px solid var(--line); padding-top: 10px; margin-bottom: 4px; line-height: 1.5; }

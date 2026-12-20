@@ -3921,7 +3921,9 @@ function renderOverview(o) {
   $("o-sales").textContent = kr(b.sales);
   $("o-sales-note").textContent = `${b.sold} ${b.sold === 1 ? "figur" : "figurer"}`;
   $("o-cogs").textContent = kr(b.cogs);
-  $("o-cogs-note").textContent = `snitt ${kr(b.avg_cost)} per figur`;
+  $("o-cogs-note").textContent = b.exact_sold
+    ? `${b.exact_sold} av ${b.sold} med exemplarets kostnad (${Number(b.cost_coverage).toLocaleString("sv-SE")} %), resten snitt ${kr(b.avg_cost)}` + (b.contribution != null ? ` · täckningsbidrag för dem ${signed(b.contribution)}` : "")
+    : `snitt ${kr(b.avg_cost)} per figur`;
   $("o-costs").textContent = kr(b.fees + b.expenses);
   $("o-costs-note").textContent = `avgifter ${kr(b.fees)} · kostnader ${kr(b.expenses)}`;
   $("o-stock").textContent = `${b.closing.item_count} st`;

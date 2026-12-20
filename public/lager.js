@@ -11,7 +11,16 @@ const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const kr = (ore) => (ore == null ? "okänt" : `${(ore / 100).toLocaleString("sv-SE", { minimumFractionDigits: ore % 100 ? 2 : 0, maximumFractionDigits: 2 })} kr`);
 const toOre = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? null : Math.round(Number(v) * 100));
-const today = () => new Date().toISOString().slice(0, 10);
+// Tider sparas i UTC och visas i svensk tid (Europe/Stockholm).
+const TZ = "Europe/Stockholm";
+const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: TZ });
+const sthlm = (iso) => {
+  if (!iso) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(d.getTime()) ? String(iso).slice(0, 16) : d.toLocaleString("sv-SE", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
+const sthlmDay = (iso) => sthlm(iso).slice(0, 10);
 const newRef = (p) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 const STATUS = { i_lager: "i lager", saknas: "saknas", skickad: "skickad", retur: "retur", borta: "borta" };
 const DRAFT_KEY = "lager_count_draft";
@@ -84,6 +93,30 @@ function setPanel(name) {
   ({ items: loadItems, count: restoreCount, orders: loadOrders, tasks: loadTasks, batches: loadBatches, import: loadImport })[name]?.();
 }
 
+// Bundet kapital och takt (Etapp 4). Okänd kostnad visas som antal, aldrig som 0 kr.
+const pct = (v) => `${Number(v).toLocaleString("sv-SE")} %`;
+const krRound = (ore) => `${Math.round(ore / 100).toLocaleString("sv-SE")} kr`;
+export function ecoLine(e) {
+  if (!e) return "";
+  const a = e.tied.available;
+  const r = e.tied.reserved;
+  const unknown = a.unknown_items + r.unknown_items;
+  const parts = [
+    `<b>Bundet kapital ${krRound(e.tied_ore)}</b>`,
+    `tillgängligt ${krRound(a.known + a.estimated)}`,
+    r.known + r.estimated ? `reserverat ${krRound(r.known + r.estimated)}` : "",
+    a.estimated + r.estimated ? `varav uppskattat ${krRound(a.estimated + r.estimated)}` : "",
+    unknown ? `${unknown} exemplar med okänd kostnad` : "",
+  ].filter(Boolean);
+  const pace = [
+    e.cost_coverage != null ? `kostnad känd för ${pct(e.cost_coverage)}` : "",
+    e.sell_through_30d != null ? `försäljningsgrad 30 d ${pct(e.sell_through_30d)} (${e.sold_30d} av ${e.sell_through_base})` : "försäljningsgrad 30 d: för kort historik än",
+    e.stock_age_days != null ? `lagerålder ${e.stock_age_days} d (median)` : "",
+    e.listing_age_days != null ? `annonsålder ${e.listing_age_days} d` : "",
+  ].filter(Boolean);
+  return `${parts.join(" · ")}<br>${pace.join(" · ")}`;
+}
+
 // Startsidan: vad som kräver åtgärd. Döljs helt tills lagret är aktiverat.
 export async function renderHomeLager() {
   const card = $("h-lager");
@@ -102,6 +135,9 @@ export async function renderHomeLager() {
       ["unpub", d.unpublished, "exemplar ej publicerat", "exemplar ej publicerade", "items:opublicerat"],
     ].filter((r) => r[1]);
     $("h-lager-note").textContent = `${d.in_stock} i lager`;
+    const checked = Object.entries(d.checked ?? {}).filter(([, at]) => at);
+    $("h-lager-checked").textContent = checked.length ? `Kanalstatus senast kontrollerad: ${checked.map(([ch, at]) => `${ch} ${sthlm(at)}`).join(" · ")}` : "Kanalstatus inte kontrollerad än";
+    $("h-lager-eco").innerHTML = ecoLine(d.economy);
     $("h-lager-rows").innerHTML = rows.length
       ? rows.map(([k, n, one, many, go]) => `<span class="hc-row todo${k === "risk" ? " l-risk" : ""}" data-go="${go}">${n} ${n === 1 ? one : many}</span>`).join("")
       : `<span class="muted">Inget att göra i lagret.</span>`;
@@ -215,7 +251,7 @@ async function showHistory(id) {
   const r = await run(() => inv("history", { item_id: id }), null);
   if (!r) return;
   $(`l-d-${id}`).querySelector(".l-hist").innerHTML = `<ul class="l-events">${r.events
-    .map((e) => `<li><span class="muted small">${esc(e.at.slice(0, 16).replace("T", " "))}</span> ${esc(e.kind)}: ${esc(e.old_value ?? "")} → ${esc(e.new_value ?? "")}${e.reason ? ` <span class="muted">(${esc(e.reason)})</span>` : ""}</li>`)
+    .map((e) => `<li><span class="muted small">${esc(sthlm(e.at))}</span> ${esc(e.kind)}: ${esc(e.old_value ?? "")} → ${esc(e.new_value ?? "")}${e.reason ? ` <span class="muted">(${esc(e.reason)})</span>` : ""}</li>`)
     .join("")}</ul>`;
 }
 
@@ -408,7 +444,7 @@ async function loadOrders() {
   $("l-n-orders").textContent = r.orders.length || "";
   $("l-orders").innerHTML =
     r.orders
-      .map((o) => `<button type="button" class="home-card hc-button" data-order="${o.id}"><div class="hc-head"><b>Order ${o.id} · ${esc(o.channel)}${o.external_order_id ? ` ${esc(o.external_order_id)}` : ""}</b><span class="pill ${o.status === "packad" ? "ok" : "wait"}">${esc(o.status)}</span></div><small class="muted">${esc(o.sold_at?.slice(0, 10) ?? "")} · ${o.items} exemplar · ${kr(o.total_ore)}</small></button>`)
+      .map((o) => `<button type="button" class="home-card hc-button" data-order="${o.id}"><div class="hc-head"><b>Order ${o.id} · ${esc(o.channel)}${o.external_order_id ? ` ${esc(o.external_order_id)}` : ""}</b><span class="pill ${o.status === "packad" ? "ok" : "wait"}">${esc(o.status)}</span></div><small class="muted">${esc(sthlmDay(o.sold_at))} · ${o.items} exemplar · ${kr(o.total_ore)}</small></button>`)
       .join("") || `<p class="hint">Inga order att packa.</p>`;
 }
 
@@ -426,7 +462,7 @@ function renderOrder(r) {
     <p class="small">Totalt ${kr(o.total_ore)}${o.refunds_ore ? ` · återbetalt ${kr(o.refunds_ore)}` : ""}</p>
     <h3>Plocklista</h3>
     <div class="l-list">${r.pick_list
-      .map((p) => `<label class="l-item l-countrow"><input type="checkbox" data-pick="${esc(p.item_id)}" ${p.picked ? "checked" : ""} ${open ? "" : "disabled"}><span><b>${esc(p.location ?? "utan plats")}</b> · ${esc(p.item_id)} ${esc(p.title ?? "")}<br><span class="muted small">${esc(p.model_number ?? "")} ${esc(p.condition ?? "")}</span></span></label>`)
+      .map((p) => `<label class="l-item l-countrow"><input type="checkbox" data-pick="${esc(p.item_id)}" ${p.picked ? "checked" : ""} ${open ? "" : "disabled"}>${p.image ? `<img class="l-thumb" src="${esc(p.image)}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}<span><b>${esc(p.location ?? "utan plats")}</b> · ${esc(p.item_id)} ${esc(p.title ?? "")}<br><span class="muted small">${esc(p.model_number ?? "")} ${esc(p.condition ?? "")}</span></span></label>`)
       .join("")}</div>
     <div class="l-row">
       ${open ? `<button type="button" class="secondary" data-ost="packad">Packad</button><button type="button" class="primary" data-ost="skickad">Skickad</button><button type="button" class="secondary" data-ost="avbruten">Avbryt</button>` : ""}
@@ -457,7 +493,7 @@ async function loadTasks() {
           ? `<div class="home-card l-task-risk"><div class="hc-head"><b>Avpublicera ${esc(t.channel)} ${esc(t.external_id)}</b><span class="muted small">order ${t.order_id}</span></div>
             <p class="small">${esc(t.title ?? "")}${t.listing_status === "spärrad" ? " · spärrad här, men ligger kvar hos kanalen" : ""}</p>
             <div class="l-row">${t.url ? `<a class="secondary link-btn" href="${esc(t.url)}" target="_blank" rel="noopener">Öppna annonsen</a>` : ""}<button type="button" class="primary" data-task="${t.id}" data-confirm="1">✓ Borttagen hos ${esc(t.channel)}</button></div></div>`
-          : `<div class="home-card"><div class="hc-head"><b>Utred ${esc(t.item_id ?? `${t.channel ?? ""} ${t.external_id ?? ""}`)}</b><span class="muted small">${esc(t.created_at?.slice(0, 10) ?? "")}</span></div><p class="small">${esc(t.note ?? "Saknades vid inventering.")}</p><button type="button" class="secondary" data-task="${t.id}">Klar</button></div>`,
+          : `<div class="home-card"><div class="hc-head"><b>Utred ${esc(t.item_id ?? `${t.channel ?? ""} ${t.external_id ?? ""}`)}</b><span class="muted small">${esc(sthlmDay(t.created_at))}</span></div><p class="small">${esc(t.note ?? "Saknades vid inventering.")}</p><button type="button" class="secondary" data-task="${t.id}">Klar</button></div>`,
       )
       .join("") || `<p class="hint">Inga öppna uppgifter.</p>`;
 }
@@ -801,7 +837,7 @@ async function loadImport() {
   if (!r) return;
   $("l-runs").innerHTML =
     r.runs
-      .map((x) => `<div class="l-item"><span>#${x.id} ${esc(x.file_name)} · ${esc(x.created_at.slice(0, 16).replace("T", " "))}${x.undone_at ? " · ångrad" : ""}<br><span class="muted small">${Object.entries(x.summary).map(([k, n]) => `${k} ${n}`).join(", ")}</span></span>${x.undone_at ? "" : `<button type="button" class="link" data-undo="${x.id}">Ångra</button>`}</div>`)
+      .map((x) => `<div class="l-item"><span>#${x.id} ${esc(x.file_name)} · ${esc(sthlm(x.created_at))}${x.undone_at ? " · ångrad" : ""}<br><span class="muted small">${Object.entries(x.summary).map(([k, n]) => `${k} ${n}`).join(", ")}</span></span>${x.undone_at ? "" : `<button type="button" class="link" data-undo="${x.id}">Ångra</button>`}</div>`)
       .join("") + (r.review.length ? `<p class="small"><b>Att granska (${r.review.length}):</b></p><ul class="small">${r.review.map((v) => `<li>${esc(v.sheet)} rad ${esc(v.row_ref)}: ${esc(v.reason)}</li>`).join("")}</ul>` : "") || `<p class="hint">Inga importer än.</p>`;
 }
 
@@ -821,7 +857,7 @@ async function pickImportFile(ev) {
   state.preview = { sheets, file_name: file.name };
   const groups = ["ny", "matchad", "osäker", "fel"];
   $("l-import-preview").innerHTML = `<div class="home-card">
-    <p><b>${esc(file.name)}</b>${r.already_imported ? ` · redan importerad ${esc(r.already_imported.at.slice(0, 10))}` : ""}</p>
+    <p><b>${esc(file.name)}</b>${r.already_imported ? ` · redan importerad ${esc(sthlmDay(r.already_imported.at))}` : ""}</p>
     <p class="small">${groups.map((g) => `${g}: <b>${r.counts[g] ?? 0}</b>`).join(" · ")}</p>
     ${groups
       .filter((g) => g !== "ny" && r.rows.some((x) => x.status === g))
