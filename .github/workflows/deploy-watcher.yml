@@ -8,6 +8,7 @@ on:
     paths:
       - worker/**
       - lib/**
+      - public/boxes.js
       - .github/workflows/deploy-watcher.yml
   workflow_dispatch:
 

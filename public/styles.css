@@ -741,3 +741,18 @@ button:disabled { opacity: .4; }
 .rc-bar #rc-sum { flex: 1; text-align: center; }
 .l-photoq { border: 1px solid var(--accent, #3b82f6); }
 .rc.reviewing .rc-bar { display: none; }
+.rc-active { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 8px 0 4px; }
+.rc-boxcode { font-size: 26px; letter-spacing: 0.5px; }
+.rc-pick { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin: 6px 0; }
+.rc-pick .l-row input { flex: 1; min-width: 0; height: 44px; }
+.rc-inbox { font-size: 17px; margin: 10px 0; }
+.rc-boxes { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
+.rc-boxrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rc-boxrow.on { font-weight: 600; }
+.rc-review .warn { color: var(--warn, #d48a00); }
+.rc-cont { display: inline-block; margin-top: 6px; padding: 6px 12px; border-radius: 10px; }
+.bp-count { font-size: 17px; margin: 6px 0; }
+.bp-item { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; margin: 10px 0; }
+.bp-img { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 28px; background: var(--surface-2); }
+.bp-id { font-size: 18px; margin: 0 0 4px; }
+.bp .primary.big, .bp .secondary.big { width: 100%; margin: 6px 0; }

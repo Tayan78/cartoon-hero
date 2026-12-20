@@ -140,11 +140,17 @@ test("6. Bara reservdelar för 300 kr, och bara kassation: ingen division med no
   await inv(db, { op: "receive_groups", purchase_id: 2, receipt_id: "R2", kassation: { count: 4, reason: "trasigt" } });
   const d = (await inv(db, { op: "batch", purchase_id: 2 })).classes;
   assert.deepEqual([d.items, d.kassation, d.cost.unallocated_ore, d.cost.loss_decided], [0, 4, 30000, false]);
-  assert.match(d.cost.note, /kräver beslut/);
-  const loss = await inv(db, { op: "decide_loss", purchase_id: 2 });
+  assert.equal(d.state.can_decide_loss, false, "inte förrän hela leveransen är bekräftad");
+  await assert.rejects(inv(db, { op: "decide_loss", purchase_id: 2, confirm: true }), /Allt levererat/);
+  await inv(db, { op: "delivered", purchase_id: 2 });
+  const d2 = (await inv(db, { op: "batch", purchase_id: 2 })).classes;
+  assert.match(d2.cost.note, /kräver beslut/);
+  assert.equal(d2.state.can_decide_loss, true);
+  await assert.rejects(inv(db, { op: "decide_loss", purchase_id: 2 }), /Bekräfta/, "kräver uttrycklig bekräftelse");
+  const loss = await inv(db, { op: "decide_loss", purchase_id: 2, confirm: true });
   assert.equal(loss.loss_ore, 30000);
   assert.equal((await inv(db, { op: "batch", purchase_id: 2 })).classes.cost.loss_decided, true);
-  await assert.rejects(inv(db, { op: "decide_loss", purchase_id: 1 }), /säljbart innehåll/);
+  await assert.rejects(inv(db, { op: "decide_loss", purchase_id: 1, confirm: true }), /säljbart innehåll/);
   // Avsatt belopp för reservdelar får aldrig överstiga totalen.
   purchase(db, 3, { total_cost: 100 });
   await assert.rejects(inv(db, { op: "receive_groups", purchase_id: 3, receipt_id: "R3", groups: { standard: { count: 1 } }, parts_cost: 150 }), /kan inte vara större/);
