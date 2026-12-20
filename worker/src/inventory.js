@@ -8,6 +8,7 @@
 // - Upprepade anrop (dålig uppkoppling, samma order inläst igen) ger samma resultat.
 // - Belopp i heltalsören. Tider i UTC. Inga köparuppgifter sparas.
 import { splitEven, splitProportional, toOre } from "../../lib/inventory/alloc.js";
+import { LARGE_OPS } from "./inventory-large.js";
 import { RECEIVE_OPS, purchaseClasses } from "./inventory-receive.js";
 
 export const int = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v)));
@@ -50,11 +51,14 @@ export function allocTotalOre(p) {
 
 // Ny kostnad för varje exemplar i partiet (stabil ID-ordning). Exemplar som tagits bort
 // (borta) räknas inte. Returnerar satser för det som ändrats och vilka sålda som påverkas.
-export async function reallocate(db, purchase, newIds, now, reason) {
-  const existing = await all(db, "SELECT id, seq, cost_ore, cost_source, status FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' ORDER BY seq", purchase.id);
-  const rows = [...existing, ...newIds.map((n) => ({ id: n.id, seq: n.seq, cost_ore: null, cost_source: "okänd", status: "i_lager", fresh: true }))].sort((a, b) => a.seq - b.seq);
+export async function reallocate(db, purchase, newIds, now, reason, rules = null) {
+  const existing = (await all(db, "SELECT id, seq, cost_ore, cost_source, status, alloc_rule FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' ORDER BY seq", purchase.id)).map((r) => (rules?.has(r.id) ? { ...r, alloc_rule: rules.get(r.id) } : r));
+  const rows = [...existing, ...newIds.map((n) => ({ id: n.id, seq: n.seq, cost_ore: null, cost_source: "okänd", status: "i_lager", alloc_rule: n.alloc_rule ?? null, fresh: true }))].sort((a, b) => a.seq - b.seq);
   const total = allocTotalOre(purchase);
-  const source = total == null ? "okänd" : purchase.closed_at ? "fördelad" : "preliminär";
+  // Ett stall eller fordon vars fördelning inte är fastställd (oklar) håller hela partiets
+  // fördelning preliminär, även när partiet stängs.
+  const unclear = rows.some((r) => r.alloc_rule === "oklar");
+  const source = total == null ? "okänd" : purchase.closed_at && !unclear ? "fördelad" : "preliminär";
   const costs = total == null || !rows.length ? rows.map(() => null) : splitEven(total, rows.length);
   const stmts = [];
   const affected = [];
@@ -69,7 +73,7 @@ export async function reallocate(db, purchase, newIds, now, reason) {
       if (r.status === "skickad") affected.push({ id: r.id, old: r.cost_ore, new: c });
     }
   });
-  return { stmts, fresh, affected, total, source, count: rows.length };
+  return { stmts, fresh, affected, total, source, unclear, count: rows.length };
 }
 
 export async function nextBatchCode(db, purchase, now) {
@@ -775,6 +779,7 @@ async function dashboard(db, body, now) {
     to_count: stale.n,
     unpublished: unpub.n,
     in_stock: received.n,
+    large_waiting: (await one(db, "SELECT COUNT(*) AS n FROM inventory_items WHERE status = 'i_lager' AND check_status IN ('ej_kontrollerat', 'saknar_delar')"))?.n ?? 0,
     checked: Object.fromEntries(checked.map((c) => [c.channel, c.at])),
   };
 }
@@ -862,6 +867,7 @@ const OPS = {
   sale, order: (db, b) => orderView(db, int(b.order_id)), orders, pick, order_status: orderStatus, return: returnItems, return_check: returnCheck, refund,
   tasks, task_done: taskDone, batch: batchView, batches, dashboard, history,
   ...RECEIVE_OPS,
+  ...LARGE_OPS,
 };
 export const INVENTORY_OPS = ["status", ...Object.keys(OPS)];
 

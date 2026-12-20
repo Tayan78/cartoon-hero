@@ -223,12 +223,13 @@ test("8. Produkt från annat parti i A1 flyttas senare: ursprung och kostnad bev
   assert.deepEqual([moved.purchase_id, moved.cost_ore], [2, 10000], "plats ändrar aldrig inköpsparti eller kostnad");
 });
 
-test("9. Bara påse, bara utredning, bara reservdelar respektive bekräftat helkasserat: bara det sista får beslut om förlust", async () => {
+test("9. Bara påse, bara utredning, bara reservdelar, bara stall respektive bekräftat helkasserat: bara det sista får beslut om förlust", async () => {
   const db = fakeD1();
   const cases = [
     [1, { bags: { count: 1, location: "A1" } }],
     [2, { utred: { count: 2, location: "A2" } }],
     [3, { parts: [{ article: "Rött äpple", qty: 10, location: "A3" }] }],
+    [5, { large: [{ kind: "stall", location: "STALL-1" }] }],
     [4, { kassation: { count: 6, reason: "trasigt" } }],
   ];
   for (const [id, body] of cases) {
@@ -237,9 +238,10 @@ test("9. Bara påse, bara utredning, bara reservdelar respektive bekräftat helk
   }
   const st = [];
   for (const [id] of cases) st.push((await inv(db, { op: "batch", purchase_id: id })).classes.state);
-  assert.deepEqual(st.map((s) => s.can_decide_loss), [false, false, false, true]);
-  assert.deepEqual(st.map((s) => s.all_scrapped), [false, false, false, true]);
-  assert.deepEqual(st.map((s) => s.photo), [null, null, null, null], "ingen fotobekräftelse utan exemplar");
+  assert.deepEqual(st.map((s) => s.can_decide_loss), [false, false, false, false, true]);
+  assert.deepEqual(st.map((s) => s.all_scrapped), [false, false, false, false, true]);
+  assert.deepEqual(st.map((s) => s.photo), [null, null, null, null, null], "ingen fotobekräftelse: stallet väntar på genomgång");
+  await assert.rejects(inv(db, { op: "decide_loss", purchase_id: 5, confirm: true }), /säljbart innehåll/);
   await assert.rejects(inv(db, { op: "decide_loss", purchase_id: 1, confirm: true }), /säljbart innehåll/);
   await assert.rejects(inv(db, { op: "decide_loss", purchase_id: 2, confirm: true }), /Utred/);
   assert.equal((await inv(db, { op: "decide_loss", purchase_id: 4, confirm: true })).loss_ore, 180100);
