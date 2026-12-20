@@ -6,6 +6,8 @@
 // telefonen innan den laddas upp, så en nätstörning varken tappar foton eller skapar
 // dubbletter. Vilka exemplar som återstår räknas fram av servern (annonser med lager-ID)
 // och telefonens väntande bildgrupper; hoppade exemplar kommer tillbaka sist i kön.
+import { clearResume, setResume } from "./resume.js";
+
 const DONE = ["synk", "bildgrupp", "granska", "publicerad"];
 const GROUP_LABEL = { premium: "Premium", standard: "Standard", tillbehor: "Tillbehör" };
 const PHOTO_TEXT = {
@@ -89,13 +91,16 @@ export async function loadPhotoBoxes() {
     ${pending.length ? `<p class="hint">⏫ ${pending.length} bildgrupper väntar på synk i telefonen.</p>` : ""}`;
 }
 
-export async function openBox(location) {
+// start: öppna kameran direkt för första återstående exemplaret (Fortsätt på Hem).
+export async function openBox(location, { start = false } = {}) {
   const box = $("l-photo");
   box.innerHTML = `<p class="muted small">Öppnar ${d.esc(location)}…</p>`;
   const [r] = await Promise.all([d.inv("box_photo", { location }).catch((err) => ({ error: err.message })), loadPending()]);
   if (r.error) return (box.innerHTML = `<p class="hint">⚠️ ${d.esc(r.error)}</p><button type="button" class="link" data-pb="list">← Alla lådor</button>`);
   cur = r;
+  setResume({ kind: "photo", box: r.location });
   render();
+  if (start) box.querySelector("[data-shoot]")?.click();
 }
 
 function render() {
@@ -183,6 +188,7 @@ async function onClick(e) {
       const q = queueOf(r.items, pend, boxState(cur.location));
       const sync = r.items.filter((i) => pend.has(i.id) || ["synk", "bildgrupp"].includes(i.photo)).length;
       writeBox(cur.location, { paused_at: q.left ? new Date().toISOString() : null, skipped: [] });
+      if (!q.left) clearResume((x) => x.kind === "photo" && x.box === cur.location);
       $("bp-msg").innerHTML = `<div class="rc-review"><p><b>${q.done} av ${q.total} klara i ${d.esc(cur.location)}.</b></p>
         <p class="small">${r.review} annonsutkast kan granskas på datorn · ${sync} väntar på synk${q.left ? ` · ${q.left} kvar att fotografera` : ""}.</p>
         <p class="small">Ställ tillbaka ${d.esc(cur.location)} på samma ställe. Inget flyttas och inga nya lager-ID skapas.</p>

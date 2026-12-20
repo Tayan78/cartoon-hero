@@ -779,6 +779,8 @@ async function dashboard(db, body, now) {
     to_count: stale.n,
     unpublished: unpub.n,
     in_stock: received.n,
+    // Försäljningar som inte kunnat kopplas till ett exemplar (Tradera-order eller Vinted-mejl).
+    unmatched: (await one(db, "SELECT COUNT(*) AS n FROM inv_tasks WHERE kind = 'utred' AND status = 'öppen' AND (note LIKE 'Tradera-order %' OR note LIKE 'Vinted-försäljning %')"))?.n ?? 0,
     large_waiting: (await one(db, "SELECT COUNT(*) AS n FROM inventory_items WHERE status = 'i_lager' AND check_status IN ('ej_kontrollerat', 'saknar_delar')"))?.n ?? 0,
     checked: Object.fromEntries(checked.map((c) => [c.channel, c.at])),
   };

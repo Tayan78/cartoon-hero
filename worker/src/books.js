@@ -181,8 +181,70 @@ async function overview(db, year, body) {
   return { year, first_year: first, book: y, tax: taxCompare(y, { salary: body.salary, fasta: body.ab_fasta, first: year === first }) };
 }
 
+// Ordern i lagret för en försäljning (samma nycklar som itemCosts), för orderdetaljen på Hem.
+async function orderOf(db) {
+  const out = new Map();
+  try {
+    const { results } = await db
+      .prepare(
+        `SELECT o.id, o.external_order_id, o.source_ref, l.external_id FROM inv_orders o
+         JOIN inv_order_lines ol ON ol.order_id = o.id LEFT JOIN inv_listings l ON l.id = ol.listing_id
+         WHERE (o.channel = 'tradera' AND o.external_order_id IS NOT NULL) OR o.source_ref LIKE 'sales:%'`,
+      )
+      .all();
+    for (const r of results) out.set(r.source_ref?.startsWith("sales:") ? r.source_ref.slice(6) : `${r.external_order_id}:${r.external_id}`, r.id);
+  } catch {}
+  return out;
+}
+
+// Hem: månadens och årets försäljning med samma definitioner som Verksamheten (Tradera-ordrar
+// och övriga försäljningar, privata räknas inte, frakt ingår inte). Enheter och unika ordrar
+// räknas för sig. Bruttovinst = omsättning − fördelad kostnad för sålda varor; täckningen
+// redovisas när någon kostnad är okänd eller försäljningen inte är kopplad till lagret.
+async function home(db, body, now) {
+  const year = int(body.year) ?? Number(now.slice(0, 4));
+  const month = Math.min(12, Math.max(1, int(body.month) ?? Number(now.slice(5, 7))));
+  const prefix = `${year}-${String(month).padStart(2, "0")}`;
+  const [{ sales }, costs, orders] = await Promise.all([salesList(db, year, body.fee), itemCosts(db), orderOf(db)]);
+  const open = sales.filter((s) => !s.private);
+  const m = { revenue: 0, units: 0, orders: 0, cost: 0, cost_known_units: 0 };
+  const seen = new Set();
+  let yearRevenue = 0;
+  for (const s of open) {
+    yearRevenue += s.price;
+    if (!s.sold_at?.startsWith(prefix)) continue;
+    m.revenue += s.price;
+    m.units += s.item_count;
+    const order = s.kind === "tradera" ? `t:${s.key.split(":")[0]}` : `m:${s.key}`;
+    if (!seen.has(order)) seen.add(order), m.orders++;
+    const c = costs.get(s.key);
+    if (c && c.cost != null) {
+      m.cost += c.cost;
+      m.cost_known_units += s.item_count;
+    }
+  }
+  m.cost = Math.round(m.cost * 100) / 100;
+  let recentList = open;
+  if (recentList.length < 3) recentList = [...open, ...(await salesList(db, year - 1, body.fee)).sales.filter((s) => !s.private)];
+  const recent = recentList.slice(0, 3).map((s) => ({ key: s.key, kind: s.kind, sold_at: s.sold_at, platform: s.platform, title: s.title, price: s.price, item_count: s.item_count, order_id: orders.get(s.key) ?? null }));
+  const goal = (await db.prepare("SELECT months, updated_at FROM sales_goals WHERE year = ?1").bind(year).all().catch(() => ({ results: [] }))).results?.[0] ?? null;
+  return { year, month, month_totals: m, year_totals: { revenue: yearRevenue }, recent, goal: goal ? { months: JSON.parse(goal.months), updated_at: goal.updated_at } : null };
+}
+
+async function goalSave(db, body, now) {
+  const year = int(body.year);
+  const months = Array.isArray(body.months) ? body.months.map((v) => int(v)) : null;
+  if (!year || year < 2020 || year > 2100) throw new Error("Ange år");
+  if (!months || months.length !== 12 || months.some((v) => v == null || v < 0)) throw new Error("Ange ett mål på 0 kr eller mer för varje månad");
+  if (body.total != null && months.reduce((a, b) => a + b, 0) !== int(body.total)) throw new Error("Månaderna summerar inte till årsmålet");
+  await db.prepare("INSERT INTO sales_goals (year, months, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(year) DO UPDATE SET months = excluded.months, updated_at = excluded.updated_at").bind(year, JSON.stringify(months), now).run();
+  return { year, months, updated_at: now };
+}
+
 export async function books(db, body = {}, now = new Date().toISOString()) {
   const op = body.op ?? "list";
+  if (op === "home") return home(db, body, now);
+  if (op === "goal_save") return goalSave(db, body, now);
   if (op === "overview") return overview(db, int(body.year) ?? Number(now.slice(0, 4)), body);
   if (op === "sales") return { year: int(body.year) ?? Number(now.slice(0, 4)), ...(await salesList(db, int(body.year) ?? Number(now.slice(0, 4)), body.fee)) };
   if (op === "sale_save") {

@@ -30,7 +30,7 @@ const DRAFT_KEY = "lager_count_draft";
 
 const state = { panel: "items", selected: new Set(), items: [], enabled: null, saleRef: null, preview: null };
 
-function inv(op, body = {}) {
+export function inv(op, body = {}) {
   return api({ action: "inventory", op, ...body });
 }
 function status(text) {
@@ -98,7 +98,8 @@ function setPanel(name, opts = {}) {
   for (const b of document.querySelectorAll("#l-tabs .chip")) b.classList.toggle("on", b.dataset.panel === name);
   for (const p of document.querySelectorAll("#view-lager .l-panel")) p.hidden = p.id !== `l-panel-${name}`;
   if (!opts.keepStatus) status("");
-  if (name === "photo") return opts.box ? openBox(opts.box) : loadPhotoBoxes();
+  if (name === "photo") return opts.box ? openBox(opts.box, { start: opts.start }) : loadPhotoBoxes();
+  if (name === "orders" && opts.order) return loadOrders().then(() => openOrder(opts.order));
   ({ items: loadItems, count: restoreCount, orders: loadOrders, tasks: loadTasks, batches: loadBatches, large: loadLarge, parts: loadParts, import: loadImport })[name]?.();
 }
 
@@ -124,38 +125,6 @@ export function ecoLine(e) {
     e.listing_age_days != null ? `annonsålder ${e.listing_age_days} d` : "",
   ].filter(Boolean);
   return `${parts.join(" · ")}<br>${pace.join(" · ")}`;
-}
-
-// Startsidan: vad som kräver åtgärd. Döljs helt tills lagret är aktiverat.
-export async function renderHomeLager() {
-  const card = $("h-lager");
-  if (!(await lagerEnabled())) {
-    card.hidden = true;
-    return;
-  }
-  try {
-    const [d, ph] = await Promise.all([inv("dashboard"), inv("photo_boxes").catch(() => null)]);
-    const rows = [
-      ["photo", ph?.boxes?.length ?? 0, "låda väntar på fotografering", "lådor väntar på fotografering", "photo"],
-      ["large", d.large_waiting ?? 0, "stall/fordon väntar på genomgång", "stall/fordon väntar på genomgång", "large"],
-      ["risk", d.risk, "annons att avpublicera (risk för dubbelförsäljning)", "annonser att avpublicera (risk för dubbelförsäljning)", "tasks"],
-      ["pack", d.to_pack, "order att packa", "order att packa", "orders"],
-      ["noloc", d.no_location, "exemplar utan plats", "exemplar utan plats", "items:saknar_plats"],
-      ["missing", d.missing, "exemplar saknas", "exemplar saknas", "items:saknas"],
-      ["count", d.to_count, "låda att inventera", "lådor att inventera", "count"],
-      ["unpub", d.unpublished, "exemplar ej publicerat", "exemplar ej publicerade", "items:opublicerat"],
-    ].filter((r) => r[1]);
-    $("h-lager-note").textContent = `${d.in_stock} i lager`;
-    const checked = Object.entries(d.checked ?? {}).filter(([, at]) => at);
-    $("h-lager-checked").textContent = checked.length ? `Kanalstatus senast kontrollerad: ${checked.map(([ch, at]) => `${ch} ${sthlm(at)}`).join(" · ")}` : "Kanalstatus inte kontrollerad än";
-    $("h-lager-eco").innerHTML = ecoLine(d.economy);
-    $("h-lager-rows").innerHTML = rows.length
-      ? rows.map(([k, n, one, many, go]) => `<span class="hc-row todo${k === "risk" ? " l-risk" : ""}" data-go="${go}">${n} ${n === 1 ? one : many}</span>`).join("")
-      : `<span class="muted">Inget att göra i lagret.</span>`;
-    card.hidden = false;
-  } catch {
-    card.hidden = true;
-  }
 }
 
 // ---------- reservdelar, påsar och utred ----------
@@ -1078,12 +1047,6 @@ export function setupLager(deps) {
     const b = e.target.closest("[data-panel]");
     if (b) setPanel(b.dataset.panel);
   });
-  $("h-lager").addEventListener("click", (e) => {
-    const go = e.target.closest("[data-go]")?.dataset.go ?? "items";
-    const [panel, filter] = go.split(":");
-    openLager(panel, { filter: filter ?? (panel === "items" ? "" : undefined) });
-  });
-  $("h-go-lager").addEventListener("click", () => openLager());
   $("l-q").addEventListener("input", () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(loadItems, 300);
