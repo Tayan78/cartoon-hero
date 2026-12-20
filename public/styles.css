@@ -832,3 +832,48 @@ body[data-view="home"] > .top { display: none; }
 .s-goals-grid .field { margin: 0; }
 .s-goals-grid input { width: 100%; min-width: 0; }
 @media (max-width: 360px) { .s-goals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---------- Prisstege (Annonser → Kampanjer → Automatisering) ---------- */
+#k-tabs { margin: 4px 0 12px; }
+.ps-card { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.ps-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--surface-2); color: var(--text); white-space: nowrap; }
+.ps-pill.sim { background: #2a3550; color: #b9cdff; }
+.ps-pill.live, .ps-pill.ok { background: rgb(52 201 138 / .16); color: var(--green); }
+.ps-pill.warn { background: rgb(242 182 50 / .16); color: var(--yellow); }
+.ps-pill.stop { background: rgb(236 90 79 / .16); color: #ff8a7a; }
+.ps-bnums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ps-bnums b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+.ps-bbar { margin: 4px 0; }
+.ps-bbar .h2-fill.warn { background: var(--yellow); }
+.ps-bbar .h2-fill.stop { background: var(--red); }
+.ps-mk { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted); }
+.ps-rules { display: flex; flex-direction: column; }
+.ps-rule { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ps-rule:first-child { border-top: 0; }
+.ps-rule > div { display: flex; flex-direction: column; min-width: 0; }
+.ps-rule small { color: var(--muted); font-size: 13px; }
+.ps-switch { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; }
+.ps-switch input { width: 22px; height: 22px; }
+.ps-list { list-style: none; margin: 0; padding: 0; }
+.ps-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.ps-row:first-child { border-top: 0; }
+.ps-row input[type="checkbox"] { width: 22px; height: 22px; margin: 2px 0 0; }
+.ps-dot { width: 8px; height: 8px; margin: 8px 0 0 7px; border-radius: 50%; background: var(--muted); }
+.st-bekräftad .ps-dot { background: var(--green); }
+.st-fel .ps-dot, .st-osäker .ps-dot, .st-avbruten .ps-dot { background: var(--red); }
+.ps-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ps-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.ps-main small { color: var(--muted); font-size: 13px; }
+.ps-tags { color: var(--yellow) !important; }
+.ps-main .link { align-self: flex-start; min-height: 32px; padding: 0; }
+.ps-price { display: flex; flex-direction: column; align-items: flex-end; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ps-price small { color: var(--muted); font-size: 12px; }
+.ps-actions { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 70px); background: var(--surface); border-top: 1px solid var(--line); padding: 10px 0 2px; display: flex; flex-direction: column; gap: 8px; }
+.ps-actions .primary, .ps-actions .secondary { min-height: 44px; }
+.ps-verify { margin: 0; padding-left: 0; list-style: none; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+.ps-verify .ok { color: var(--green); }
+.ps-verify .no { color: var(--muted); }
+.ps-runs { margin: 0; padding-left: 18px; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 360px) { .ps-row { grid-template-columns: 24px minmax(0, 1fr); } .ps-price { grid-column: 2; align-items: flex-start; } }
+.ps-nowrap { white-space: nowrap; }
+#ps-analysis { overflow-x: auto; }

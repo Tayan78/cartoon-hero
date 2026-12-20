@@ -1035,6 +1035,76 @@
 
     <!-- Kampanjverktyget: sänk priser på dina Tradera-annonser -->
     <section id="view-campaign" class="view" hidden>
+      <div id="k-tabs" class="chips seg" role="tablist" aria-label="Kampanjer">
+        <button type="button" class="chip on" data-ktab="manual" role="tab" aria-selected="true">Manuell kampanj</button>
+        <button type="button" class="chip" data-ktab="auto" role="tab" aria-selected="false">Automatisering</button>
+      </div>
+      <div id="k-auto" hidden>
+        <div id="ps-mode-card" class="home-card ps-card">
+          <div class="hc-head"><b>Prisstege</b><span id="ps-mode" class="ps-pill">Simulering</span></div>
+          <p id="ps-mode-note" class="small"></p>
+          <p id="ps-run" class="muted small"></p>
+          <div class="l-row"><button id="ps-simulate" type="button" class="primary">Simulera nu</button><button id="ps-reconcile" type="button" class="secondary" hidden>Stäm av osäkra</button></div>
+        </div>
+        <div id="ps-budget" class="home-card ps-card">
+          <div class="hc-head"><b>Annonsbudget <span id="ps-b-month"></span></b><span id="ps-b-level" class="ps-pill"></span></div>
+          <div class="ps-bnums">
+            <div><span class="metric-label">Använt</span><b id="ps-b-used">–</b></div>
+            <div><span class="metric-label">Planerat</span><b id="ps-b-planned">–</b></div>
+            <div><span class="metric-label">Disponibelt</span><b id="ps-b-avail">–</b></div>
+          </div>
+          <span class="h2-bar ps-bbar" role="img" id="ps-b-bar"><span class="h2-fill"></span><span class="ps-mk ps-mk-warn"></span><span class="ps-mk ps-mk-block"></span></span>
+          <p id="ps-b-note" class="muted small"></p>
+          <p id="ps-b-plan" class="muted small"></p>
+        </div>
+        <div class="home-card ps-card">
+          <div class="hc-head"><b>Regler</b><span id="ps-version" class="muted small"></span></div>
+          <div id="ps-rules" class="ps-rules"></div>
+        </div>
+        <div class="home-card ps-card">
+          <div class="hc-head"><b>Förhandsgranskning</b><span id="ps-count" class="muted small"></span></div>
+          <div id="ps-filter" class="chips" role="group" aria-label="Filter">
+            <button type="button" class="chip on" data-psf="förslag">Förslag</button>
+            <button type="button" class="chip" data-psf="">Alla</button>
+            <button type="button" class="chip" data-psf="golv">Prisgolv</button>
+            <button type="button" class="chip" data-psf="kostnad">Saknad kostnad</button>
+            <button type="button" class="chip" data-psf="bas">Baspris saknas</button>
+            <button type="button" class="chip" data-psf="paus">Paus</button>
+            <button type="button" class="chip" data-psf="fel">Fel</button>
+          </div>
+          <ul id="ps-list" class="ps-list"></ul>
+          <div id="ps-actions" class="ps-actions">
+            <p id="ps-total" class="small"></p>
+            <button id="ps-apply" type="button" class="primary" disabled>Godkänn valda</button>
+            <button id="ps-base" type="button" class="secondary" hidden>Godkänn aktuellt pris som baspris</button>
+            <p id="ps-msg" class="hint" role="status"></p>
+          </div>
+        </div>
+        <details class="home-card ps-card fold">
+          <summary><b>Inställningar och verifiering</b></summary>
+          <label class="field"><span>Läge</span><select id="ps-set-mode"><option value="sim">Simulering (inga ändringar på Tradera)</option><option value="approve">Godkänn i grupp</option><option value="auto">Automatiskt</option></select></label>
+          <label class="check"><input id="ps-set-paused" type="checkbox"> Global paus</label>
+          <div class="p-grid">
+            <label class="field"><span>Minimi-TB (kr)</span><input id="ps-set-mintb" type="number" inputmode="decimal" min="0" step="0.5"></label>
+            <label class="field"><span>Emballage per vara (kr)</span><input id="ps-set-pack" type="number" inputmode="decimal" min="0" step="0.5"></label>
+          </div>
+          <label class="check"><input id="ps-set-nine" type="checkbox"> Avrunda till pris som slutar på 9 (inom stegets intervall)</label>
+          <label class="check"><input id="ps-set-control" type="checkbox"> Jämförelsegrupp: 10 % av behöriga exemplar följer ordinarie pris</label>
+          <button id="ps-set-save" type="button" class="primary">Spara inställningar</button>
+          <p id="ps-set-msg" class="hint" role="status"></p>
+          <h4>Tradera-uppgifter</h4>
+          <ul id="ps-verify" class="ps-verify"></ul>
+        </details>
+        <div class="home-card ps-card">
+          <div class="hc-head"><b>Logg</b></div>
+          <ol id="ps-runs" class="ps-runs"></ol>
+        </div>
+        <div class="home-card ps-card">
+          <div class="hc-head"><b>Analys per steg</b><span id="ps-an-range" class="muted small"></span></div>
+          <div id="ps-analysis" class="md-scroll"></div>
+        </div>
+      </div>
+      <div id="k-manual">
       <div class="hist-head">
         <h3>Dina aktiva annonser</h3>
         <button id="k-refresh" type="button" class="secondary">↻</button>
@@ -1103,6 +1173,7 @@
 
       <h3>Kampanjer</h3>
       <ul id="k-campaigns" class="hist-list"></ul>
+      </div>
     </section>
 
     <section id="view-settings" class="view" hidden>

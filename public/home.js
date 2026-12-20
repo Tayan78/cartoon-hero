@@ -40,6 +40,16 @@ export function buildTasks(src) {
   const boxes = (src.photoBoxes ?? []).filter((b) => b.location !== resumeBox);
   add("photo", boxes.length, `Fotografera ${plural(boxes.length, "låda", "lådor")}${boxes.length <= 3 ? ` (${boxes.map((b) => b.location).join(", ")})` : ""}`, "lager:photo");
   add("large", l.large_waiting, `Gå igenom ${plural(l.large_waiting, "stall/fordon", "stall/fordon")}`, "lager:large");
+  // Prisstegen: bara beslut som kräver åtgärd och budgetvarning (inga kvittenser).
+  const ps = src.priceSteps;
+  if (ps) {
+    const b = ps.budget ?? {};
+    if (b.level && b.level !== "normal") t.push({ key: "ps_budget", n: 1, text: `Annonsbudget: ${b.used + b.planned} av ${b.limit} starter${b.level === "block_all" ? " – alla automatiska starter spärrade" : b.level === "block_restart" ? " – automatiska omstarter spärrade" : ""}`, go: "campaign:auto", level: b.level === "warn" ? "warn" : "bad" });
+    add("ps_failed", ps.failed, `Stäm av ${plural(ps.failed, "prisändring", "prisändringar")} med okänt utfall`, "campaign:auto", "warn");
+    const dec = (ps.jumps ?? 0) + (ps.decisions ?? 0);
+    add("ps_decide", dec, `Besluta om ${plural(dec, "prissänkning", "prissänkningar")} (flera steg eller sista steget)`, "campaign:auto");
+    add("ps_paket", ps.paket, `Bedöm ${plural(ps.paket, "annons", "annonser")} för paket`, "campaign:auto");
+  }
   return t;
 }
 
@@ -211,12 +221,13 @@ export async function renderHome() {
   // Försäljningen laddar för sig och blockerar inte uppgifterna.
   loadSales(my);
   const failed = [];
-  const [unsent, listings, lagerOn, ops, resume] = await Promise.all([
+  const [unsent, listings, lagerOn, ops, resume, priceSteps] = await Promise.all([
     d.allGroups().then((g) => g.filter((x) => !x.send).length).catch(() => 0),
     d.homeListings().catch(() => (failed.push("annonserna"), null)),
     d.lagerEnabled().catch(() => false),
     d.marketApi({ action: "dashboard" }).catch(() => null),
     validResume(),
+    d.priceSteps ? d.priceSteps().catch(() => null) : null,
   ]);
   let lager = null;
   let photoBoxes = null;
@@ -228,7 +239,7 @@ export async function renderHome() {
   }
   if (my !== gen) return;
   const sync = syncState(ops);
-  const tasks = buildTasks({ sync, failed, lager, photoBoxes, listings, unsent, resume });
+  const tasks = buildTasks({ sync, failed, lager, photoBoxes, listings, unsent, resume, priceSteps });
   paintTasks(tasks);
   paintResume(resume);
   $("h-caught").hidden = !caughtUp(tasks, resume, !failed.length && Boolean(ops));
@@ -249,6 +260,7 @@ function go(target) {
   if (view === "lager") return d.openLager(panel);
   if (view === "groups") return d.openGroups(panel);
   if (view === "ops") return d.openOps();
+  if (view === "campaign") return d.openAutomation();
 }
 
 export function setupHome(deps) {

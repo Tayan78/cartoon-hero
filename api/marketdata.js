@@ -45,6 +45,7 @@ import { detailStep } from "../lib/detail.js";
 import { mergeSettings } from "../lib/settings.js";
 import { connectInfo, fetchUserToken, syncOwnOrders } from "../lib/traderauser.js";
 import { snapshotOwnStats } from "../lib/campaign.js";
+import { dailyRun as priceStepRun } from "../lib/pricestep-run.js";
 import { storageConfigured } from "../lib/storage.js";
 import { traderaConfigured, traderaGet } from "../lib/tradera.js";
 
@@ -262,6 +263,8 @@ export async function POST(request) {
           waitUntil(syncOwnOrders().catch(() => {}));
           // Visningar och bevakningar på dina annonser – en rad per annons och dag.
           waitUntil(snapshotOwnStats().catch(() => {}));
+          // Prisstegen: daglig körning (simulering tills läget slås på i appen).
+          waitUntil(priceStepRun().catch(() => {}));
         }
         const run = await startRun(only);
         if (run.started) waitUntil(chain(run.state, origin).catch(() => {}));

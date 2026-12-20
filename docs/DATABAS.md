@@ -141,3 +141,7 @@ Drift visar bilder uppladdade i dag; Inställningar visar lagringen.
 Ett inköp är bara namn, var och vad du betalade totalt. Annonserna kopplas till inköpet när du fotar (`own_items`). Vid export sparas annonsens rubrik på objektet (`op: titles`).
 
 `purchaseStats` (worker/src/purchases.js) matchar objekten mot dina annonser på Tradera (`listings` för ditt konto): först exakt på referensen (ProLister skickar appens annons-id som `ownReferences`), annars på rubriken i tidsordning. En annons som gick osåld och lades upp igen med samma rubrik följs till den nya. **Sålt för** = vad köparen betalade enligt dina ordrar (`own_sales`), annars annonsens slutpris. **Ute nu** = aktiva annonser till sina priser. Appen drar av Tradera-avgiften enligt dina inställningar och visar break-even, vinst, kostnad per sålt hittills och totalen för alla inköp (gammalt lager räknas inte).
+
+## Prisstege och annonsbudget (migration 0027)
+
+Tabellerna `ps_settings`, `ps_base`, `ps_periods`, `ps_reservations`, `ps_runs`, `ps_changes` och `ps_locks` (operationer i `worker/src/pricestep.js`, route `/data/pricestep`). Levereras i simuleringsläge och pausad. Se [PRISSTEGE.md](PRISSTEGE.md). Återställning: `worker/rollback/0027_price_steps.down.sql`.

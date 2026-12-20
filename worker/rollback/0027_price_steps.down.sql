@@ -1,0 +1,7 @@
+DROP TABLE IF EXISTS ps_locks;
+DROP TABLE IF EXISTS ps_changes;
+DROP TABLE IF EXISTS ps_runs;
+DROP TABLE IF EXISTS ps_reservations;
+DROP TABLE IF EXISTS ps_periods;
+DROP TABLE IF EXISTS ps_base;
+DROP TABLE IF EXISTS ps_settings;
