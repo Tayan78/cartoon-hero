@@ -167,7 +167,11 @@ async function openItem(id) {
       <label class="field"><span>Namn</span><input data-f="title" value="${esc(i.title ?? "")}"></label>
       <label class="field"><span>Etikett</span><input data-f="label" value="${esc(i.label ?? "")}"></label>
     </div>
-    <label class="field"><span>Fotolänk (egen bild, t.ex. /bild/… eller annonsbildens adress)</span><input data-f="image" type="url" value="${esc(i.image ?? "")}"></label>
+    <div class="l-photo">
+      ${i.image ? `<img class="l-photo-img" src="${esc(i.image)}" alt="Foto av ${esc(id)}">` : `<p class="muted small">Inget foto än.</p>`}
+      <label class="secondary big l-file">📷 ${i.image ? "Ta nytt foto" : "Ta foto"}<input data-photo="${esc(id)}" type="file" accept="image/*" capture="environment" hidden></label>
+    </div>
+    <details class="fold"><summary class="small">Fotolänk</summary><label class="field"><span>Egen bildadress (ersätts av fotot ovan)</span><input data-f="image" type="url" value="${esc(i.image ?? "")}"></label></details>
     <p class="muted small">Kostnad ${kr(i.cost_ore)}${i.cost_source === "preliminär" ? " (preliminär)" : i.cost_source === "okänd" ? " (ingående lager)" : ""} · status ${STATUS[i.status] ?? i.status}</p>
     <div class="l-row"><button type="button" class="primary" data-save="${esc(id)}">Spara</button><button type="button" class="secondary" data-hist="${esc(id)}">Historik</button></div>
     ${
@@ -176,6 +180,25 @@ async function openItem(id) {
         : ""
     }
     <div class="l-hist"></div>`;
+}
+
+// Etapp 3: foto direkt från kameran, nedskalat i telefonen innan det laddas upp.
+async function takePhoto(input) {
+  const id = input.dataset.photo;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  status(`Laddar upp foto till ${id}…`);
+  try {
+    const r = await inv("item_photo", { item_id: id, image: await shrinkImage(file) });
+    const i = state.items.find((x) => x.id === id);
+    if (i) i.image = r.image;
+    status(`✓ Foto sparat på ${id}`);
+    renderItems();
+    openItem(id);
+  } catch (err) {
+    status(`⚠️ ${err.message}`);
+  }
 }
 
 async function saveItem(id) {
@@ -881,6 +904,7 @@ export function setupLager(deps) {
   });
   $("l-filter").addEventListener("change", loadItems);
   $("l-items").addEventListener("change", (e) => {
+    if (e.target.dataset.photo) return takePhoto(e.target);
     const id = e.target.dataset.sel;
     if (!id) return;
     if (e.target.checked) state.selected.add(id);

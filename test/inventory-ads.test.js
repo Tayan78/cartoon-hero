@@ -300,3 +300,19 @@ test("Tradera-bilder: första bilden ur annonsen kopieras till exemplar utan bil
   assert.ok(!(await inv(db, { op: "tradera_image_targets" })).external_ids.includes(first));
   assert.deepEqual(puts, [[`inv/tradera/${first}.jpg`, 3]]);
 });
+
+test("Foto från kameran ersätter exemplarets bild och loggas", async () => {
+  const { itemPhoto } = await import("../worker/src/inventory-ads.js");
+  const db = seed();
+  await inventory(db, { op: "receive", purchase_id: 1, receipt_id: "F1", count: 1 }, NOW);
+  db.sqlite.prepare("UPDATE inventory_items SET image = 'https://bilder.test/gammal.jpg' WHERE id = 'S00001'").run();
+  const puts = [];
+  const call = (body) => inventory(db, { image_base: "https://bilder.test", ...body }, NOW, { item_photo: (d, b, now) => itemPhoto(d, b, now, async (key, image) => (puts.push([key, image]), key)) });
+  const r = await call({ op: "item_photo", item_id: "S00001", image: "data:image/jpeg;base64,AA==" });
+  assert.match(r.image, /^https:\/\/bilder\.test\/inv\/items\/S00001-[0-9a-z]+\.jpg$/);
+  assert.equal(db.sqlite.prepare("SELECT image FROM inventory_items WHERE id = 'S00001'").get().image, r.image);
+  const ev = db.sqlite.prepare("SELECT old_value, new_value, reason FROM inventory_events WHERE item_id = 'S00001' AND reason = 'foto'").get();
+  assert.deepEqual([ev.old_value, ev.new_value], ["https://bilder.test/gammal.jpg", r.image]);
+  await assert.rejects(call({ op: "item_photo", item_id: "S99999", image: "x" }), /finns inte/);
+  assert.equal(puts.length, 1);
+});

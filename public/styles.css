@@ -710,3 +710,5 @@ button:disabled { opacity: .4; }
   .l-label { border: 1px dashed #999; padding: 3mm; display: flex; flex-direction: column; font: 11pt system-ui; color: #000; }
   .l-label b { font-size: 16pt; }
 }
+.l-photo { margin: 10px 0; }
+.l-photo-img { display: block; width: 100%; max-height: 320px; object-fit: contain; border-radius: 10px; background: var(--card, #111); }
