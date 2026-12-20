@@ -118,9 +118,12 @@ Vinted-försäljningarna kommer in när Vinted-mejlen ("Du har sålt en artikel 
 Vinted") importeras i Verksamheten (`sales_import`, datum, rubrik, pris, ref; aldrig
 köparen). Direkt efter importen körs `syncVintedSales`:
 
-- Mejlen saknar annons-ID. Rubriken jämförs därför med dina Vinted-annonser i lagret
-  (skiftläge och mellanrum spelar ingen roll). Annonsen måste vara aktiv, ha exemplar
-  och vara publicerad senast försäljningsdagen. Finns flera, tas den äldsta.
+- Mejlen saknar annons-ID. Står ett lager-ID i rubriken (" – S00342", från Vinted-kön)
+  väljs den enda aktiva Vinted-annonsen för just det exemplaret. Annars jämförs rubriken
+  med dina Vinted-annonser i lagret (skiftläge och mellanrum spelar ingen roll). Annonsen
+  måste vara aktiv, ha exemplar och vara publicerad senast försäljningsdagen. Flera
+  möjliga, motstridiga eller avklippta ID blir en Utred-uppgift med möjliga exemplar och
+  låda; den äldsta väljs aldrig som gissning. Se [VINTED.md](VINTED.md).
 - Träff: lagerorder (kanal vinted, `source_ref = sales:<id>`). Samma figur på Tradera
   får uppgiften Avpublicera.
 - Vinted kräver att du skickar inom 5 dagar. Försäljningar äldre än så markeras som

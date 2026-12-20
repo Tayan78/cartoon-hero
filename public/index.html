@@ -151,6 +151,7 @@
         <button type="button" class="chip" data-panel="review">Granska <span id="g-n-review"></span></button>
         <button type="button" class="chip" data-panel="ready">Klara <span id="g-n-ready"></span></button>
         <button type="button" class="chip" data-panel="exported">Utlagda <span id="g-n-exported"></span></button>
+        <button type="button" class="chip" data-panel="vinted">Vinted <span id="g-n-vinted"></span></button>
       </div>
 
       <div id="g-panel-send" class="g-panel">
@@ -224,6 +225,75 @@
       </div>
     </section>
 
+    <!-- Vinted: redo att publicera (en vara åt gången, för halva skärmen bredvid Vinted) -->
+    <section id="view-vinted" class="view" hidden>
+      <div class="vt-head">
+        <p class="vt-progress"><b id="vt-box-label">Vinted</b> <span id="vt-progress" class="muted"></span></p>
+        <div class="vt-head-acts">
+          <label class="vt-box"><span class="sr-only">Byt låda</span><select id="vt-box" aria-label="Byt låda"></select></label>
+          <button id="vt-show-queue" type="button" class="link">Visa kö</button>
+        </div>
+      </div>
+      <div id="vt-queue" class="home-card" hidden></div>
+      <div id="vt-off" class="home-card" hidden></div>
+      <div id="vt-resume" class="vt-banner" hidden>
+        <span>Öppnades tidigare men är inte bekräftad. Redan publicerad?</span>
+        <button id="vt-resume-confirm" type="button" class="secondary">Bekräfta här</button>
+      </div>
+      <div id="vt-done" class="home-card" hidden></div>
+      <div id="vt-card" hidden>
+        <div id="vt-flags"></div>
+        <div class="home-card vt-sec">
+          <div class="hc-head"><b>Bilder <span id="vt-img-count" class="muted small"></span></b><span id="vt-img-state" class="small"></span></div>
+          <div id="vt-main" class="vt-main"></div>
+          <div id="vt-thumbs" class="vt-thumbs"></div>
+          <div class="vt-row">
+            <button id="vt-save-imgs" type="button" class="primary">Spara bilder</button>
+            <button id="vt-copy-path" type="button" class="secondary" data-copy="path" hidden>Kopiera mappsökväg</button>
+          </div>
+          <p id="vt-img-msg" class="small" role="status"></p>
+          <details id="vt-img-more" class="vt-more">
+            <summary>Bildmapp och reservlösningar</summary>
+            <p class="small">Bildmapp: <b id="vt-root-name">ingen vald</b> <button id="vt-root-pick" type="button" class="link">Välj mapp</button></p>
+            <label class="field"><span>Mappens sökväg på datorn (frivillig, för Kopiera mappsökväg)</span><input id="vt-root-path" type="text" placeholder="C:\Vinted" autocomplete="off" spellcheck="false"></label>
+            <div class="vt-row"><button id="vt-zip" type="button" class="secondary">Hämta ZIP</button></div>
+            <div id="vt-singles" class="vt-singles"></div>
+          </details>
+        </div>
+        <div class="home-card vt-sec">
+          <label class="field"><span>Rubrik <small id="vt-title-count" class="muted"></small></span><input id="vt-title" type="text" autocomplete="off"></label>
+          <p id="vt-title-preview" class="vt-preview"></p>
+          <div class="vt-row"><button type="button" class="secondary vt-copy" data-copy="title">Kopiera rubrik</button></div>
+        </div>
+        <div class="home-card vt-sec">
+          <label class="field"><span>Beskrivning</span><textarea id="vt-desc" rows="9"></textarea></label>
+          <div class="vt-row"><button type="button" class="secondary vt-copy" data-copy="desc">Kopiera beskrivning</button></div>
+        </div>
+        <div class="home-card vt-sec">
+          <label class="field"><span>Pris (kr)</span><input id="vt-price" type="number" inputmode="numeric" min="1" step="1"></label>
+          <div class="vt-row"><button type="button" class="secondary vt-copy" data-copy="price">Kopiera pris</button></div>
+          <p id="vt-saved" class="muted small" role="status"></p>
+        </div>
+        <div class="home-card vt-sec">
+          <b>Välj på Vinted</b>
+          <dl id="vt-suggest" class="vt-suggest"></dl>
+        </div>
+        <details class="home-card vt-sec vt-more">
+          <summary>Internt <span id="vt-internal-sum" class="muted small"></span></summary>
+          <dl id="vt-internal" class="vt-suggest"></dl>
+          <button id="vt-remove" type="button" class="link danger">Ta bort ur Vinted-kön</button>
+        </details>
+        <div class="vt-foot">
+          <label class="field"><span>Annonslänk (frivillig)</span><input id="vt-url" type="url" inputmode="url" placeholder="https://www.vinted.se/items/…" autocomplete="off"></label>
+          <div class="vt-row">
+            <button id="vt-skip" type="button" class="secondary">Hoppa över</button>
+            <button id="vt-confirm" type="button" class="primary">Publicerad – nästa</button>
+          </div>
+          <p id="vt-msg" class="small" role="status"></p>
+        </div>
+      </div>
+    </section>
+
     <!-- Granska en berikad annons -->
     <section id="view-review" class="view" hidden>
       <div class="hist-head">
@@ -277,6 +347,7 @@
         <button id="v-retry" class="primary big" hidden>Försök igen</button>
         <button id="v-save" class="secondary big">Spara ändringar</button>
         <button id="v-copy" class="secondary big">📋 Kopiera rubrik och text</button>
+        <button id="v-vinted" class="secondary big">Lägg i Vinted-kön</button>
         <button id="v-delete" class="secondary big danger">Ta bort annonsen</button>
       </div>
     </section>
