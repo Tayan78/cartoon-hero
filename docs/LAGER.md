@@ -291,6 +291,70 @@ Time Travel (se ovan) fungerar också.
 - Intäktsfördelning FIFO för delar och paketförslag kommer i etapp 2.
 - Ingen separat produkttabell; artikel är namnet (normaliserat).
 
+## En låda i taget: guide för första riktiga lådan
+
+Lådor märks med bokstav för kolumn (vänster till höger) och siffra för rad (uppifrån):
+A1 överst till vänster, A2 under, B1 till höger. Du kan märka lösa lådor innan hyllorna
+finns. Ingen lagerkonfiguration, ingen kapacitet: du avgör själv när en låda är full.
+
+**Innan paketet kommer.** Registrera inköpet (Väntat antal är valfritt, lämna tomt om du
+inte vet). Partiet visar *Väntar på mottagning*, pris, frakt, avgifter och totalen. Inga
+knappar för leverans, kostnadsfördelning, förlust eller foto syns förrän något tagits emot.
+Att öppna och stänga mottagningen utan att trycka något sparar ingenting.
+
+**Packa upp (mobilen).**
+
+1. Partier → inköpet → **📦 Ta emot och sortera**. Appen föreslår första lediga låda
+   (A1 i tomt lager; är A1 och A3 upptagna blir det A2). **Byt plats** för nästa kolumn
+   eller egen kod. Lådor med innehåll, reserverade varor, påsar eller andras utkast föreslås
+   aldrig; väljer du en sådan ändå visar appen innehållet och frågar om påfyllning. Inget
+   flyttas. A01 och A1 räknas som samma låda och appen varnar för dubbelbeteckning.
+2. Tryck + och − för premium, standard och tillbehör i den aktiva lådan.
+3. **Klar med A1 – fortsätt till A2** sparar raden; nästa låda börjar på noll. Tidigare
+   lådor ligger i listan med **Redigera**.
+4. Reservdelar, oräknad påse, utred och kassation ligger under en egen rubrik och räknas
+   inte som fotoexemplar.
+5. **Pausa** när du blir avbruten. Allt sparas (rader, aktiv låda, mottagnings-ID). Partiet
+   visar *Påbörjad mottagning: A1 (15), A2 (12)* på alla enheter; tryck **Fortsätt ta emot
+   och sortera**. Står det "bara sparat i telefonen" skickas utkastet när nätet finns.
+6. **Granska mottagning** visar antal per låda, summa per grupp, övrigt och kostnaden för
+   hela köpet, t.ex. 1 801 kr på 35 exemplar: 25 × 51,46 kr och 10 × 51,45 kr.
+   Kostnaden fördelas en gång per inköp, aldrig per låda.
+7. **Bekräfta mottagning** bokar alla lådor tillsammans. Dubbeltryck och omförsök ger samma
+   mottagning. Har en låda fått annat innehåll under tiden stoppas bekräftelsen och du får
+   välja påfyllning eller annan låda. Kryssa *Allt är levererat* bara om paketet är slut;
+   en full låda betyder aldrig att leveransen är klar.
+
+**Fotografera A1 nästa kväll.** Hem → *lådor väntar på fotografering* (eller Lager → Foto)
+→ **A1** → Fortsätt. Appen visar *A1 · 6 av 15 klara · 9 kvar* och var du pausade.
+
+1. Välj vad du har i handen (premium, standard, tillbehör) så att kön visar rätt grupp.
+2. **📷 Fotografera S000xx** öppnar den vanliga annonskameran med lager-ID och inköp
+   ifyllt. **Spara och ta nästa** sparar bildgruppen i telefonen, kopplad till exemplaret,
+   och går tillbaka till lådan. Uppladdningen fortsätter i bakgrunden; misslyckas den visas
+   ⚠️ och den försöker igen. Inga nya exemplar skapas.
+3. **Pausa** visar t.ex. "6 klara, 9 kvar. Håll de fotograferade åtskilda i lådan." Lägg en
+   avdelare eller påse. Hoppade exemplar kommer tillbaka sist i kön.
+4. **Klar med A1** visar hur många annonsutkast som kan granskas på datorn och hur många
+   som väntar på synk. Ställ tillbaka A1 på samma ställe.
+5. På datorn: annonserna ligger under Annonser → Granska med lager-ID:t i inställningarna.
+   Importen till lagret återanvänder samma exemplar.
+
+Fotostatus skiljer på *inget foto*, *bara lagerfoto* (räknas inte som klart), *bildgrupp
+laddas upp*, *bildgrupp klar*, *redo att granska* och *publicerad*. Reserverade exemplar
+ligger utanför kön och räknas aldrig som fotograferade.
+
+**Förlust.** Beslut om total förlust erbjuds bara när allt är kasserat, Allt levererat är
+markerat och inga exemplar, delar, påsar eller utredningar finns. Det kräver en
+uttrycklig bekräftelse.
+
+**Teknik.** Ingen ny migrering: lådrader sparas i `inv_receipt_drafts` (utkast, version 2)
+och som plats på exemplaren. Äldre utkast med en plats för allt läses om till lådrader
+utan att något antal försvinner, och äldre anrop med `groups` fungerar som förut.
+Lådlogiken ligger i `public/boxes.js` och används av både appen och workern. Fotostatus
+läses från `ads` (annonser med `settings.inv_item`) och kräver att annonserna sparas i
+databasen (inställningen *Annonser i databasen*).
+
 ## Etapp 4: ekonomi
 
 - **Verksamheten** räknar sålda figurers kostnad från exemplaret när försäljningen är kopplad

@@ -1,7 +1,7 @@
 // Cachar appens skal så att den startar direkt från hemskärmen.
 // API-anrop går alltid mot nätet. Höj VERSION vid ändringar i appen.
-const VERSION = "v126";
-const SHELL = ["/", "/index.html", "/app.js", "/history.js", "/lager.js", "/receive.js", "/vinted-export.js", "/zip-read.js", "/xlsx.js", "/styles.css", "/manifest.webmanifest", "/icons/icon-192.png"];
+const VERSION = "v127";
+const SHELL = ["/", "/index.html", "/app.js", "/history.js", "/lager.js", "/receive.js", "/boxes.js", "/boxphoto.js", "/vinted-export.js", "/zip-read.js", "/xlsx.js", "/styles.css", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)));

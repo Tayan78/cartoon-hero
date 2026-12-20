@@ -501,6 +501,7 @@
         <button type="button" class="chip" data-panel="orders">Order <span id="l-n-orders"></span></button>
         <button type="button" class="chip" data-panel="tasks">Uppgifter <span id="l-n-tasks"></span></button>
         <button type="button" class="chip" data-panel="batches">Partier</button>
+        <button type="button" class="chip" data-panel="photo">Foto</button>
         <button type="button" class="chip" data-panel="parts">Reservdelar</button>
         <button type="button" class="chip" data-panel="import">Import</button>
       </div>
@@ -606,7 +607,7 @@
               <label class="field"><span>Pris (kr)</span><input id="l-new-price" type="number" inputmode="numeric" min="0" step="1" required></label>
               <label class="field"><span>Frakt (kr)</span><input id="l-new-ship" type="number" inputmode="numeric" min="0" step="1"></label>
               <label class="field"><span>Avgifter (kr)</span><input id="l-new-fees" type="number" inputmode="numeric" min="0" step="1"></label>
-              <label class="field"><span>Väntat antal</span><input id="l-new-count" type="number" inputmode="numeric" min="1"></label>
+              <label class="field"><span>Väntat antal (valfritt)</span><input id="l-new-count" type="number" inputmode="numeric" min="1" placeholder="Lämna tomt om du inte vet."><small class="muted">Lämna tomt om du inte vet.</small></label>
             </div>
             <button type="submit" class="primary big">Spara inköp</button>
           </form>
@@ -615,6 +616,9 @@
         <div id="l-batch"></div>
       </div>
 
+      <div id="l-panel-photo" class="l-panel" hidden>
+        <div id="l-photo"></div>
+      </div>
       <div id="l-panel-parts" class="l-panel" hidden>
         <p class="hint">Reservdelar räknas i antal per artikel och parti. En oräknad påse är en behållare med okänt innehåll: sortera fram delar när du har tid, resten ligger kvar tills du väljer Påsen är tom.</p>
         <label class="field"><span>Sök del</span><input id="l-parts-q" type="search" placeholder="t.ex. äpple, staket"></label>
@@ -735,7 +739,7 @@
           <option value="facebook">Marketplace / Facebook</option><option value="tradera">Tradera</option><option value="loppis">Loppis</option><option value="blocket">Blocket</option><option value="vinted">Vinted</option><option value="annat">Annat</option>
         </select></label>
         <label class="field"><span>Betalt totalt (kr)</span><input id="p-price" type="number" inputmode="numeric" min="0"></label>
-        <label class="field"><span>Antal figurer</span><input id="p-count" type="number" inputmode="numeric" min="0" placeholder="t.ex. 12"></label>
+        <label class="field"><span>Väntat antal (valfritt)</span><input id="p-count" type="number" inputmode="numeric" min="0" placeholder="Lämna tomt om du inte vet."></label>
         <label class="field"><span>Kvitto (valfritt)</span><span class="receipt-pick secondary"><input id="p-receipt" type="file" accept="image/*" hidden><span id="p-receipt-label">📷 Fota kvitto</span></span></label>
       </div>
       <details class="fold">

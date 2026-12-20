@@ -112,7 +112,7 @@ function show(name) {
   currentView = name;
   $("top-title").textContent = TITLES[name] ?? "Loppisskannern";
   // Tillbaka-pilen behövs bara under en flik (resultat, granskning, inställningar …).
-  $("btn-back").hidden = TAB_ROOTS.includes(name) && !(name === "capture" && captureFrom === "groups");
+  $("btn-back").hidden = TAB_ROOTS.includes(name) && !(name === "capture" && ["groups", "lager"].includes(captureFrom));
   markTab(name);
   $("btn-settings").hidden = true; // inställningarna nås från Drift
   window.scrollTo(0, 0);
@@ -852,7 +852,7 @@ async function renderCapture() {
   const full = n >= GROUP_PHOTOS;
   $("c-shutter").disabled = full;
   $("c-next").disabled = n === 0;
-  $("c-next").textContent = editingGroup ? "Spara ✓" : "Nästa →";
+  $("c-next").textContent = editingGroup ? "Spara ✓" : captureFor?.box ? "Spara och ta nästa →" : "Nästa →";
   $("c-title").hidden = !editingGroup;
   const count = (await allGroups().catch(() => [])).length;
   const number = editingGroup ? editingGroup.number : count + 1;
@@ -913,7 +913,7 @@ function captureToast(text) {
 let captureFrom = "home"; // vart tillbaka-pilen leder från fotovyn
 // Annons för ett exemplar som redan finns i lagret (Lager → Skapa annons): annonsen bär
 // lager-ID:t, så att importen kopplar den till samma exemplar i stället för att skapa ett nytt.
-let captureFor = null; // { item_id, purchase_id }
+let captureFor = null; // { item_id, purchase_id, box } – box: fotopass i en låda (Lager → Foto)
 
 async function openCapture(group = null, from = currentView === "groups" ? "groups" : "home") {
   captureFrom = from;
@@ -921,7 +921,7 @@ async function openCapture(group = null, from = currentView === "groups" ? "grou
   if (group) captureFor = null;
   groupPhotos = group ? [...group.photos] : [];
   $("c-note").value = group?.note ?? "";
-  $("c-hint").textContent = captureFor ? `Annons för ${captureFor.item_id} – kopplas till exemplaret i lagret.` : "";
+  $("c-hint").textContent = captureFor ? `${captureFor.item_id}${captureFor.box ? ` · låda ${captureFor.box}` : ""} – bilderna kopplas till exemplaret i lagret.` : "";
   renderPurchasePicker(group ? group.purchase_id ?? "" : captureFor?.purchase_id ?? null);
   show("capture");
   renderCapture();
@@ -1036,7 +1036,14 @@ $("c-next").addEventListener("click", async () => {
   runUploads();
   if (editingGroup) return openGroups();
   groupPhotos = [];
+  // Fotopass i en låda: bilderna är sparade i telefonen och kopplade till lager-ID:t;
+  // tillbaka till lådan och nästa exemplar (uppladdningen fortsätter i bakgrunden).
+  const box = captureFor?.box;
   captureFor = null; // nästa annons gäller inget särskilt exemplar
+  if (box) {
+    $("c-note").value = "";
+    return openLager("photo", { box });
+  }
   $("c-note").value = "";
   $("c-acc-color").value = "";
   if (captureKind === "accessory") renderAccPreview();
@@ -1971,7 +1978,7 @@ function goBack() {
   if (currentView === "capture" && groupPhotos.length && !editingGroup && !confirm("Bilderna för den här annonsen är inte sparade. Lämna ändå?")) return;
   if (currentView === "review") return openGroups();
   if (currentView === "result") return historyIndex >= 0 ? openHistory() : show("scan");
-  if (currentView === "capture") return captureFrom === "groups" ? openGroups() : openHome();
+  if (currentView === "capture") return captureFrom === "groups" ? openGroups() : captureFrom === "lager" ? openLager("photo") : openHome();
   if (currentView === "settings" && viewBeforeSettings !== "home") return viewBeforeSettings === "ops" ? openOps() : show(viewBeforeSettings);
   if (currentView === "market") return openOps();
   if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
@@ -4026,9 +4033,11 @@ setupLager({
   show,
   // Lager → Skapa annons: Fota med exemplarets lager-ID och inköp.
   createAd: (item) => {
-    captureFor = { item_id: item.id, purchase_id: item.purchase_id ?? null };
-    openCapture(null, "home");
+    captureFor = { item_id: item.id, purchase_id: item.purchase_id ?? null, box: item.box ?? null };
+    openCapture(null, item.box ? "lager" : "home");
   },
+  // Bildgrupper i telefonen med lager-ID som inte är klara på servern än (fotopass i låda).
+  pendingAds: async () => (await allGroups().catch(() => [])).filter((g) => g.inv_item).map((g) => ({ item: g.inv_item, upload: g.upload, error: g.uploadError || "", photos: g.photos?.length ?? 0 })),
 });
 
 // ---------- Ditt Tradera-konto (token login) ----------

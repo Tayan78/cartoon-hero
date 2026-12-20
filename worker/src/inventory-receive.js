@@ -12,6 +12,7 @@
 // Allt som skrivs vid en åtgärd skrivs i en batch (en transaktion), och varje åtgärd har
 // en nyckel (ref / mottagnings-ID) så att ett omförsök efter nätfel ger samma resultat.
 import { toOre } from "../../lib/inventory/alloc.js";
+import { boxCompare, normBox, parseBox, sameBox } from "../../public/boxes.js";
 import { Blocked, all, allocTotalOre, batchCostOre, code, ensureLocation, event, int, itemId, liveReservation, nextBatchCode, one, reallocate, str } from "./inventory.js";
 
 export const GROUPS = {
@@ -76,6 +77,129 @@ export function summarize(s) {
   return { ...s, items, total, text: bits.join(", ") };
 }
 
+// ---------- vad som ligger var ----------
+// Fysiskt innehåll per plats: exemplar i lager (även reserverade som ligger kvar),
+// oräknade påsar, reservdelar och utredningar med saldo, samt lådor som sparade
+// mottagningsutkast har tagit i anspråk. En enhets osynkade lokala utkast syns inte här.
+const draftBoxes = (data) => {
+  const out = [];
+  const add = (loc, c) => {
+    const n = GROUP_KEYS.reduce((a, g) => a + count(c?.[g]), 0);
+    if (normBox(loc) && n) out.push({ location: normBox(loc), n });
+  };
+  if (Array.isArray(data?.rows)) {
+    for (const r of data.rows) add(r.box, r.counts);
+    if (data.active && !data.rows.some((r) => r.id === data.active.id)) add(data.active.box, data.active.counts);
+  } else if (data?.counts) {
+    // Äldre utkast med en plats för allt och en plats per grupp.
+    for (const g of GROUP_KEYS) add(data.group_loc?.[g] || data.location, { [g]: data.counts[g] });
+  }
+  return out;
+};
+
+export async function occupancy(db, { exceptReceipt = null } = {}) {
+  const [items, bags, ins, bal, drafts] = await Promise.all([
+    all(
+      db,
+      `SELECT i.location, i.purchase_id, p.batch_code, COUNT(*) AS n, SUM(CASE WHEN r.item_id IS NULL THEN 0 ELSE 1 END) AS reserved
+       FROM inventory_items i LEFT JOIN purchases p ON p.id = i.purchase_id
+       LEFT JOIN inv_reservations r ON r.item_id = i.id AND r.released_at IS NULL
+       WHERE i.location IS NOT NULL AND i.status IN ('i_lager', 'saknas', 'retur') GROUP BY i.location, i.purchase_id`,
+    ),
+    all(db, "SELECT location, purchase_id, COUNT(*) AS n FROM inv_bags WHERE status = 'oräknad' AND location IS NOT NULL GROUP BY location, purchase_id"),
+    all(db, "SELECT DISTINCT location, purchase_id, kind, article FROM inv_qty_moves WHERE qty > 0 AND location IS NOT NULL AND kind IN ('del', 'utred')"),
+    all(db, "SELECT purchase_id, kind, article, SUM(qty) AS n FROM inv_qty_moves WHERE kind IN ('del', 'utred') GROUP BY purchase_id, kind, article HAVING SUM(qty) > 0"),
+    all(db, "SELECT receipt_id, purchase_id, data FROM inv_receipt_drafts"),
+  ]);
+  const map = new Map();
+  const at = (loc) => {
+    const k = normBox(loc);
+    if (!map.has(k)) map.set(k, { location: k, items: 0, reserved: 0, bags: 0, parts: 0, utred: 0, drafts: [], purchases: new Map() });
+    return map.get(k);
+  };
+  for (const r of items) {
+    const o = at(r.location);
+    o.items += r.n;
+    o.reserved += r.reserved;
+    o.purchases.set(r.purchase_id, { purchase_id: r.purchase_id, short_code: shortCode(r.batch_code), n: (o.purchases.get(r.purchase_id)?.n ?? 0) + r.n });
+  }
+  for (const r of bags) {
+    const o = at(r.location);
+    o.bags += r.n;
+    if (!o.purchases.has(r.purchase_id)) o.purchases.set(r.purchase_id, { purchase_id: r.purchase_id, n: 0 });
+  }
+  const live = new Set(bal.map((b) => `${b.purchase_id}|${b.kind}|${b.article ?? ""}`));
+  for (const r of ins) {
+    if (!live.has(`${r.purchase_id}|${r.kind}|${r.article ?? ""}`)) continue;
+    const o = at(r.location);
+    if (r.kind === "del") o.parts++;
+    else o.utred++;
+    if (!o.purchases.has(r.purchase_id)) o.purchases.set(r.purchase_id, { purchase_id: r.purchase_id, n: 0 });
+  }
+  for (const d of drafts) {
+    if (d.receipt_id === exceptReceipt) continue;
+    let data = null;
+    try {
+      data = JSON.parse(d.data);
+    } catch {}
+    for (const b of draftBoxes(data)) at(b.location).drafts.push({ receipt_id: d.receipt_id, purchase_id: d.purchase_id, n: b.n });
+  }
+  return map;
+}
+
+// Kort text om vad som ligger i en låda, t.ex. "4 exemplar (P003), 1 oräknad påse".
+export function contentText(o) {
+  if (!o) return "";
+  const pur = [...o.purchases.values()].map((p) => p.short_code).filter(Boolean);
+  const bits = [];
+  if (o.items) bits.push(`${o.items} exemplar${pur.length ? ` (${pur.join(", ")})` : ""}${o.reserved ? `, varav ${o.reserved} reserverade` : ""}`);
+  if (o.bags) bits.push(`${o.bags} oräknad${o.bags === 1 ? "" : "e"} påse${o.bags === 1 ? "" : "ar"}`);
+  if (o.parts) bits.push("reservdelar");
+  if (o.utred) bits.push("att utreda");
+  if (o.drafts.length) bits.push(`påbörjad mottagning (${o.drafts.reduce((a, d) => a + d.n, 0)} st i utkast)`);
+  return bits.join(", ");
+}
+
+const occupiedList = (map) =>
+  [...map.values()]
+    .filter((o) => o.items || o.bags || o.parts || o.utred || o.drafts.length)
+    .map((o) => ({ location: o.location, text: contentText(o), items: o.items, reserved: o.reserved, bags: o.bags, parts: o.parts, utred: o.utred, drafts: o.drafts.length, purchases: [...o.purchases.keys()] }))
+    .sort((a, b) => boxCompare(a.location, b.location));
+
+// Lådor som redan bokats för inköpet: exemplar per plats och grupp.
+async function bookedBoxes(db, purchaseId) {
+  const rows = await all(db, "SELECT location, COALESCE(grp, 'äldre') AS grp, COUNT(*) AS n FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' GROUP BY location, grp", purchaseId);
+  const by = new Map();
+  for (const r of rows) {
+    const k = r.location ?? "";
+    const b = by.get(k) ?? { location: r.location, counts: {}, n: 0 };
+    b.counts[r.grp] = r.n;
+    b.n += r.n;
+    by.set(k, b);
+  }
+  return [...by.values()].sort((a, b) => boxCompare(a.location, b.location));
+}
+
+// Kontroll inför granskning: innehåll i de lådor utkastet använder.
+async function boxCheck(db, body) {
+  const pid = int(body.purchase_id);
+  const occ = await occupancy(db, { exceptReceipt: str(body.receipt_id, 60) });
+  const known = await knownLocations(db);
+  const locs = [...new Set((Array.isArray(body.locations) ? body.locations : []).map(normBox).filter(Boolean))].slice(0, 100);
+  return {
+    boxes: locs.map((l) => {
+      const o = [...occ.values()].find((x) => sameBox(x.location, l));
+      const foreign = o ? [...o.purchases.keys()].some((k) => k !== pid) || o.bags || o.parts || o.utred || o.drafts.length : false;
+      return { location: l, text: contentText(o), occupied: Boolean(o && (o.items || o.bags || o.parts || o.utred || o.drafts.length)), conflict: Boolean(foreign), lookalikes: known.filter((k) => k !== l && sameBox(k, l)) };
+    }),
+  };
+}
+
+async function knownLocations(db) {
+  const rows = await all(db, "SELECT code AS location FROM locations UNION SELECT DISTINCT location FROM inventory_items WHERE location IS NOT NULL LIMIT 2000");
+  return rows.map((r) => r.location).filter(Boolean);
+}
+
 // ---------- underlag för mottagningsvyn ----------
 async function receiveContext(db, body) {
   const p = await one(db, "SELECT * FROM purchases WHERE id = ?1", int(body.purchase_id));
@@ -95,6 +219,9 @@ async function receiveContext(db, body) {
     draft: draft ? { ...draft, data: JSON.parse(draft.data) } : null,
     receipts: receipts.map((r) => ({ ...r, summary: r.summary ? JSON.parse(r.summary) : null })),
     articles: articles.map((a) => a.name ?? a.article),
+    occupied: occupiedList(await occupancy(db, { exceptReceipt: draft?.receipt_id ?? null })),
+    known_locations: await knownLocations(db),
+    booked: await bookedBoxes(db, p.id),
   };
 }
 
@@ -143,16 +270,33 @@ export async function receiveGroups(db, body, now) {
 
   const groups = body.groups ?? {};
   const defaultLoc = code(body.location);
-  const newCounts = Object.fromEntries(GROUP_KEYS.map((g) => [g, count(groups[g]?.count)]));
+  // Lådor: en rad per fysisk låda med antal per grupp. Äldre anrop (en plats per grupp)
+  // blir en rad per grupp, så båda formerna går samma väg.
+  const boxed = Array.isArray(body.boxes);
+  const rows = (boxed ? body.boxes.slice(0, 200) : GROUP_KEYS.map((g) => ({ row_id: `g:${g}`, location: groups[g]?.location, counts: { [g]: groups[g]?.count } }))).map((b, i) => ({
+    row_id: str(b.row_id, 40) ?? `r${i}`,
+    location: code(b.location) ?? defaultLoc,
+    fill: b.fill === true,
+    counts: Object.fromEntries(GROUP_KEYS.map((g) => [g, count(b.counts?.[g])])),
+  }));
+  if (new Set(rows.map((r) => r.row_id)).size !== rows.length) throw new Error("Två lådrader har samma id");
+  const rowOf = new Map(rows.map((r) => [r.row_id, r]));
+  const newCounts = Object.fromEntries(GROUP_KEYS.map((g) => [g, rows.reduce((a, r) => a + r.counts[g], 0)]));
   const reuseIn = (Array.isArray(body.reuse) ? body.reuse : []).slice(0, 200).filter((r) => r && GROUPS[r.grp]);
+  const seen = new Set();
+  for (const r of reuseIn) {
+    if (seen.has(String(r.item_id))) throw new Error(`${r.item_id} finns i flera lådor – ett exemplar kan bara ligga i en`);
+    seen.add(String(r.item_id));
+  }
   const reuse = [];
   if (reuseIn.length) {
     const ids = reuseIn.map((r) => String(r.item_id));
-    const rows = await all(db, `SELECT id, purchase_id, status, grp, location FROM inventory_items WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(", ")})`, ...ids);
+    const found = await all(db, `SELECT id, purchase_id, status, grp, location FROM inventory_items WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(", ")})`, ...ids);
     for (const r of reuseIn) {
-      const it = rows.find((x) => x.id === String(r.item_id));
+      const it = found.find((x) => x.id === String(r.item_id));
       if (!it || it.purchase_id !== purchase.id || it.status !== "i_lager") throw new Error(`${r.item_id} kan inte återanvändas i det här inköpet`);
-      if (!it.grp) reuse.push({ ...it, grp: r.grp });
+      const row = rowOf.get(str(r.row_id, 40));
+      if (!it.grp) reuse.push({ ...it, grp: r.grp, to: row?.location ?? code(groups[r.grp]?.location) ?? defaultLoc });
     }
   }
   const parts = (Array.isArray(body.parts) ? body.parts : [])
@@ -167,6 +311,20 @@ export async function receiveGroups(db, body, now) {
   if (newTotal > MAX_ITEMS) throw new Error(`Högst ${MAX_ITEMS} exemplar per mottagning`);
   if (!newTotal && !reuse.length && !parts.length && !bags && !utred && !kassation) throw new Error("Inget att ta emot – ange minst ett antal");
 
+  // Platsen kontrolleras på nytt vid bekräftelse: en låda som under tiden fått annat
+  // innehåll (annat parti, påse, delar, en annan enhets utkast) kräver att du valt påfyllning.
+  if (boxed) {
+    const occ = await occupancy(db, { exceptReceipt: receiptId });
+    const conflicts = [];
+    for (const r of rows) {
+      const used = GROUP_KEYS.some((g) => r.counts[g]) || reuse.some((x) => x.to === r.location);
+      if (!used || r.fill || !r.location) continue;
+      const o = [...occ.values()].find((x) => sameBox(x.location, r.location));
+      if (o && ([...o.purchases.keys()].some((k) => k !== purchase.id) || o.bags || o.parts || o.utred || o.drafts.length)) conflicts.push({ location: r.location, row_id: r.row_id, text: contentText(o) });
+    }
+    if (conflicts.length) throw new Blocked(`${conflicts.map((c) => c.location).join(", ")} har redan innehåll – välj påfyllning eller en annan låda`, { box_conflicts: conflicts });
+  }
+
   if (body.parts_cost != null && body.parts_cost !== "") purchase.parts_cost_ore = toOre(body.parts_cost);
   purchase.cost_method = purchase.cost_method ?? "ab";
   const batchCode = purchase.batch_code ?? (await nextBatchCode(db, purchase, now));
@@ -174,11 +332,10 @@ export async function receiveGroups(db, body, now) {
   allocTotalOre(purchase); // stoppar ett avsatt belopp som är större än totalen
 
   const start = await nextSeq(db);
+  // Kostnaden fördelas en gång för hela inköpet, aldrig per låda.
   const fresh = [];
-  for (const g of GROUP_KEYS) {
-    const loc = code(groups[g]?.location) ?? defaultLoc;
-    for (let i = 0; i < newCounts[g]; i++) fresh.push({ seq: start + fresh.length, id: itemId(start + fresh.length), grp: g, location: loc });
-  }
+  for (const r of rows)
+    for (const g of GROUP_KEYS) for (let i = 0; i < r.counts[g]; i++) fresh.push({ seq: start + fresh.length, id: itemId(start + fresh.length), grp: g, location: r.location });
   const alloc = await reallocate(db, purchase, fresh, now, "ny mottagning");
   const summary = summarize({
     ...newCounts,
@@ -190,6 +347,9 @@ export async function receiveGroups(db, body, now) {
     kassation,
     kassation_reason: str(body.kassation?.reason, 200),
     parts_cost_ore: purchase.parts_cost_ore ?? null,
+    boxes: rows
+      .map((r) => ({ location: r.location, ...r.counts, reused: reuse.filter((x) => x.to === r.location).length, fill: r.fill || undefined }))
+      .filter((b) => GROUP_KEYS.some((g) => b[g]) || b.reused),
   });
 
   const stmts = [
@@ -201,7 +361,7 @@ export async function receiveGroups(db, body, now) {
       .bind(purchase.id, batchCode, purchase.cost_method, purchase.parts_cost_ore ?? null, body.delivered ? now : null),
     db.prepare("DELETE FROM inv_receipt_drafts WHERE receipt_id = ?1").bind(receiptId),
   ];
-  const locs = new Set([defaultLoc, ...fresh.map((f) => f.location), ...parts.map((l) => l.location), code(body.bags?.location), code(body.utred?.location)].filter(Boolean));
+  const locs = new Set([defaultLoc, ...fresh.map((f) => f.location), ...reuse.map((r) => r.to), ...parts.map((l) => l.location), code(body.bags?.location), code(body.utred?.location)].filter(Boolean));
   for (const l of locs) stmts.push(ensureLocation(db, l));
   for (const f of fresh) {
     const c = alloc.fresh.get(f.id);
@@ -209,7 +369,7 @@ export async function receiveGroups(db, body, now) {
   }
   for (const r of reuse) {
     stmts.push(
-      db.prepare("UPDATE inventory_items SET grp = ?2, class = ?3, location = COALESCE(location, ?4), updated_at = ?5 WHERE id = ?1").bind(r.id, r.grp, GROUPS[r.grp].class, code(groups[r.grp]?.location) ?? defaultLoc, now),
+      db.prepare("UPDATE inventory_items SET grp = ?2, class = ?3, location = COALESCE(location, ?4), updated_at = ?5 WHERE id = ?1").bind(r.id, r.grp, GROUPS[r.grp].class, r.to, now),
       event(db, now, { item_id: r.id, purchase_id: purchase.id, kind: "ändrad", old: null, new: GROUPS[r.grp].label, reason: "återanvänt vid mottagning (skapat från annonsen)", ref: receiptId }),
     );
   }
@@ -452,62 +612,207 @@ async function parts(db, body) {
 
 // ---------- endast kassation ----------
 // Ett inköp där allt kasserades: kostnaden ligger ofördelad tills du uttryckligen beslutar
-// att den är en förlust.
+// att den är en förlust. Kräver att hela leveransen är bekräftad (Allt levererat), att
+// inget säljbart finns kvar (exemplar, delar, påsar, utredningar) och body.confirm.
 async function decideLoss(db, body, now) {
   const p = await one(db, "SELECT * FROM purchases WHERE id = ?1", int(body.purchase_id));
   if (!p) throw new Error("Inköpet finns inte");
   const x = await purchaseClasses(db, p);
-  if (x.items || x.parts_qty > 0 || x.bags_open || x.utred) throw new Error("Inköpet har säljbart innehåll – kostnaden fördelas på det i stället");
-  if (!p.loss_decided_at) await db.batch([db.prepare("UPDATE purchases SET loss_decided_at = ?2 WHERE id = ?1").bind(p.id, now), event(db, now, { purchase_id: p.id, kind: "kostnad", new: "förlust", reason: "beslut: hela kostnaden är förlust (allt kasserat)" })]);
+  if (!p.loss_decided_at) {
+    if (!x.state.can_decide_loss) throw new Error(x.state.loss_blocked_by ?? "Beslut om förlust går inte att ta för inköpet");
+    if (body.confirm !== true) throw new Error("Bekräfta att hela kostnaden är en förlust");
+    await db.batch([db.prepare("UPDATE purchases SET loss_decided_at = ?2 WHERE id = ?1").bind(p.id, now), event(db, now, { purchase_id: p.id, kind: "kostnad", new: "förlust", reason: "beslut: hela kostnaden är förlust (allt kasserat)" })]);
+  }
   return { purchase_id: p.id, loss_decided_at: p.loss_decided_at ?? now, loss_ore: batchCostOre(p) };
 }
 
 // Partiets innehåll per klass och vart kostnaden tagit vägen. Hela kostnaden ska gå att
 // stämma av: på A/B-exemplaren, avsatt för C, eller ofördelad (med vad som saknas).
+// state är tydliga statusfält som styr knapparna i appen (ingen textmatchning).
 export async function purchaseClasses(db, p) {
-  const [items, moves, bags] = await Promise.all([
+  const [items, moves, bags, receipts, photo, draft] = await Promise.all([
     all(db, "SELECT COALESCE(grp, 'äldre') AS grp, COUNT(*) AS n, COALESCE(SUM(cost_ore), 0) AS cost FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' GROUP BY 1", p.id),
     all(db, "SELECT kind, SUM(qty) AS qty, SUM(CASE WHEN qty > 0 THEN qty ELSE 0 END) AS qty_in FROM inv_qty_moves WHERE purchase_id = ?1 GROUP BY kind", p.id),
     all(db, "SELECT status, COUNT(*) AS n FROM inv_bags WHERE purchase_id = ?1 GROUP BY status", p.id),
+    one(db, "SELECT COUNT(*) AS n FROM batch_receipts WHERE purchase_id = ?1", p.id),
+    photoSummary(db, "i.purchase_id = ?1", [p.id]).catch(() => null),
+    one(db, "SELECT receipt_id, data, device, updated_at FROM inv_receipt_drafts WHERE purchase_id = ?1 ORDER BY updated_at DESC LIMIT 1", p.id),
   ]);
+  let draftData = null;
+  try {
+    draftData = draft ? JSON.parse(draft.data) : null;
+  } catch {}
   const by = Object.fromEntries(items.map((r) => [r.grp, r]));
   const mv = Object.fromEntries(moves.map((r) => [r.kind, r]));
   const n = items.reduce((a, r) => a + r.n, 0);
   const onItems = items.reduce((a, r) => a + r.cost, 0);
   const total = batchCostOre(p);
   const bagsOpen = bags.find((b) => b.status === "oräknad")?.n ?? 0;
+  const bagsAll = bags.reduce((a, b) => a + b.n, 0);
   const partsQty = mv.del?.qty ?? 0;
   const partsIn = mv.del?.qty_in ?? 0;
+  const utredLeft = mv.utred?.qty ?? 0;
+  const kassation = mv.kassation?.qty ?? 0;
+  const received = (receipts?.n ?? 0) > 0 || n > 0;
+  const allScrapped = received && kassation > 0 && !n && !partsIn && !bagsAll && !utredLeft;
   // C bär det avsatta beloppet; utan exemplar (rent reservdelsinköp) bär C hela kostnaden.
-  const cOre = total == null ? null : n ? Number(p.parts_cost_ore) || 0 : partsIn || bagsOpen || bags.length ? total : 0;
+  const cOre = total == null ? null : n ? Number(p.parts_cost_ore) || 0 : partsIn || bagsAll ? total : 0;
   const unallocated = total == null ? null : Math.max(0, total - onItems - (cOre ?? 0));
+  const lossBlockedBy = !received
+    ? "Inget är mottaget än"
+    : n || partsIn || bagsAll
+      ? "Inköpet har säljbart innehåll – kostnaden fördelas på det i stället"
+      : utredLeft
+        ? "Utred först det som väntar på bedömning"
+        : !kassation
+          ? "Ingen kassation är registrerad"
+          : !p.delivered_at
+            ? "Markera Allt levererat först – mer kan komma"
+            : null;
   return {
     groups: Object.fromEntries([...GROUP_KEYS, "äldre"].map((g) => [g, by[g]?.n ?? 0])),
     items: n,
     parts_qty: partsQty,
     parts_in: partsIn,
     bags_open: bagsOpen,
-    bags: bags.reduce((a, b) => a + b.n, 0),
-    utred: mv.utred?.qty ?? 0,
-    kassation: mv.kassation?.qty ?? 0,
+    bags: bagsAll,
+    utred: utredLeft,
+    kassation,
+    // Påbörjat mottagningsutkast (sparat på servern), så att alla enheter ser var du är.
+    draft: draft ? { receipt_id: draft.receipt_id, updated_at: draft.updated_at, device: draft.device, paused_at: draftData?.paused_at ?? null, boxes: draftBoxes(draftData) } : null,
+    state: {
+      stage: !received ? "väntar" : p.closed_at ? "stängt" : "påbörjad",
+      received,
+      delivered: Boolean(p.delivered_at),
+      closed: Boolean(p.closed_at),
+      can_receive: !p.closed_at,
+      can_deliver: received && !p.delivered_at,
+      can_close: received && !p.closed_at,
+      all_scrapped: allScrapped,
+      can_decide_loss: !p.loss_decided_at && !lossBlockedBy,
+      loss_blocked_by: p.loss_decided_at ? null : lossBlockedBy,
+      loss_decided: Boolean(p.loss_decided_at),
+      // Fotostatus bara när det finns exemplar att fotografera.
+      photo: n && photo?.total ? photo : null,
+      expected: p.item_count ?? null,
+    },
     cost: {
       total_ore: total,
+      price_ore: p.price == null ? null : toOre(p.price),
+      shipping_ore: p.shipping == null ? null : toOre(p.shipping),
+      fees_ore: p.fees == null ? null : toOre(p.fees),
       method: p.cost_method === "ab" ? "lika på A och B" : "jämnt på alla exemplar",
       on_items_ore: onItems,
       parts_ore: cOre,
-      unallocated_ore: unallocated,
+      unallocated_ore: received ? unallocated : null,
       loss_decided: Boolean(p.loss_decided_at),
       note:
         total == null
           ? "inköpskostnaden saknas"
-          : unallocated && !n && !partsIn && !bags.length
-            ? p.loss_decided_at
-              ? "allt kasserat – beslutad förlust"
-              : "allt kasserat – kräver beslut om förlust"
-            : unallocated
-              ? "ofördelat tills exemplaren tagits emot"
-              : null,
+          : !received
+            ? null
+            : allScrapped
+              ? p.loss_decided_at
+                ? "allt kasserat – beslutad förlust"
+                : p.delivered_at
+                  ? "allt kasserat – kräver beslut om förlust"
+                  : "allt kasserat hittills – markera Allt levererat om inget mer kommer"
+              : unallocated
+                ? "ofördelat tills exemplaren tagits emot"
+                : null,
     },
+  };
+}
+
+// ---------- fotostatus ----------
+// Lagerfoto (en bild på exemplaret) är inte samma sak som en färdig bildgrupp för annonsen.
+//   ingen       inget foto alls
+//   lagerfoto   bara lagrets bild
+//   synk        bildgruppen har börjat laddas upp
+//   bildgrupp   alla bilder uppladdade, AI arbetar
+//   granska     annonsutkast redo att granska (t.ex. på datorn)
+//   publicerad  godkänd, exporterad eller kopplad till en aktiv annons
+export const PHOTO_DONE = ["synk", "bildgrupp", "granska", "publicerad"];
+const AD_STATE = { "Laddar upp": "synk", Väntar: "bildgrupp", Bearbetas: "bildgrupp", Klar: "granska", Fel: "granska", Godkänd: "publicerad", Exporterad: "publicerad" };
+const STATE_RANK = { ingen: 0, lagerfoto: 1, synk: 2, bildgrupp: 3, granska: 4, publicerad: 5 };
+
+const PHOTO_SQL = `SELECT i.id, i.title, i.image, i.grp, i.location, i.purchase_id, i.seq, p.batch_code,
+    (SELECT r.order_id FROM inv_reservations r WHERE r.item_id = i.id AND r.released_at IS NULL LIMIT 1) AS reserved_order,
+    (SELECT COUNT(*) FROM inv_listing_items li JOIN inv_listings l ON l.id = li.listing_id WHERE li.item_id = i.id AND l.status = 'aktiv') AS live
+  FROM inventory_items i LEFT JOIN purchases p ON p.id = i.purchase_id`;
+
+async function withPhotoState(db, rows) {
+  const ids = rows.map((r) => r.id);
+  const ads = new Map();
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90);
+    const found = await all(
+      db,
+      `SELECT id, status, images, json_extract(settings, '$.inv_item') AS item FROM ads WHERE json_extract(settings, '$.inv_item') IN (${part.map((_, k) => `?${k + 1}`).join(", ")})`,
+      ...part,
+    ).catch(() => []);
+    for (const a of found) {
+      const st = AD_STATE[a.status] ?? "synk";
+      const cur = ads.get(a.item);
+      if (!cur || STATE_RANK[st] > STATE_RANK[cur.state]) ads.set(a.item, { state: st, ad_id: a.id, images: (() => { try { return JSON.parse(a.images || "[]").length; } catch { return 0; } })() });
+    }
+  }
+  return rows.map((r) => {
+    const ad = ads.get(r.id);
+    const state = r.live ? "publicerad" : ad ? ad.state : r.image ? "lagerfoto" : "ingen";
+    return { ...r, short_code: shortCode(r.batch_code), reserved: Boolean(r.reserved_order), photo: state, ad_id: ad?.ad_id ?? null, ad_images: ad?.images ?? 0 };
+  });
+}
+
+// Summering för exemplar som mottagits i grupp. Reserverade räknas för sig: de tas
+// inte med i kön men räknas aldrig som fotograferade.
+async function photoSummary(db, where, args) {
+  const rows = await withPhotoState(db, await all(db, `${PHOTO_SQL} WHERE ${where} AND i.status = 'i_lager' AND i.grp IS NOT NULL`, ...args));
+  const open = rows.filter((r) => !r.reserved);
+  const done = open.filter((r) => PHOTO_DONE.includes(r.photo)).length;
+  const by = (k) => open.filter((r) => r.photo === k).length;
+  return { total: open.length, done, left: open.length - done, reserved: rows.length - open.length, review: by("granska"), syncing: by("synk") + by("bildgrupp"), published: by("publicerad"), stock_photo_only: by("lagerfoto") };
+}
+
+// Lådor med fotoarbete kvar, i lådordning: "A1 · 6 av 15 klara · 9 kvar".
+async function photoBoxes(db) {
+  const rows = await withPhotoState(db, await all(db, `${PHOTO_SQL} WHERE i.status = 'i_lager' AND i.grp IS NOT NULL AND i.location IS NOT NULL`));
+  const by = new Map();
+  for (const r of rows) {
+    const k = r.location;
+    const b = by.get(k) ?? { location: k, total: 0, done: 0, reserved: 0, review: 0, purchases: new Set() };
+    if (r.reserved) b.reserved++;
+    else {
+      b.total++;
+      if (PHOTO_DONE.includes(r.photo)) b.done++;
+      if (r.photo === "granska") b.review++;
+    }
+    if (r.short_code) b.purchases.add(r.short_code);
+    by.set(k, b);
+  }
+  const list = [...by.values()].map((b) => ({ ...b, left: b.total - b.done, purchases: [...b.purchases] })).sort((a, b) => boxCompare(a.location, b.location));
+  return { boxes: list.filter((b) => b.left > 0), done_boxes: list.filter((b) => b.total && !b.left).map((b) => ({ location: b.location, total: b.total, review: b.review })) };
+}
+
+// En låda: exemplaren i fotoordning (premium först), med fotostatus och ursprung.
+async function boxPhoto(db, body) {
+  const loc = code(body.location);
+  if (!loc) throw new Error("Ange låda");
+  const rows = await withPhotoState(
+    db,
+    await all(db, `${PHOTO_SQL} WHERE i.location = ?1 AND i.status = 'i_lager' AND i.grp IS NOT NULL ORDER BY CASE i.grp WHEN 'premium' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END, i.seq`, loc),
+  );
+  const open = rows.filter((r) => !r.reserved);
+  const done = open.filter((r) => PHOTO_DONE.includes(r.photo)).length;
+  return {
+    location: loc,
+    items: rows.map(({ live, seq, ...r }) => r),
+    total: open.length,
+    done,
+    left: open.length - done,
+    reserved: rows.length - open.length,
+    review: open.filter((r) => r.photo === "granska").length,
+    purchases: [...new Set(rows.map((r) => r.short_code).filter(Boolean))],
   };
 }
 
@@ -515,7 +820,7 @@ export async function purchaseClasses(db, p) {
 // Nästa ofotograferade exemplar: premium först, sedan övrigt säljbart, inom valt parti,
 // grupp och plats.
 async function photoQueue(db, body) {
-  const where = ["i.status = 'i_lager'", "i.image IS NULL", "NOT EXISTS (SELECT 1 FROM inv_reservations r WHERE r.item_id = i.id AND r.released_at IS NULL)"];
+  const where = ["i.status = 'i_lager'", "i.image IS NULL", "NOT EXISTS (SELECT 1 FROM ads a WHERE json_extract(a.settings, '$.inv_item') = i.id)", "NOT EXISTS (SELECT 1 FROM inv_reservations r WHERE r.item_id = i.id AND r.released_at IS NULL)"];
   const args = [];
   if (int(body.purchase_id)) where.push(`i.purchase_id = ?${args.push(int(body.purchase_id))}`);
   if (GROUPS[body.grp]) where.push(`i.grp = ?${args.push(body.grp)}`);
@@ -573,4 +878,7 @@ export const RECEIVE_OPS = {
   decide_loss: decideLoss,
   photo_queue: photoQueue,
   set_group: setGroup,
+  box_check: boxCheck,
+  photo_boxes: photoBoxes,
+  box_photo: boxPhoto,
 };
