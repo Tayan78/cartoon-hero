@@ -14,6 +14,7 @@ import { APP_ADS_OPS, itemPhoto, traderaImage, vintedImage } from "./inventory-a
 import { receiptPhoto } from "./inventory-receive.js";
 import { traderaGet } from "../../lib/tradera.js";
 import { campaigns } from "./campaigns.js";
+import { pricestep } from "./pricestep.js";
 import { catalog } from "./catalog.js";
 import { figrefs } from "./figrefs.js";
 import { site } from "./site.js";
@@ -290,6 +291,7 @@ export async function handleData(request, env, path, extra = {}) {
     if (path === "/data/figrefs") return Response.json({ ok: true, ...(await figrefs(env.DB, body)) });
     if (path === "/data/catalog") return Response.json({ ok: true, ...(await catalog(env, body)) });
     if (path === "/data/campaigns") return Response.json({ ok: true, ...(await campaigns(env.DB, body)) });
+    if (path === "/data/pricestep") return Response.json({ ok: true, ...(await pricestep(env.DB, body)) });
     if (path === "/data/purchases") return Response.json({ ok: true, ...(await purchases(env.DB, body)) });
     if (path === "/data/books") return Response.json({ ok: true, ...(await books(env.DB, body)) });
     if (path === "/data/inventory") return Response.json({ ok: true, ...(await inventory(env.DB, { ...body, image_base: env.IMAGE_BASE }, undefined, {

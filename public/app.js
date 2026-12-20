@@ -4,6 +4,7 @@ import { renderGoalsEditor, renderHome, setupGoalsEditor, setupHome } from "./ho
 import { inv, lagerEnabled, openLager, setupLager } from "./lager.js";
 import { hasLocalDraft } from "./receive.js";
 import { setResume } from "./resume.js";
+import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -4164,13 +4165,20 @@ setupHome({
   homeListings,
   openSettings: () => openSettings(), openBooks: () => openBooks(), openOps: () => openOps(),
   openLager: (panel, opts) => openLager(panel, opts), openGroups: (panel) => openGroups(panel), openCapture: (group) => openCapture(group, "home"),
+  priceSteps: () => campaignApi({ action: "ps_home" }),
+  openAutomation: () => openCampaign("groups", null, "auto"),
 });
 setupGoalsEditor();
+setupPriceStep({ api: (body) => campaignApi(body) });
 if (!getToken()) openSettings("Välkommen! Ange ditt lösenord (APP_TOKEN) och tryck Spara.");
 else {
-  if (location.hash.length > 1) openFromHash();
-  else openHome();
-  retryFailed();
+  // Vänta tills hela modulen är laddad: vyer längre ner (t.ex. Kampanjer)
+  // deklarerar sitt tillstånd efter den här raden.
+  queueMicrotask(() => {
+    if (location.hash.length > 1) openFromHash();
+    else openHome();
+    retryFailed();
+  });
 }
 
 // ---------- Kampanj: sänk priser på dina Tradera-annonser ----------
@@ -4507,9 +4515,10 @@ function renderFollowup(el, f) {
 }
 
 let campaignFrom = "groups";
-function openCampaign(from = "groups", preset = null) {
+function openCampaign(from = "groups", preset = null, tab = "manual") {
   campaignFrom = from;
   show("campaign");
+  campaignTab(tab);
   if (preset?.category !== undefined) $("k-cat").value = preset.category;
   loadCampaignItems();
   loadCampaigns();
