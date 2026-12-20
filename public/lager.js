@@ -5,6 +5,7 @@ import { isSchleich, parseVintedExport, parseVintedOrders, vintedFileKind } from
 import { readXlsx } from "./xlsx.js";
 import { readEntry, vintedPhotos, zipEntries } from "./zip-read.js";
 import { loadPhotoBoxes, openBox, setupBoxPhoto } from "./boxphoto.js";
+import { loadLarge, setupLarge } from "./large.js";
 import { hasLocalDraft, openReceive } from "./receive.js";
 
 let api;
@@ -98,7 +99,7 @@ function setPanel(name, opts = {}) {
   for (const p of document.querySelectorAll("#view-lager .l-panel")) p.hidden = p.id !== `l-panel-${name}`;
   if (!opts.keepStatus) status("");
   if (name === "photo") return opts.box ? openBox(opts.box) : loadPhotoBoxes();
-  ({ items: loadItems, count: restoreCount, orders: loadOrders, tasks: loadTasks, batches: loadBatches, parts: loadParts, import: loadImport })[name]?.();
+  ({ items: loadItems, count: restoreCount, orders: loadOrders, tasks: loadTasks, batches: loadBatches, large: loadLarge, parts: loadParts, import: loadImport })[name]?.();
 }
 
 // Bundet kapital och takt (Etapp 4). Okänd kostnad visas som antal, aldrig som 0 kr.
@@ -136,6 +137,7 @@ export async function renderHomeLager() {
     const [d, ph] = await Promise.all([inv("dashboard"), inv("photo_boxes").catch(() => null)]);
     const rows = [
       ["photo", ph?.boxes?.length ?? 0, "låda väntar på fotografering", "lådor väntar på fotografering", "photo"],
+      ["large", d.large_waiting ?? 0, "stall/fordon väntar på genomgång", "stall/fordon väntar på genomgång", "large"],
       ["risk", d.risk, "annons att avpublicera (risk för dubbelförsäljning)", "annonser att avpublicera (risk för dubbelförsäljning)", "tasks"],
       ["pack", d.to_pack, "order att packa", "order att packa", "orders"],
       ["noloc", d.no_location, "exemplar utan plats", "exemplar utan plats", "items:saknar_plats"],
@@ -310,7 +312,7 @@ async function openItem(id) {
     </div>
     <details class="fold"><summary class="small">Fotolänk</summary><label class="field"><span>Egen bildadress (ersätts av fotot ovan)</span><input data-f="image" type="url" value="${esc(i.image ?? "")}"></label></details>
     <p class="muted small">Kostnad ${kr(i.cost_ore)}${i.cost_source === "preliminär" ? " (preliminär)" : i.cost_source === "okänd" ? " (ingående lager)" : ""} · status ${STATUS[i.status] ?? i.status}</p>
-    <div class="l-row"><label class="field"><span>Grupp</span><select data-setgrp="${esc(id)}">${["", "premium", "standard", "tillbehor"].map((g) => `<option value="${g}" ${(i.grp ?? "") === g ? "selected" : ""} ${g ? "" : "disabled"}>${g ? GROUP_LABEL[g] : "Ingen grupp (äldre)"}</option>`).join("")}</select></label></div>
+    ${["stall", "fordon"].includes(i.grp) ? `<p class="small">${i.grp === "stall" ? "Stall och byggnader" : "Fordon"} · genomgång under <b>Stall</b></p>` : ""}<div class="l-row" ${["stall", "fordon"].includes(i.grp) ? "hidden" : ""}><label class="field"><span>Grupp</span><select data-setgrp="${esc(id)}">${["", "premium", "standard", "tillbehor"].map((g) => `<option value="${g}" ${(i.grp ?? "") === g ? "selected" : ""} ${g ? "" : "disabled"}>${g ? GROUP_LABEL[g] : "Ingen grupp (äldre)"}</option>`).join("")}</select></label></div>
     <div class="l-row"><button type="button" class="primary" data-save="${esc(id)}">Spara</button><button type="button" class="secondary" data-hist="${esc(id)}">Historik</button>${i.status === "i_lager" && !i.active_listings ? `<button type="button" class="secondary" data-createad="${esc(id)}" data-pid="${i.purchase_id ?? ""}">Skapa annons</button>` : ""}</div>
     ${
       i.status === "retur"
@@ -712,6 +714,7 @@ function classesBlock(r) {
   const c = x.cost;
   const rows = [
     ["Premium / standard / tillbehör", `${g.premium} / ${g.standard} / ${g.tillbehor}`],
+    x.large ? ["Stall och byggnader / fordon", `${g.stall ?? 0} / ${g.fordon ?? 0}`] : null,
     g["äldre"] ? ["Exemplar utan grupp (äldre)", g["äldre"]] : null,
     x.parts_qty ? ["Räknade reservdelar", `${x.parts_qty} st`] : null,
     x.bags ? ["Påsar", `${x.bags_open} oräknade av ${x.bags}`] : null,
@@ -724,6 +727,8 @@ function classesBlock(r) {
   ].filter(Boolean);
   return `<div class="bk-scroll"><table class="bk-table"><tbody>${rows.map(([a, b]) => `<tr><td>${a}</td><td class="n">${b}</td></tr>`).join("")}</tbody></table></div>
     ${c.note ? `<p class="hint">${esc(c.note)}${x.state?.can_decide_loss ? ". Kostnaden räknas inte som förlust förrän du beslutat det." : ""}</p>` : ""}
+    ${c.preliminary_reason ? `<p class="hint">⚠️ ${esc(c.preliminary_reason)}.</p>` : ""}
+    ${x.large?.waiting ? `<p class="small">🏠 ${x.large.waiting} stall/fordon väntar på genomgång – <button type="button" class="link" data-golarge="1">öppna Stall och fordon</button></p>` : ""}
     ${x.utred ? `<p class="small">⏳ ${x.utred} att utreda – <button type="button" class="link" data-goparts="1">bedöm under Reservdelar</button></p>` : ""}`;
 }
 
@@ -1068,6 +1073,7 @@ export function setupLager(deps) {
   api = deps.marketApi;
   showView = deps.show;
   setupBoxPhoto({ inv, esc, status, sthlm, createAd: (item) => deps.createAd?.(item), pendingAds: deps.pendingAds ?? (async () => []) });
+  setupLarge({ inv, esc, status, kr, createAd: (item) => deps.createAd?.(item) });
   $("l-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-panel]");
     if (b) setPanel(b.dataset.panel);
@@ -1183,6 +1189,7 @@ export function setupLager(deps) {
     if (ds.receive) return startReceive(Number(ds.receive));
     if (ds.gophoto) return setPanel("photo");
     if (ds.goparts) return setPanel("parts");
+    if (ds.golarge) return setPanel("large");
     if (ds.delivered) {
       if (await run(() => inv("delivered", { purchase_id: Number(ds.delivered) }))) openBatch(Number(ds.delivered));
       return;

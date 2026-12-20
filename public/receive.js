@@ -69,7 +69,8 @@ const clearLocal = (pid) => {
 // Äldre utkast (en plats för allt och en plats per grupp) blir lådrader utan att något
 // antal försvinner: varje plats blir en rad med gruppernas antal.
 export function upgradeDraft(old) {
-  if (!old || old.v === 2) return old;
+  if (old?.v === 2) return { ...old, large: Array.isArray(old.large) ? old.large : [] };
+  if (!old) return old;
   const c = old.counts ?? {};
   const rows = [];
   for (const g of KEYS) {
@@ -104,6 +105,7 @@ export function upgradeDraft(old) {
     delivered: Boolean(old.delivered),
     parts_cost: old.parts_cost ?? "",
     paused_at: old.paused_at ?? null,
+    large: [],
   };
 }
 
@@ -127,6 +129,7 @@ function newDraft(pid) {
     delivered: false,
     parts_cost: "",
     paused_at: null,
+    large: [],
   };
 }
 
@@ -276,6 +279,7 @@ function summaryText() {
   if (o.bags) bits.push(`${o.bags} påse${o.bags === 1 ? "" : "ar"}`);
   if (o.utred) bits.push(`${o.utred} utred`);
   if (o.kassation) bits.push(`${o.kassation} kass.`);
+  if (draft.large?.length) bits.push(`${draft.large.length} stall/fordon`);
   return bits.join(", ");
 }
 
@@ -313,6 +317,7 @@ function render() {
     <div class="l-row"><button type="button" class="secondary" data-rc="pause">Pausa</button><button type="button" class="secondary" data-rc="review">Granska mottagning</button></div>
     ${boxList(rows)}
     ${otherBlock()}
+    ${largeBlock()}
     ${(ctx?.reuse ?? []).length ? reuseBlock() : ""}
     <details class="fold"><summary>Översiktsfoto, anteckning och reservdelsbelopp</summary>
       <label class="l-file secondary">📷 ${draft.image ? "Byt översiktsfoto" : "Översiktsfoto (frivilligt)"}<input id="rc-photo" type="file" accept="image/*" capture="environment" hidden></label>
@@ -381,6 +386,32 @@ function otherBlock() {
         )
         .join("")}
       <button type="button" class="link" data-rc="addpart">＋ Ny artikel</button></div>
+  </details>`;
+}
+
+// Stall och byggnader samt fordon: ett exemplar var med egen valfri plats (t.ex. STALL-1).
+// De väntar på genomgång (Ej kontrollerat) och räknas aldrig i lådans räknare eller fotokö.
+export const LARGE_LABEL = { stall: "Stall och byggnader", fordon: "Fordon" };
+function largeBlock() {
+  const { esc } = d;
+  const list = draft.large ?? [];
+  return `<details class="fold rc-large" ${list.length ? "open" : ""}><summary>Stall och fordon${list.length ? ` (${list.length})` : ""}</summary>
+    <p class="hint">Ett exemplar var. Modell och kompletthet kan vara okänt: de väntar på genomgång utan att hindra fotograferingen av resten.</p>
+    ${list
+      .map(
+        (l, i) => `<div class="rc-largerow">
+        <div class="l-row"><b>${esc(LARGE_LABEL[l.kind] ?? l.kind)}</b><button type="button" class="link small" data-ldel="${i}" aria-label="Ta bort">✕ Ta bort</button></div>
+        <input data-lloc="${i}" value="${esc(l.location ?? "")}" placeholder="Plats, valfri (t.ex. STALL-1)" autocapitalize="characters" aria-label="Plats">
+        <select data-lcalc="${i}" aria-label="Budkalkyl">
+          <option value="" ${!l.calc ? "selected" : ""}>Okänt om det var med i budkalkylen</option>
+          <option value="med" ${l.calc === "med" ? "selected" : ""}>Med i budkalkylen</option>
+          <option value="utanför" ${l.calc === "utanför" ? "selected" : ""}>Inte med i budkalkylen</option>
+        </select>
+        <input data-lnote="${i}" value="${esc(l.note ?? "")}" placeholder="Anteckning (frivilligt), t.ex. modell om du vet" aria-label="Anteckning">
+      </div>`,
+      )
+      .join("")}
+    <div class="l-row"><button type="button" class="secondary" data-rc="addstall">＋ Stall och byggnader</button><button type="button" class="secondary" data-rc="addfordon">＋ Fordon</button></div>
   </details>`;
 }
 
@@ -486,6 +517,7 @@ function onClick(e) {
       picking = false;
     });
   if (ds.boxphoto) return d.openBoxPhoto?.(ds.boxphoto);
+  if (ds.ldel) return change((x) => x.large.splice(Number(ds.ldel), 1));
   switch (ds.rc) {
     case "close":
       clearTimeout(saveTimer);
@@ -513,6 +545,9 @@ function onClick(e) {
       scheduleSave();
       return render();
     }
+    case "addstall":
+    case "addfordon":
+      return change((x) => (x.large = [...(x.large ?? []), { id: rid(), kind: ds.rc === "addstall" ? "stall" : "fordon", location: "", calc: "", note: "" }]));
     case "addpart":
       return change((x) => x.parts.push({ article: "", qty: 0, location: x.active.box || null }));
     case "take":
@@ -570,6 +605,7 @@ function onChange(e) {
   if (t.dataset.reuse)
     return change((x) => (t.value ? (x.reuse[t.dataset.reuse] = { grp: t.value, row: x.active.id }) : delete x.reuse[t.dataset.reuse]), { rerender: false });
   if (t.id === "rc-photo") return photo(t);
+  if (t.dataset.lcalc) return change((x) => (x.large[t.dataset.lcalc].calc = t.value), { rerender: false });
 }
 
 function onInput(e) {
@@ -581,6 +617,8 @@ function onInput(e) {
   if (t.dataset.partQty) return change((x) => (x.parts[t.dataset.partQty].qty = num(t.value)), quiet);
   if (t.dataset.partName) return change((x) => (x.parts[t.dataset.partName].article = t.value), quiet);
   if (t.id === "rc-kass") return change((x) => (x.kassation_reason = t.value), quiet);
+  if (t.dataset.lloc) return change((x) => (x.large[t.dataset.lloc].location = t.value), quiet);
+  if (t.dataset.lnote) return change((x) => (x.large[t.dataset.lnote].note = t.value), quiet);
   if (t.id === "rc-note") return change((x) => (x.note = t.value), quiet);
   if (t.id === "rc-pcost") return change((x) => (x.parts_cost = t.value), quiet);
 }
@@ -614,25 +652,37 @@ async function review() {
   const booked = (ctx?.booked ?? []).reduce((a, b) => a + KEYS.reduce((s, k) => s + (b.counts?.[k] ?? 0), 0) + (b.counts?.["äldre"] ?? 0), 0);
   const o = draft.other;
   const pc = Number(draft.parts_cost) > 0 ? Math.round(Number(draft.parts_cost) * 100) : 0;
-  const allItems = items + booked;
+  const large = draft.large ?? [];
+  const unclear = large.filter((l) => l.calc !== "med").length;
+  const allItems = items + booked + large.length;
   const cost = p.cost_ore;
   const costLine =
     cost == null
-      ? "inköpskostnaden saknas"
+      ? `inköpskostnaden saknas${large.length ? " – stall och fordon får okänd kostnad, inte noll" : ""}`
       : allItems
-        ? `${kr(cost - pc)} fördelas lika på ${allItems} exemplar${booked ? ` (varav ${booked} redan bokade)` : ""}: ${splitText(cost - pc, allItems, kr)}${pc ? ` · ${kr(pc)} avsatt för reservdelar` : ""} · preliminärt`
+        ? `${kr(cost - pc)} fördelas lika på ${allItems} exemplar${booked ? ` (varav ${booked} redan bokade)` : ""}${large.length ? ` (varav ${large.length} stall/fordon)` : ""}: ${splitText(cost - pc, allItems, kr)}${pc ? ` · ${kr(pc)} avsatt för reservdelar` : ""} · preliminärt`
         : partsQty() || o.bags
           ? `${kr(cost)} ligger på reservdelarna`
           : `${kr(cost)} ofördelat`;
   const missingNames = draft.parts.some((l) => l.qty > 0 && !String(l.article).trim());
-  const empty = !items && !partsQty() && !o.bags && !o.utred && !o.kassation;
+  const empty = !items && !large.length && !partsQty() && !o.bags && !o.utred && !o.kassation;
   const expected = p.item_count;
   $("rc-review").innerHTML = `<div class="rc-review"><h3>Granska mottagning</h3><p class="muted small">Kontrollerar lådorna…</p></div>`;
   $("rc").classList.add("reviewing");
   checked = rows.length ? await d.inv("box_check", { purchase_id: draft.purchase_id, receipt_id: draft.receipt_id, locations: rows.map((r) => r.box) }).catch(() => null) : null;
   const info = (b) => (checked?.boxes ?? []).find((c) => sameBox(c.location, b));
   const conflicts = rows.filter((r) => info(r.box)?.conflict && !r.fill);
+  // Hur stall och fordon påverkar fördelningen, från servern (räknar även tidigare bokade).
+  let effect = "";
+  if (large.length && cost != null) {
+    const ask = (add, un) => d.inv("alloc_preview", { purchase_id: draft.purchase_id, add, unclear: un, ...(draft.parts_cost !== "" ? { parts_cost: draft.parts_cost } : {}) }).catch(() => null);
+    const [withL, without] = await Promise.all([ask(items + large.length, unclear), ask(items, 0)]);
+    const each = (x) => (x ? (x.min_ore === x.max_ore ? kr(x.min_ore) : `${kr(x.min_ore)}–${kr(x.max_ore)}`) : "–");
+    if (withL?.after)
+      effect = `<p class="small rc-effect">Med ${large.length} stall/fordon: ${withL.after.n} exemplar à ${each(withL.after)}${without?.after ? ` · utan: ${without.after.n} à ${each(without.after)}` : ""}.${unclear ? ` <b>Fördelningen markeras preliminär</b>: ${unclear} är inte med i budkalkylen eller okänt. Fastställ senare under Stall och fordon.` : ""}</p>`;
+  }
   const other = [
+    ...large.map((l) => [esc(LARGE_LABEL[l.kind] ?? l.kind), 1, [l.location ? `📍 ${esc(normBox(l.location))}` : "utan plats", l.calc === "med" ? "med i budkalkylen" : l.calc === "utanför" ? "inte med i budkalkylen" : "okänt om budkalkylen", "Ej kontrollerat"].join(" · ")]),
     partsQty() ? [`Räknade reservdelar`, partsQty(), draft.parts.filter((l) => l.qty > 0).map((l) => `${l.qty} ${esc(l.article || "?")}`).join(", ")] : null,
     o.bags ? [`Oräknade påsar`, o.bags, "räknas när du har tid"] : null,
     o.utred ? [`Utred`, o.utred, "spärrat tills du bedömt dem"] : null,
@@ -653,6 +703,7 @@ async function review() {
     </tbody></table>
     ${expected ? `<p class="small">Väntat ${esc(expected)} st · ${items + booked} exemplar${o.bags ? " (en oräknad påse gör att det inte kan jämföras exakt)" : ""}</p>` : ""}
     <p class="small">Kostnad: ${costLine}</p>
+    ${effect}
     ${conflicts.length ? `<div class="rc-conflict"><p class="small">⚠️ ${esc(conflicts.map((r) => r.box).join(", "))} har innehåll från annat. Fyll på (inget flyttas) eller byt låda med Redigera.</p><button type="button" class="secondary" data-rc="fillall">Fyll på ${esc(conflicts.map((r) => r.box).join(", "))}</button></div>` : ""}
     ${missingNames ? `<p class="hint">⚠️ Skriv vad varje reservdel är innan du bekräftar.</p>` : ""}
     <label class="l-check-line"><input id="rc-delivered" type="checkbox" ${draft.delivered ? "checked" : ""}> Allt är levererat (inget mer kommer)</label>
@@ -691,6 +742,8 @@ export function confirmBody(dr) {
     note: dr.note || null,
     image: dr.image || null,
     delivered: Boolean(dr.delivered),
+    // Stall och fordon: ett exemplar per post, egen valfri plats, aldrig i lådans räknare.
+    large: (dr.large ?? []).map((l) => ({ row_id: l.id, kind: l.kind, location: normBox(l.location) || null, calc: l.calc || null, note: l.note || null })),
     ...(dr.parts_cost !== "" && dr.parts_cost != null ? { parts_cost: dr.parts_cost } : {}),
   };
 }

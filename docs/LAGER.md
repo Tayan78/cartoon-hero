@@ -355,6 +355,79 @@ Lådlogiken ligger i `public/boxes.js` och används av både appen och workern. 
 läses från `ads` (annonser med `settings.inv_item`) och kräver att annonserna sparas i
 databasen (inställningen *Annonser i databasen*).
 
+## Stall, byggnader och fordon (P1)
+
+**Vid mottagning.** Under *Stall och fordon* lägger du till ett *Stall och byggnader* eller
+ett *Fordon* per styck. Varje post blir ett eget exemplar med lager-ID i samma parti. Plats
+är valfri: en egen kod som `STALL-1` går bra, och ingen bokstavskolumn reserveras. Modell
+och kompletthet får vara okänt. Allt börjar som **Ej kontrollerat**. Stall räknas inte i
+lådans räknare och inte i fotokön, så resten av lådorna kan fotograferas direkt.
+
+**Budkalkyl och kostnad hålls isär.** För varje stall väljer du om det var *med i
+budkalkylen*, *inte med* eller *okänt*. Det är ett faktum om köpet. Fördelningen är en
+egen sak:
+
+- *Med i budkalkylen* ger lika andel som övriga exemplar, alltså befintlig metod.
+- *Inte med* eller *okänt* ger också en andel, men fördelningen markeras **preliminär**.
+  Den förblir preliminär även när kostnadsfördelningen slutförs, tills du väljer
+  *Fastställ: lika andel som övriga* på stallet.
+- Inget stall får automatiskt 0 kr. Inköpskalkylen (pris, frakt, avgifter) ändras aldrig.
+
+Granskningen visar påverkan före bekräftelse, till exempel *Med 1 stall/fordon: 5
+exemplar à 100 kr · utan: 4 à 125 kr*.
+
+**Arbetskön** finns under Lager → Stall och på startsidan som *n stall/fordon väntar på
+genomgång*. Ordningen är Ej kontrollerat, Saknar delar och sist Klar.
+
+- Skriv modell, benämning, kompletthet, plats och historik. Ett tidigare pris som
+  400–500 kr skrivs som historik och förifylls aldrig som värde.
+- *Saknade delar* är en lista. Lägg till en del så flyttas stallet till Saknar delar.
+- *Montera reservdel ur lagret* tar delen ur det lösa saldot, äldsta partiet först, och
+  stryker den ur listan över saknade delar. En åtgärdsnyckel gör att ett dubbeltryck tar
+  delen en gång. Uttaget pekar på stallet, så samma del kan aldrig vara både lös och
+  monterad. Saldot kan inte bli negativt.
+- *Klar* går bara när listan över saknade delar är tom. Då hamnar stallet i fotokön för
+  sin plats (📷 Fotografera).
+
+**Gamla stall.** Välj *Registrera stall eller fordon* och sedan *Ingående lager (okänd
+kostnad)*. Stallet hamnar i partiet INGÅENDE-LAGER-2026 med okänd kostnad, inte noll.
+Andra partier rörs inte. Du kan också lägga ett stall i ett öppet inköp. Påverkan på
+fördelningen visas innan du registrerar. Ett parti vars kostnadsfördelning är slutförd
+tar inte emot nya stall i efterhand.
+
+**Förlust.** Ett parti med bara stall har säljbart innehåll och får aldrig beslut om total
+förlust (acceptanstest 9).
+
+### Migrering 0025 och återställning
+
+`worker/migrations/0025_large_items.sql` lägger bara till kolumner:
+
+- på exemplar: `check_status`, `completeness`, `missing`, `note`, `calc_status` och `alloc_rule`
+- på reservdelsrörelser: `item_id`, plus ett index
+
+Vanliga exemplar har NULL i alla nya kolumner och påverkas inte. Ingen data skrivs om.
+deploy-watcher kör migreringen före deploy.
+
+Återställ:
+
+1. `npx wrangler d1 execute loppis --remote --file worker/rollback/0025_large_items.down.sql`
+2. `npx wrangler d1 execute loppis --remote --command "DELETE FROM d1_migrations WHERE name = '0025_large_items.sql'"`
+3. Flytta ut `worker/migrations/0025_large_items.sql` så att den inte körs vid nästa deploy.
+
+Stall och fordon blir då vanliga exemplar (grupp `stall`/`fordon` finns kvar).
+Monteringsuttagen ligger kvar som vanliga uttag ur reservdelssaldot.
+
+### Simulerat och manuellt
+
+- **Simulerat:** tester i `test/large-items.test.js` och acceptanstest 9 i
+  `test/receive-boxes.test.js` mot en lokal D1-kopia med alla migreringar. Röktestet kör
+  hela flödet i 390 px och en separat desktopsession.
+- **Manuellt:** produktionsmigreringen körs av deploy-watcher vid merge. Riktiga stall
+  registreras av dig.
+- **Ingår inte:** monterade delars eventuella kostnad flyttas inte mellan partier, eftersom
+  reservdelar bär 0 kr om inget belopp avsatts. Ingen automatisk prissättning,
+  lagerkarta, QR eller paketbyggare.
+
 ## Etapp 4: ekonomi
 
 - **Verksamheten** räknar sålda figurers kostnad från exemplaret när försäljningen är kopplad

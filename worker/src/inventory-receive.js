@@ -21,6 +21,17 @@ export const GROUPS = {
   tillbehor: { label: "Tillbehör", class: "B", order: 2 },
 };
 const GROUP_KEYS = Object.keys(GROUPS);
+// Stall, byggnader och fordon: ett exemplar per styck med eget lager-ID, men de väntar på
+// genomgång (Ej kontrollerat) och räknas inte i fotokön förrän de är klara.
+export const LARGE = {
+  stall: { label: "Stall och byggnader", class: "A", order: 3 },
+  fordon: { label: "Fordon", class: "A", order: 4 },
+};
+export const LARGE_KEYS = Object.keys(LARGE);
+export const ALL_GROUPS = { ...GROUPS, ...LARGE };
+export const CALC = { med: "med i budkalkylen", utanför: "inte med i budkalkylen" };
+// Fotokö och fotostatus: vanliga exemplar, och stall/fordon först när genomgången är klar.
+export const PHOTO_READY = "(i.check_status IS NULL OR i.check_status = 'klar')";
 const MAX_ITEMS = 1000;
 const MAX_DRAFT = 60_000;
 
@@ -32,15 +43,15 @@ const count = (v) => Math.max(0, int(v) ?? 0);
 
 // Insats av en minusrörelse som bara går igenom om saldot räcker: annars blir qty NULL,
 // NOT NULL-villkoret stoppar hela batchen och inget annat i den skrivs heller.
-const guardedOut = (db, m) =>
+export const guardedOut = (db, m) =>
   db
     .prepare(
-      `INSERT INTO inv_qty_moves (ref, at, purchase_id, kind, article, article_name, location, qty, bag_id, source, reason)
+      `INSERT INTO inv_qty_moves (ref, at, purchase_id, kind, article, article_name, location, qty, bag_id, source, reason, item_id)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
          CASE WHEN (SELECT COALESCE(SUM(qty), 0) FROM inv_qty_moves WHERE purchase_id = ?3 AND kind = ?4 AND article IS ?5) >= ?8 THEN -?8 ELSE NULL END,
-         ?9, ?10, ?11)`,
+         ?9, ?10, ?11, ?12)`,
     )
-    .bind(m.ref, m.at, m.purchase_id, m.kind, m.article ?? null, m.article_name ?? null, m.location ?? null, m.qty, m.bag_id ?? null, m.source, m.reason ?? null);
+    .bind(m.ref, m.at, m.purchase_id, m.kind, m.article ?? null, m.article_name ?? null, m.location ?? null, m.qty, m.bag_id ?? null, m.source, m.reason ?? null, m.item_id ?? null);
 
 const moveIn = (db, m) =>
   db
@@ -50,26 +61,53 @@ const moveIn = (db, m) =>
     )
     .bind(m.ref, m.at, m.purchase_id, m.kind, m.article ?? null, m.article_name ?? null, m.part_ref ?? null, m.condition ?? null, m.location ?? null, m.qty, m.bag_id ?? null, m.receipt_id ?? null, m.source, m.reason ?? null);
 
-function itemInsert(db, f, purchaseId, receiptId, now) {
+export function itemInsert(db, f, purchaseId, receiptId, now) {
   return db
     .prepare(
-      `INSERT INTO inventory_items (id, seq, purchase_id, receipt_id, location, status, cost_ore, cost_source, grp, class, received_at, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, 'i_lager', ?6, ?7, ?8, ?9, ?10, ?10, ?10)`,
+      `INSERT INTO inventory_items (id, seq, purchase_id, receipt_id, location, status, cost_ore, cost_source, grp, class, received_at, created_at, updated_at,
+         check_status, calc_status, alloc_rule, title, model_number, note, image)
+       VALUES (?1, ?2, ?3, ?4, ?5, 'i_lager', ?6, ?7, ?8, ?9, ?10, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)`,
     )
-    .bind(f.id, f.seq, purchaseId, receiptId, f.location, f.cost_ore, f.cost_source, f.grp, GROUPS[f.grp].class, now);
+    .bind(
+      f.id, f.seq, purchaseId, receiptId, f.location ?? null, f.cost_ore, f.cost_source, f.grp, ALL_GROUPS[f.grp].class, now,
+      f.check_status ?? null, f.calc_status ?? null, f.alloc_rule ?? null, f.title ?? null, f.model_number ?? null, f.note ?? null, f.image ?? null,
+    );
 }
 
-async function nextSeq(db) {
+// Ett stall eller fordon vid mottagning: okänd modell och kompletthet är tillåtet.
+// Budkalkylen (med/utanför/okänt) och fördelningsregeln hålls isär: bara "med i
+// budkalkylen" ger direkt lika andel, annars är fördelningen oklar (preliminär) tills
+// du fastställer den. Ingen nollkostnad läggs automatiskt.
+export function largeEntry(l) {
+  if (!l || !LARGE[l.kind]) return null;
+  const calc = CALC[l.calc] ? l.calc : null;
+  return {
+    grp: l.kind,
+    location: code(l.location),
+    title: str(l.title, 120),
+    model_number: str(l.model_number, 20),
+    note: str(l.note, 300),
+    image: str(l.image, 300),
+    check_status: "ej_kontrollerat",
+    calc_status: calc,
+    alloc_rule: calc === "med" ? "andel" : "oklar",
+  };
+}
+
+export async function nextSeq(db) {
   return ((await one(db, "SELECT COALESCE(MAX(seq), 0) AS m FROM inventory_items"))?.m ?? 0) + 1;
 }
 
 // Sammanfattning som aldrig visar en exakt totalsumma när en påse inte är räknad.
 export function summarize(s) {
-  const items = (s.premium ?? 0) + (s.standard ?? 0) + (s.tillbehor ?? 0) + (s.reused ?? 0);
+  const large = (s.stall ?? 0) + (s.fordon ?? 0);
+  const items = (s.premium ?? 0) + (s.standard ?? 0) + (s.tillbehor ?? 0) + (s.reused ?? 0) + large;
   const parts = s.parts_qty ?? 0;
   const bags = s.bags ?? 0;
   const total = bags ? null : items + parts + (s.utred ?? 0) + (s.kassation ?? 0);
   const bits = [`${items} exemplar`];
+  if (s.stall) bits.push(`varav ${s.stall} stall/byggnad${s.stall === 1 ? "" : "er"}`);
+  if (s.fordon) bits.push(`${s.stall ? "" : "varav "}${s.fordon} fordon`);
   if (parts) bits.push(`${parts} räknade delar`);
   if (bags) bits.push(`${bags} oräknad${bags === 1 ? "" : "e"} påse${bags === 1 ? "" : "ar"}`);
   if (s.utred) bits.push(`${s.utred} att utreda`);
@@ -304,12 +342,15 @@ export async function receiveGroups(db, body, now) {
     .map((l) => ({ article: normArticle(l.article), name: str(l.article, 80), part_ref: str(l.part_ref, 40), qty: count(l.qty), location: code(l.location) ?? code(groups.reservdelar?.location) ?? defaultLoc, condition: str(l.condition, 40) }))
     .filter((l) => l.qty > 0);
   if (parts.some((l) => !l.article)) throw new Error("Ange vad delarna är (t.ex. rött äpple)");
+  const largeIn = (Array.isArray(body.large) ? body.large : []).slice(0, 50);
+  const large = largeIn.map(largeEntry);
+  if (large.some((l) => !l)) throw new Error("Välj Stall och byggnader eller Fordon");
   const bags = Math.min(50, count(body.bags?.count));
   const utred = count(body.utred?.count);
   const kassation = count(body.kassation?.count);
   const newTotal = GROUP_KEYS.reduce((a, g) => a + newCounts[g], 0);
-  if (newTotal > MAX_ITEMS) throw new Error(`Högst ${MAX_ITEMS} exemplar per mottagning`);
-  if (!newTotal && !reuse.length && !parts.length && !bags && !utred && !kassation) throw new Error("Inget att ta emot – ange minst ett antal");
+  if (newTotal + large.length > MAX_ITEMS) throw new Error(`Högst ${MAX_ITEMS} exemplar per mottagning`);
+  if (!newTotal && !large.length && !reuse.length && !parts.length && !bags && !utred && !kassation) throw new Error("Inget att ta emot – ange minst ett antal");
 
   // Platsen kontrolleras på nytt vid bekräftelse: en låda som under tiden fått annat
   // innehåll (annat parti, påse, delar, en annan enhets utkast) kräver att du valt påfyllning.
@@ -336,9 +377,11 @@ export async function receiveGroups(db, body, now) {
   const fresh = [];
   for (const r of rows)
     for (const g of GROUP_KEYS) for (let i = 0; i < r.counts[g]; i++) fresh.push({ seq: start + fresh.length, id: itemId(start + fresh.length), grp: g, location: r.location });
+  for (const l of large) fresh.push({ ...l, seq: start + fresh.length, id: itemId(start + fresh.length) });
   const alloc = await reallocate(db, purchase, fresh, now, "ny mottagning");
   const summary = summarize({
     ...newCounts,
+    ...Object.fromEntries(LARGE_KEYS.map((k) => [k, large.filter((l) => l.grp === k).length]).filter(([, n]) => n)),
     reused: reuse.length,
     parts_qty: parts.reduce((a, l) => a + l.qty, 0),
     parts_lines: parts.length,
@@ -365,7 +408,7 @@ export async function receiveGroups(db, body, now) {
   for (const l of locs) stmts.push(ensureLocation(db, l));
   for (const f of fresh) {
     const c = alloc.fresh.get(f.id);
-    stmts.push(itemInsert(db, { ...f, ...c }, purchase.id, receiptId, now), event(db, now, { item_id: f.id, purchase_id: purchase.id, kind: "mottagen", new: f.location, reason: GROUPS[f.grp].label, ref: receiptId }));
+    stmts.push(itemInsert(db, { ...f, ...c }, purchase.id, receiptId, now), event(db, now, { item_id: f.id, purchase_id: purchase.id, kind: "mottagen", new: f.location, reason: ALL_GROUPS[f.grp].label, ref: receiptId }));
   }
   for (const r of reuse) {
     stmts.push(
@@ -630,13 +673,20 @@ async function decideLoss(db, body, now) {
 // stämma av: på A/B-exemplaren, avsatt för C, eller ofördelad (med vad som saknas).
 // state är tydliga statusfält som styr knapparna i appen (ingen textmatchning).
 export async function purchaseClasses(db, p) {
-  const [items, moves, bags, receipts, photo, draft] = await Promise.all([
+  const [items, moves, bags, receipts, photo, draft, large] = await Promise.all([
     all(db, "SELECT COALESCE(grp, 'äldre') AS grp, COUNT(*) AS n, COALESCE(SUM(cost_ore), 0) AS cost FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' GROUP BY 1", p.id),
     all(db, "SELECT kind, SUM(qty) AS qty, SUM(CASE WHEN qty > 0 THEN qty ELSE 0 END) AS qty_in FROM inv_qty_moves WHERE purchase_id = ?1 GROUP BY kind", p.id),
     all(db, "SELECT status, COUNT(*) AS n FROM inv_bags WHERE purchase_id = ?1 GROUP BY status", p.id),
     one(db, "SELECT COUNT(*) AS n FROM batch_receipts WHERE purchase_id = ?1", p.id),
     photoSummary(db, "i.purchase_id = ?1", [p.id]).catch(() => null),
     one(db, "SELECT receipt_id, data, device, updated_at FROM inv_receipt_drafts WHERE purchase_id = ?1 ORDER BY updated_at DESC LIMIT 1", p.id),
+    one(
+      db,
+      `SELECT COUNT(*) AS n, SUM(CASE WHEN check_status <> 'klar' THEN 1 ELSE 0 END) AS waiting, SUM(CASE WHEN alloc_rule = 'oklar' THEN 1 ELSE 0 END) AS unclear,
+         SUM(CASE WHEN calc_status = 'utanför' THEN 1 ELSE 0 END) AS outside, SUM(CASE WHEN calc_status IS NULL THEN 1 ELSE 0 END) AS calc_unknown
+       FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' AND check_status IS NOT NULL`,
+      p.id,
+    ),
   ]);
   let draftData = null;
   try {
@@ -670,7 +720,9 @@ export async function purchaseClasses(db, p) {
             ? "Markera Allt levererat först – mer kan komma"
             : null;
   return {
-    groups: Object.fromEntries([...GROUP_KEYS, "äldre"].map((g) => [g, by[g]?.n ?? 0])),
+    groups: Object.fromEntries([...GROUP_KEYS, ...LARGE_KEYS, "äldre"].map((g) => [g, by[g]?.n ?? 0])),
+    // Stall och fordon: hur många väntar på genomgång och om fördelningen är fastställd.
+    large: large?.n ? { total: large.n, waiting: large.waiting ?? 0, unclear: large.unclear ?? 0, outside_calc: large.outside ?? 0, calc_unknown: large.calc_unknown ?? 0 } : null,
     items: n,
     parts_qty: partsQty,
     parts_in: partsIn,
@@ -705,6 +757,9 @@ export async function purchaseClasses(db, p) {
       on_items_ore: onItems,
       parts_ore: cOre,
       unallocated_ore: received ? unallocated : null,
+      // Fördelningen är preliminär så länge ett stall/fordon har oklar regel (även stängt parti).
+      preliminary: total != null && (!p.closed_at || Boolean(large?.unclear)),
+      preliminary_reason: large?.unclear ? `${large.unclear} stall/fordon utan fastställd fördelning – fördelningen är preliminär` : null,
       loss_decided: Boolean(p.loss_decided_at),
       note:
         total == null
@@ -767,7 +822,7 @@ async function withPhotoState(db, rows) {
 // Summering för exemplar som mottagits i grupp. Reserverade räknas för sig: de tas
 // inte med i kön men räknas aldrig som fotograferade.
 async function photoSummary(db, where, args) {
-  const rows = await withPhotoState(db, await all(db, `${PHOTO_SQL} WHERE ${where} AND i.status = 'i_lager' AND i.grp IS NOT NULL`, ...args));
+  const rows = await withPhotoState(db, await all(db, `${PHOTO_SQL} WHERE ${where} AND i.status = 'i_lager' AND i.grp IS NOT NULL AND ${PHOTO_READY}`, ...args));
   const open = rows.filter((r) => !r.reserved);
   const done = open.filter((r) => PHOTO_DONE.includes(r.photo)).length;
   const by = (k) => open.filter((r) => r.photo === k).length;
@@ -776,7 +831,7 @@ async function photoSummary(db, where, args) {
 
 // Lådor med fotoarbete kvar, i lådordning: "A1 · 6 av 15 klara · 9 kvar".
 async function photoBoxes(db) {
-  const rows = await withPhotoState(db, await all(db, `${PHOTO_SQL} WHERE i.status = 'i_lager' AND i.grp IS NOT NULL AND i.location IS NOT NULL`));
+  const rows = await withPhotoState(db, await all(db, `${PHOTO_SQL} WHERE i.status = 'i_lager' AND i.grp IS NOT NULL AND i.location IS NOT NULL AND ${PHOTO_READY}`));
   const by = new Map();
   for (const r of rows) {
     const k = r.location;
@@ -800,7 +855,7 @@ async function boxPhoto(db, body) {
   if (!loc) throw new Error("Ange låda");
   const rows = await withPhotoState(
     db,
-    await all(db, `${PHOTO_SQL} WHERE i.location = ?1 AND i.status = 'i_lager' AND i.grp IS NOT NULL ORDER BY CASE i.grp WHEN 'premium' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END, i.seq`, loc),
+    await all(db, `${PHOTO_SQL} WHERE i.location = ?1 AND i.status = 'i_lager' AND i.grp IS NOT NULL AND ${PHOTO_READY} ORDER BY CASE i.grp WHEN 'premium' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END, i.seq`, loc),
   );
   const open = rows.filter((r) => !r.reserved);
   const done = open.filter((r) => PHOTO_DONE.includes(r.photo)).length;
@@ -820,10 +875,10 @@ async function boxPhoto(db, body) {
 // Nästa ofotograferade exemplar: premium först, sedan övrigt säljbart, inom valt parti,
 // grupp och plats.
 async function photoQueue(db, body) {
-  const where = ["i.status = 'i_lager'", "i.image IS NULL", "NOT EXISTS (SELECT 1 FROM ads a WHERE json_extract(a.settings, '$.inv_item') = i.id)", "NOT EXISTS (SELECT 1 FROM inv_reservations r WHERE r.item_id = i.id AND r.released_at IS NULL)"];
+  const where = ["i.status = 'i_lager'", PHOTO_READY, "i.image IS NULL", "NOT EXISTS (SELECT 1 FROM ads a WHERE json_extract(a.settings, '$.inv_item') = i.id)", "NOT EXISTS (SELECT 1 FROM inv_reservations r WHERE r.item_id = i.id AND r.released_at IS NULL)"];
   const args = [];
   if (int(body.purchase_id)) where.push(`i.purchase_id = ?${args.push(int(body.purchase_id))}`);
-  if (GROUPS[body.grp]) where.push(`i.grp = ?${args.push(body.grp)}`);
+  if (ALL_GROUPS[body.grp]) where.push(`i.grp = ?${args.push(body.grp)}`);
   if (code(body.location)) where.push(`i.location = ?${args.push(code(body.location))}`);
   if (body.skip) where.push(`i.id <> ?${args.push(String(body.skip))}`);
   const cond = where.join(" AND ");
@@ -853,6 +908,7 @@ async function setGroup(db, body, now) {
   const it = await one(db, "SELECT * FROM inventory_items WHERE id = ?1", str(body.item_id, 20));
   if (!it) throw new Error("Exemplaret finns inte");
   if (!GROUPS[body.grp]) throw new Error("Okänd grupp");
+  if (it.check_status) throw new Error("Stall och fordon byter inte grupp – de gås igenom under Stall");
   if ((await liveReservation(db, [it.id])).size && GROUPS[body.grp].class !== (it.class ?? "A")) throw new Error("Exemplaret är reserverat i en order");
   if (it.grp === body.grp) return { item_id: it.id, grp: it.grp };
   await db.batch([

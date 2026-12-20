@@ -756,3 +756,14 @@ button:disabled { opacity: .4; }
 .bp-img { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 28px; background: var(--surface-2); }
 .bp-id { font-size: 18px; margin: 0 0 4px; }
 .bp .primary.big, .bp .secondary.big { width: 100%; margin: 6px 0; }
+/* Stall och fordon (P1) */
+.rc-largerow { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rc-largerow input, .rc-largerow select { width: 100%; min-width: 0; }
+.rc-effect { background: var(--card, transparent); border-left: 3px solid var(--accent, #c80); padding: 6px 8px; }
+.lg-card .hc-head { gap: 8px; }
+.lg-detail { display: grid; gap: 8px; margin-top: 8px; }
+.lg-detail .l-row input { flex: 1; min-width: 0; }
+.lg-status { flex-wrap: wrap; }
+.lg-missing, .lg-mount { display: grid; gap: 6px; }
+.lg-detail .l-row input[type="number"] { flex: 0 0 64px; width: 64px; }
+.lg-card .pill { white-space: nowrap; }
