@@ -203,6 +203,94 @@ finns kvar under "Fotolänk" för den som vill klistra in en adress.
   och kräver en liten justering i `worker/src/inventory-import.js`.
 - Etiketterna skrivs ut via webbläsarens utskrift, utan streckkod (medvetet).
 
+## Mottagning i grupper (inköpsflödet, etapp 1)
+
+Ett parti tas emot i lådor i stället för ett enda antal. Byggt för stora partier i
+mobilen: du kan bli avbruten och fortsätta senare utan att göra något två gånger.
+
+| Låda | Klass | Vad som skapas | Kostnad |
+| --- | --- | --- | --- |
+| Premium | A | ett exemplar per figur, först i fotokön | lika på A och B |
+| Standard | A | ett exemplar per figur | lika på A och B |
+| Tillbehör | B | ett exemplar per sak | lika på A och B |
+| Reservdelar | C | antal per artikel, eller en oräknad påse (P042-1) | 0, om du inte reserverat ett belopp |
+| Utred | spärrad | antal, inget exemplar förrän du bestämt | ingen förrän den lösts |
+| Kassation | D | bara antal | ingen |
+
+**Så går det till:** Partier → öppna inköpet → **📦 Ta emot** (eller chippet
+"📦 Ta emot" på inköpet i Inköp). Skriv platsen en gång, tryck + och − per låda,
+lägg till reservdelsrader och påsar. **Granska** visar väntat mot räknat och kostnad
+per exemplar. **Bekräfta mottagning** skapar allt i en transaktion.
+
+Tre separata knappar: **Bekräfta mottagning** (kan göras flera gånger, "Ta emot mer"),
+**Allt levererat** (inget mer väntas) och **Slutför kostnadsfördelning** (stänger partiet,
+kostnaden är inte längre preliminär).
+
+### Det här kan du hoppa över
+
+- Plats per låda: platsen för allt räcker. 📍 Plats per låda bara när något ligger annorlunda.
+- Räkna smådelar: lägg dem i en **oräknad påse** och sortera senare, eller aldrig.
+- Kassationsorsak, anteckning och översiktsfoto är frivilliga.
+- Belopp för reservdelar: utan belopp får delarna 0 kr och allt går på A och B.
+- Foto direkt: exemplaren hamnar i **fotokön** (premium först). "Hoppa över" flyttar ner.
+- Annonser som redan skapats i appen återanvänds: välj dem i mottagningen så får de
+  inget nytt id, och bilder och kostnad följer med.
+
+### Avbruten mitt i
+
+Utkastet sparas i telefonen direkt och på servern efter 1,5 sekunder ("Sparat").
+Laddas sidan om eller tappas nätet: öppna partiet och tryck **Fortsätt ta emot**.
+Har en annan enhet sparat en nyare version visas båda och du väljer; ingenting skrivs
+över tyst. Bekräftar du två gånger (dubbeltryck, dåligt nät) skapas ingenting dubbelt,
+eftersom samma mottagnings-ID används.
+
+### Fortsätta med en påse
+
+Lager → **Reservdelar** → under *Oräknade påsar*: skriv vad du sorterat fram, antal och
+plats och tryck **Lägg till i saldot**. Upprepa när du har tid; varje sortering sparas
+för sig och dubbelregistreras inte om du trycker igen. När påsen är slut: **Påsen är
+tom**. Säljs hela påsen: **Hela påsen såld**, då kan inget mer tas ur den.
+
+### Utred
+
+Utred-figurer syns under Reservdelar. Lös dem till Premium, Standard, Tillbehör,
+reservdel eller kassation utan ny mottagning. Blir de exemplar fördelas partiets
+kostnad om och appen visar kostnaden före och efter och vilka sålda som påverkas.
+
+### Kontrollera lagervärdet
+
+Öppna partiet. Under kostnaden står **På exemplaren**, **På reservdelarna** och
+**Ofördelat**. Summan ska alltid bli partiets totalkostnad. Ofördelat finns bara när
+partiet saknar A och B (till exempel bara kassation) tills du väljer **Beslut: förlust**.
+Ett rent reservdelsparti lägger hela kostnaden på reservdelarna.
+
+I Verksamheten får en reservdelsförsäljning aldrig figurernas snittkostnad. Utan
+koppling till ett parti visas den som "behöver matchas" och räknas inte in i snittet.
+
+### Migrering 0024 och återställning
+
+`worker/migrations/0024_receiving.sql` lägger bara till: kolumnerna `grp` och `class`
+på exemplar, `delivered_at`, `parts_cost_ore`, `cost_method`, `loss_decided_at` på
+inköp, `summary` och `image` på mottagningar samt tabellerna `inv_bags`,
+`inv_qty_moves` och `inv_receipt_drafts`. Befintliga exemplar, inköp, annonser och
+försäljningar ändras inte (testat: acceptanstest 8). Gamla partier räknas som förut
+(jämnt på alla exemplar) eftersom de saknar grupp.
+
+Återställ bara mottagningen:
+
+1. `npx wrangler d1 execute loppis --remote --file worker/rollback/0024_receiving.down.sql`
+2. `npx wrangler d1 execute loppis --remote --command "DELETE FROM d1_migrations WHERE name = '0024_receiving.sql'"`
+3. Flytta ut `worker/migrations/0024_receiving.sql` så den inte körs vid nästa deploy.
+
+Time Travel (se ovan) fungerar också.
+
+### Begränsningar i den här etappen
+
+- Bildsökning av delar finns inte i mottagningen; reservdelsrader skrivs med namn.
+- "Behöver matchas" pekar på Reservdelar, inte på ett visst parti.
+- Intäktsfördelning FIFO för delar och paketförslag kommer i etapp 2.
+- Ingen separat produkttabell; artikel är namnet (normaliserat).
+
 ## Etapp 4: ekonomi
 
 - **Verksamheten** räknar sålda figurers kostnad från exemplaret när försäljningen är kopplad

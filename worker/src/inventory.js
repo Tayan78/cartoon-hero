@@ -8,10 +8,11 @@
 // - Upprepade anrop (dålig uppkoppling, samma order inläst igen) ger samma resultat.
 // - Belopp i heltalsören. Tider i UTC. Inga köparuppgifter sparas.
 import { splitEven, splitProportional, toOre } from "../../lib/inventory/alloc.js";
+import { RECEIVE_OPS, purchaseClasses } from "./inventory-receive.js";
 
-const int = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v)));
-const str = (v, n = 200) => (v == null || v === "" ? null : String(v).trim().slice(0, n));
-const code = (v) => str(v, 20)?.toUpperCase().replace(/\s+/g, "") || null;
+export const int = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v)));
+export const str = (v, n = 200) => (v == null || v === "" ? null : String(v).trim().slice(0, n));
+export const code = (v) => str(v, 20)?.toUpperCase().replace(/\s+/g, "") || null;
 export const itemId = (seq) => `S${String(seq).padStart(5, "0")}`;
 export const CHANNELS = ["tradera", "vinted", "annat"];
 const channel = (v) => (CHANNELS.includes(String(v ?? "").toLowerCase()) ? String(v).toLowerCase() : "annat");
@@ -23,9 +24,9 @@ export class Blocked extends Error {
   }
 }
 
-const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
-const one = async (db, sql, ...args) => (await all(db, sql, ...args))[0] ?? null;
-const event = (db, now, e) =>
+export const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
+export const one = async (db, sql, ...args) => (await all(db, sql, ...args))[0] ?? null;
+export const event = (db, now, e) =>
   db
     .prepare("INSERT INTO inventory_events (at, item_id, purchase_id, kind, old_value, new_value, reason, source, ref) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
     .bind(now, e.item_id ?? null, e.purchase_id ?? null, e.kind, e.old == null ? null : String(e.old), e.new == null ? null : String(e.new), e.reason ?? null, e.source ?? "app", e.ref ?? null);
@@ -37,12 +38,22 @@ export function batchCostOre(p) {
   return parts.length ? toOre(parts.reduce((a, b) => a + Number(b), 0)) : null;
 }
 
+// Det som fördelas på exemplaren (A och B): totalen minus ett belopp som avsatts för
+// reservdelar (C). Äldre inköp har inget avsatt belopp och fördelas som förut.
+export function allocTotalOre(p) {
+  const total = batchCostOre(p);
+  if (total == null) return null;
+  const parts = Number(p.parts_cost_ore) || 0;
+  if (parts < 0 || parts > total) throw new Error("Beloppet för reservdelar kan inte vara större än inköpets totalkostnad");
+  return total - parts;
+}
+
 // Ny kostnad för varje exemplar i partiet (stabil ID-ordning). Exemplar som tagits bort
 // (borta) räknas inte. Returnerar satser för det som ändrats och vilka sålda som påverkas.
-async function reallocate(db, purchase, newIds, now, reason) {
+export async function reallocate(db, purchase, newIds, now, reason) {
   const existing = await all(db, "SELECT id, seq, cost_ore, cost_source, status FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' ORDER BY seq", purchase.id);
   const rows = [...existing, ...newIds.map((n) => ({ id: n.id, seq: n.seq, cost_ore: null, cost_source: "okänd", status: "i_lager", fresh: true }))].sort((a, b) => a.seq - b.seq);
-  const total = batchCostOre(purchase);
+  const total = allocTotalOre(purchase);
   const source = total == null ? "okänd" : purchase.closed_at ? "fördelad" : "preliminär";
   const costs = total == null || !rows.length ? rows.map(() => null) : splitEven(total, rows.length);
   const stmts = [];
@@ -61,16 +72,16 @@ async function reallocate(db, purchase, newIds, now, reason) {
   return { stmts, fresh, affected, total, source, count: rows.length };
 }
 
-async function nextBatchCode(db, purchase, now) {
+export async function nextBatchCode(db, purchase, now) {
   const year = String(purchase.bought_at ?? now).slice(0, 4);
   const rows = await all(db, "SELECT batch_code FROM purchases WHERE batch_code LIKE ?1", `P-${year}-%`);
   const max = rows.reduce((m, r) => Math.max(m, Number(String(r.batch_code).split("-")[2]) || 0), 0);
   return `P-${year}-${String(max + 1).padStart(3, "0")}`;
 }
 
-const ensureLocation = (db, loc) => db.prepare("INSERT OR IGNORE INTO locations (code, name) VALUES (?1, ?1)").bind(loc);
+export const ensureLocation = (db, loc) => db.prepare("INSERT OR IGNORE INTO locations (code, name) VALUES (?1, ?1)").bind(loc);
 
-async function liveReservation(db, ids) {
+export async function liveReservation(db, ids) {
   if (!ids.length) return new Map();
   const rows = await all(db, `SELECT item_id, order_id FROM inv_reservations WHERE released_at IS NULL AND item_id IN (${ids.map((_, i) => `?${i + 1}`).join(", ")})`, ...ids);
   return new Map(rows.map((r) => [r.item_id, r.order_id]));
@@ -164,7 +175,7 @@ async function voidItem(db, body, now) {
   const stmts = [db.prepare("UPDATE inventory_items SET status = 'borta', cost_ore = NULL, updated_at = ?2 WHERE id = ?1").bind(it.id, now), event(db, now, { item_id: it.id, purchase_id: it.purchase_id, kind: "status", old: it.status, new: "borta", reason })];
   // Räkna om partiets kostnad utan exemplaret.
   const others = await all(db, "SELECT id, cost_ore, cost_source, status FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' AND id <> ?2 ORDER BY seq", it.purchase_id, it.id);
-  const total = batchCostOre(purchase);
+  const total = allocTotalOre(purchase);
   const source = total == null ? "okänd" : purchase.closed_at ? "fördelad" : "preliminär";
   const costs = total == null || !others.length ? others.map(() => null) : splitEven(total, others.length);
   const affected = [];
@@ -706,6 +717,7 @@ async function batchView(db, body) {
   if (!p.closed_at) missingData.push("partiet är inte stängt – kostnaden är preliminär");
   return {
     purchase: { ...p, cost_ore: cost },
+    classes: await purchaseClasses(db, p).catch(() => null), // null innan migreringen 0024 körts
     counts,
     expected: p.item_count ?? null,
     economics: {
@@ -849,6 +861,7 @@ const OPS = {
   receive, close_batch: closeBatch, void_item: voidItem, items, item_update: itemUpdate, move, locations, stocktake, link, unlink, listings,
   sale, order: (db, b) => orderView(db, int(b.order_id)), orders, pick, order_status: orderStatus, return: returnItems, return_check: returnCheck, refund,
   tasks, task_done: taskDone, batch: batchView, batches, dashboard, history,
+  ...RECEIVE_OPS,
 };
 export const INVENTORY_OPS = ["status", ...Object.keys(OPS)];
 

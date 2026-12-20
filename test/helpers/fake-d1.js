@@ -18,7 +18,14 @@ export function fakeD1() {
     };
     return s;
   };
-  const batch = async (list) => {
+  // D1 kör en batch i taget per databas: köa dem, så att två samtidiga anrop inte blandas.
+  let queue = Promise.resolve();
+  const batch = (list) => {
+    const run = queue.then(() => runBatch(list));
+    queue = run.catch(() => {});
+    return run;
+  };
+  const runBatch = async (list) => {
     sqlite.exec("BEGIN");
     try {
       const out = [];

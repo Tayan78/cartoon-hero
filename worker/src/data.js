@@ -11,6 +11,7 @@ import { books } from "./books.js";
 import { inventory } from "./inventory.js";
 import { IMPORT_OPS } from "./inventory-import.js";
 import { APP_ADS_OPS, itemPhoto, traderaImage, vintedImage } from "./inventory-ads.js";
+import { receiptPhoto } from "./inventory-receive.js";
 import { traderaGet } from "../../lib/tradera.js";
 import { campaigns } from "./campaigns.js";
 import { catalog } from "./catalog.js";
@@ -296,6 +297,7 @@ export async function handleData(request, env, path, extra = {}) {
             ...APP_ADS_OPS,
             vinted_image: (db, b, now) => vintedImage(db, b, now, (key, image) => putImage(env, key, dataUrlBytes(image))),
             item_photo: (db, b, now) => itemPhoto(db, b, now, (key, image) => putImage(env, key, dataUrlBytes(image))),
+            receipt_photo: (db, b, now) => receiptPhoto(db, b, now, (key, image) => putImage(env, key, dataUrlBytes(image))),
             tradera_image: (db, b, now) => traderaImage(db, b, now, (id) => traderaFirstImage(env, id), (key, bytes) => putImage(env, key, bytes)),
           })) });
     if (path === "/data/market") return Response.json({ ok: true, ...(await marketStats(env.DB, body)) });
