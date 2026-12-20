@@ -4,6 +4,7 @@
 import { isSchleich, parseVintedExport, parseVintedOrders, vintedFileKind } from "./vinted-export.js";
 import { readXlsx } from "./xlsx.js";
 import { readEntry, vintedPhotos, zipEntries } from "./zip-read.js";
+import { hasLocalDraft, openReceive } from "./receive.js";
 
 let api;
 let showView;
@@ -83,6 +84,11 @@ export async function openLager(panel, opts = {}) {
   if (!on) return;
   if (opts.filter != null) $("l-filter").value = opts.filter;
   setPanel(panel ?? state.panel);
+  // Inköp → Ta emot: öppna partiet och mottagningen direkt.
+  if (opts.batch) {
+    await openBatch(opts.batch);
+    if (opts.receive) startReceive(opts.batch);
+  }
 }
 
 function setPanel(name) {
@@ -90,7 +96,7 @@ function setPanel(name) {
   for (const b of document.querySelectorAll("#l-tabs .chip")) b.classList.toggle("on", b.dataset.panel === name);
   for (const p of document.querySelectorAll("#view-lager .l-panel")) p.hidden = p.id !== `l-panel-${name}`;
   status("");
-  ({ items: loadItems, count: restoreCount, orders: loadOrders, tasks: loadTasks, batches: loadBatches, import: loadImport })[name]?.();
+  ({ items: loadItems, count: restoreCount, orders: loadOrders, tasks: loadTasks, batches: loadBatches, parts: loadParts, import: loadImport })[name]?.();
 }
 
 // Bundet kapital och takt (Etapp 4). Okänd kostnad visas som antal, aldrig som 0 kr.
@@ -144,6 +150,98 @@ export async function renderHomeLager() {
     card.hidden = false;
   } catch {
     card.hidden = true;
+  }
+}
+
+// ---------- reservdelar, påsar och utred ----------
+// Åtgärds-ID per påse/beslut sparas tills servern svarat, så att ett omförsök efter
+// nätfel aldrig registrerar samma sortering två gånger.
+const pendingRef = (k) => {
+  try {
+    const all = JSON.parse(localStorage.getItem("lager_pending_refs") || "{}");
+    if (!all[k]) {
+      all[k] = newRef(k.split(":")[0]);
+      localStorage.setItem("lager_pending_refs", JSON.stringify(all));
+    }
+    return all[k];
+  } catch {
+    return newRef("REF");
+  }
+};
+const clearRef = (k) => {
+  try {
+    const all = JSON.parse(localStorage.getItem("lager_pending_refs") || "{}");
+    delete all[k];
+    localStorage.setItem("lager_pending_refs", JSON.stringify(all));
+  } catch {}
+};
+const GROUP_LABEL = { premium: "Premium", standard: "Standard", tillbehor: "Tillbehör", del: "Reservdel", kassation: "Kassation" };
+
+async function loadParts() {
+  const r = await run(() => inv("parts", { q: $("l-parts-q").value.trim() || undefined }), null);
+  if (!r) return;
+  const articles = [...new Set(r.parts.map((p) => p.name))];
+  $("l-utred").innerHTML = r.utred.length
+    ? `<h3>Att utreda</h3>${r.utred
+        .map(
+          (u) => `<div class="home-card" data-upid="${u.purchase_id}"><div class="hc-head"><b>${esc(u.batch_code ?? "")} · ${u.qty} st</b><span class="muted small">${esc(u.title ?? "")}</span></div>
+      <div class="l-row"><select data-uto>${Object.entries(GROUP_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input data-uart placeholder="Del (om reservdel)" list="l-art"><input data-uloc placeholder="Plats" autocapitalize="characters" size="6"></div>
+      <button type="button" class="secondary" data-resolve="${u.purchase_id}">Bedöm 1 st</button></div>`,
+        )
+        .join("")}`
+    : "";
+  const open = r.bags.filter((b) => b.status === "oräknad");
+  const done = r.bags.filter((b) => b.status !== "oräknad");
+  $("l-bags").innerHTML = `<datalist id="l-art">${articles.map((a) => `<option value="${esc(a)}">`).join("")}</datalist>
+    ${open.length ? `<h3>Oräknade påsar (${open.length})</h3>` : ""}
+    ${open
+      .map(
+        (b) => `<div class="home-card" data-bag="${esc(b.id)}"><div class="hc-head"><b>🛍️ ${esc(b.id)}</b><span class="muted small">📍 ${esc(b.location ?? "utan plats")} · ${esc(b.title ?? "")}</span></div>
+      <div class="l-row"><input data-bart placeholder="Vad sorterade du fram?" list="l-art"><input data-bqty type="number" inputmode="numeric" min="1" placeholder="Antal" size="5"><input data-bloc placeholder="Plats" autocapitalize="characters" size="6"></div>
+      <div class="l-row"><button type="button" class="primary" data-bsort="${esc(b.id)}">Lägg till i saldot</button><button type="button" class="secondary" data-bempty="${esc(b.id)}">Påsen är tom</button><button type="button" class="link" data-bsold="${esc(b.id)}">Hela påsen såld</button></div></div>`,
+      )
+      .join("")}
+    ${done.length ? `<details class="fold"><summary>Tömda och sålda påsar (${done.length})</summary><ul class="small">${done.map((b) => `<li>${esc(b.id)} · ${esc(b.status)}</li>`).join("")}</ul></details>` : ""}`;
+  $("l-parts").innerHTML = r.parts.length
+    ? `<h3>Saldo</h3><div class="l-list">${r.parts
+        .map((p) => `<div class="l-item"><span><b>${p.qty} ${esc(p.name)}</b>${p.condition ? ` · ${esc(p.condition)}` : ""}<br><span class="muted small">📍 ${esc(p.location ?? "utan plats")} · ${p.origins.map((o) => `${esc(o.short_code ?? "?")}: ${o.qty}`).join(", ")}</span></span></div>`)
+        .join("")}</div>`
+    : `<p class="hint">Inga räknade reservdelar${$("l-parts-q").value ? " som matchar" : " än"}.</p>`;
+}
+
+async function bagAction(e) {
+  const ds = e.target.dataset;
+  const card = e.target.closest("[data-bag], [data-upid]");
+  if (ds.bsort) {
+    const article = card.querySelector("[data-bart]").value.trim();
+    const qty = Number(card.querySelector("[data-bqty]").value);
+    if (!article || !(qty > 0)) return status("Skriv vad det är och hur många.");
+    const k = `SORT:${ds.bsort}:${article}:${qty}`;
+    const r = await run(() => inv("bag_sort", { bag_id: ds.bsort, ref: pendingRef(k), lines: [{ article, qty, location: card.querySelector("[data-bloc]").value.trim() || undefined }] }));
+    if (!r) return;
+    clearRef(k);
+    status(`✓ ${qty} ${article} från ${ds.bsort}${r.repeated ? " (redan registrerat)" : ""}`);
+    return loadParts();
+  }
+  if (ds.bempty || ds.bsold) {
+    const id = ds.bempty ?? ds.bsold;
+    const to = ds.bempty ? "tom" : "såld";
+    if (!confirm(to === "tom" ? `Är påsen ${id} tom?` : `Är hela restpåsen ${id} såld? Inget mer kan sorteras ur den.`)) return;
+    if (await run(() => inv("bag_status", { bag_id: id, status: to }))) loadParts();
+    return;
+  }
+  if (ds.resolve) {
+    const to = card.querySelector("[data-uto]").value;
+    const article = card.querySelector("[data-uart]").value.trim();
+    if (to === "del" && !article) return status("Skriv vilken del det är.");
+    const k = `UTRED:${ds.resolve}`;
+    const r = await run(() => inv("resolve_utred", { purchase_id: Number(ds.resolve), ref: pendingRef(k), to, article: article || undefined, location: card.querySelector("[data-uloc]").value.trim() || undefined }));
+    if (!r) return;
+    clearRef(k);
+    const cost = r.cost_before_ore != null && r.cost_after_ore != null && r.cost_before_ore !== r.cost_after_ore ? ` · kostnad per exemplar ${kr(r.cost_before_ore)} → ${kr(r.cost_after_ore)}` : "";
+    const sold = r.affected_sold?.length ? ` · ${r.affected_sold.length} redan sålda fick ny kostnad (${r.affected_sold.map((a) => a.id).join(", ")})` : "";
+    status(`✓ Bedömd som ${GROUP_LABEL[to]}${r.created?.length ? `: ${r.created.join(", ")}` : ""}${cost}${sold}`);
+    return loadParts();
   }
 }
 
@@ -209,7 +307,8 @@ async function openItem(id) {
     </div>
     <details class="fold"><summary class="small">Fotolänk</summary><label class="field"><span>Egen bildadress (ersätts av fotot ovan)</span><input data-f="image" type="url" value="${esc(i.image ?? "")}"></label></details>
     <p class="muted small">Kostnad ${kr(i.cost_ore)}${i.cost_source === "preliminär" ? " (preliminär)" : i.cost_source === "okänd" ? " (ingående lager)" : ""} · status ${STATUS[i.status] ?? i.status}</p>
-    <div class="l-row"><button type="button" class="primary" data-save="${esc(id)}">Spara</button><button type="button" class="secondary" data-hist="${esc(id)}">Historik</button></div>
+    <div class="l-row"><label class="field"><span>Grupp</span><select data-setgrp="${esc(id)}">${["", "premium", "standard", "tillbehor"].map((g) => `<option value="${g}" ${(i.grp ?? "") === g ? "selected" : ""} ${g ? "" : "disabled"}>${g ? GROUP_LABEL[g] : "Ingen grupp (äldre)"}</option>`).join("")}</select></label></div>
+    <div class="l-row"><button type="button" class="primary" data-save="${esc(id)}">Spara</button><button type="button" class="secondary" data-hist="${esc(id)}">Historik</button>${i.status === "i_lager" && !i.active_listings ? `<button type="button" class="secondary" data-createad="${esc(id)}" data-pid="${i.purchase_id ?? ""}">Skapa annons</button>` : ""}</div>
     ${
       i.status === "retur"
         ? `<div class="l-row"><input data-retloc placeholder="Plats efter kontroll" autocapitalize="characters"><button type="button" class="primary" data-retok="${esc(id)}">Godkänn retur</button><button type="button" class="secondary" data-retno="${esc(id)}">Underkänn</button></div>`
@@ -550,43 +649,79 @@ async function openBatch(id) {
       <tr><td>Lager kvar till kostnad</td><td class="n">${kr(e.stock_cost_ore)}${e.stock_unknown_items ? ` + ${e.stock_unknown_items} okända` : ""}</td></tr>
     </tbody></table></div>
     ${r.missing_data.length ? `<p class="hint">Saknas: ${esc(r.missing_data.join(", "))}</p>` : ""}
-    ${
-      p.closed_at
-        ? ""
-        : `<form id="l-recv" class="l-form" data-receipt="${newRef(`R${p.id}`)}">
-      <h3>Ta emot</h3>
-      <div class="p-grid">
-        <label class="field"><span>Antal du räknat</span><input id="l-recv-count" type="number" inputmode="numeric" min="1" required value="${r.expected && !c.received ? r.expected : ""}"></label>
-        <label class="field"><span>Plats</span><input id="l-recv-loc" placeholder="t.ex. IN01" autocapitalize="characters"></label>
-      </div>
-      <label class="field"><span>Avvikelse eller anteckning</span><input id="l-recv-note"></label>
-      <label class="l-check-line"><input id="l-recv-close" type="checkbox"> Allt är mottaget, stäng partiet</label>
-      <button type="submit" class="primary big">Ta emot</button>
-    </form>
-    <div class="l-row"><button type="button" class="secondary" data-closebatch="${p.id}">Stäng partiet</button></div>`
-    }
+    ${classesBlock(r)}
+    <div class="l-row">
+      ${p.closed_at ? "" : `<button type="button" class="primary big" data-receive="${p.id}">📦 ${hasLocalDraft(p.id) ? "Fortsätt ta emot" : c.received || r.classes?.parts_qty || r.classes?.bags ? "Ta emot mer" : "Ta emot"}</button>`}
+      ${p.delivered_at ? "" : `<button type="button" class="secondary" data-delivered="${p.id}">Allt levererat</button>`}
+      ${p.closed_at ? "" : `<button type="button" class="secondary" data-closebatch="${p.id}">Slutför kostnadsfördelning</button>`}
+      ${r.classes?.cost?.note?.includes("kräver beslut") ? `<button type="button" class="secondary" data-loss="${p.id}">Beslut: förlust</button>` : ""}
+    </div>
+    <div id="l-photoq"></div>
     <details class="fold"><summary>Exemplar (${r.items.length})</summary>
       <div class="l-list">${r.items
         .map((i) => `<div class="l-item"><span><b>${esc(i.id)}</b> ${esc(i.location ?? "utan plats")} · ${kr(i.cost_ore)} · ${STATUS[i.status] ?? i.status}</span>${["i_lager", "saknas"].includes(i.status) && !i.reserved_order ? `<button type="button" class="link" data-void="${esc(i.id)}">Rätta bort</button>` : ""}</div>`)
         .join("")}</div>
     </details>
   </div>`;
+  loadPhotoQueue(p.id);
 }
 
-async function submitReceive(ev) {
-  ev.preventDefault();
-  const form = ev.target;
-  const id = Number($("l-batch-card").dataset.id);
-  const body = { purchase_id: id, receipt_id: form.dataset.receipt, count: Number($("l-recv-count").value), location: $("l-recv-loc").value.trim().toUpperCase() || null, note: $("l-recv-note").value.trim() || null, close: $("l-recv-close").checked };
-  const r = await run(() => inv("receive", body), "Tar emot…");
-  if (!r) return;
-  await openBatch(id);
-  loadBatches();
-  const dev = r.deviation ? ` · avvikelse ${r.deviation > 0 ? "+" : ""}${r.deviation} mot väntat` : "";
-  const sold = r.affected_sold?.length ? ` · ${r.affected_sold.length} redan sålda fick ny kostnad` : "";
-  const ids = Array.isArray(r.created) ? r.created : [];
-  const range = ids.length ? ` (${ids[0]}${ids.length > 1 ? `–${ids[ids.length - 1]}` : ""})` : "";
-  status(`✓ ${r.batch_code}: ${ids.length} nya exemplar${range} · kostnad ${kr(r.cost_total_ore)}${r.preliminary ? " (preliminär)" : ""}${dev}${sold}${r.repeated ? " · redan mottaget" : ""}`);
+// Partiets innehåll per grupp och vart kostnaden tagit vägen (hela beloppet stäms av).
+function classesBlock(r) {
+  const x = r.classes;
+  if (!x) return "";
+  const g = x.groups;
+  const c = x.cost;
+  const rows = [
+    ["Premium / standard / tillbehör", `${g.premium} / ${g.standard} / ${g.tillbehor}`],
+    g["äldre"] ? ["Exemplar utan grupp (äldre)", g["äldre"]] : null,
+    x.parts_qty ? ["Räknade reservdelar", `${x.parts_qty} st`] : null,
+    x.bags ? ["Påsar", `${x.bags_open} oräknade av ${x.bags}`] : null,
+    x.utred ? ["Att utreda", `${x.utred} st`] : null,
+    x.kassation ? ["Kasserade", `${x.kassation} st`] : null,
+    ["Fördelning", esc(c.method)],
+    ["På exemplaren", kr(c.on_items_ore)],
+    c.parts_ore ? ["På reservdelarna", kr(c.parts_ore)] : null,
+    c.unallocated_ore ? ["Ofördelat", kr(c.unallocated_ore)] : null,
+  ].filter(Boolean);
+  return `<div class="bk-scroll"><table class="bk-table"><tbody>${rows.map(([a, b]) => `<tr><td>${a}</td><td class="n">${b}</td></tr>`).join("")}</tbody></table></div>
+    ${c.note ? `<p class="hint">${esc(c.note)}${c.note.includes("kräver beslut") ? ". Kostnaden räknas inte som förlust förrän du beslutat det." : ""}</p>` : ""}
+    ${x.utred ? `<p class="small">⏳ ${x.utred} att utreda – <button type="button" class="link" data-goparts="1">bedöm under Reservdelar</button></p>` : ""}`;
+}
+
+// Fotokö: nästa ofotograferade exemplar i partiet, premium först.
+async function loadPhotoQueue(purchaseId, skip) {
+  const box = $("l-photoq");
+  if (!box) return;
+  const q = await inv("photo_queue", { purchase_id: purchaseId, skip }).catch(() => null);
+  if (!q?.next) return (box.innerHTML = q && q.total_left === 0 ? `<p class="hint">✓ Alla exemplar i partiet har foto.</p>` : "");
+  const i = q.next;
+  const label = { premium: "Premium", standard: "Standard", tillbehor: "Tillbehör" }[i.grp] ?? "Övrigt";
+  box.innerHTML = `<div class="home-card l-photoq"><div class="hc-head"><b>📷 Fotografera nu</b><span class="muted small">${q.total_left} kvar${q.left.premium ? ` · ${q.left.premium} premium` : ""}</span></div>
+    <p><b>${esc(i.id)}</b> · ${label} · 📍 ${esc(i.location ?? "utan plats")} · ${esc(i.short_code ?? "")}</p>
+    <div class="l-row"><label class="secondary big l-file">📷 Ta foto<input type="file" accept="image/*" capture="environment" data-qphoto="${esc(i.id)}" hidden></label>
+    <button type="button" class="secondary" data-qad="${esc(i.id)}">Skapa annons</button>
+    <button type="button" class="link" data-qskip="${esc(i.id)}">Hoppa över</button></div></div>`;
+}
+
+async function queuePhoto(input) {
+  const id = input.dataset.qphoto;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  status(`Laddar upp foto till ${id}…`);
+  try {
+    await inv("item_photo", { item_id: id, image: await shrinkImage(file) });
+    status(`✓ Foto sparat på ${id}`);
+    loadPhotoQueue(Number($("l-batch-card").dataset.id));
+  } catch (err) {
+    status(`⚠️ ${err.message}`);
+  }
+}
+
+function startReceive(id) {
+  openReceive({ inv, esc, kr, status, shrinkImage, sthlm, onDone: (pid) => openBatch(pid).then(loadBatches) }, id);
+  $("l-batch").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 async function voidItem(itemId) {
@@ -941,6 +1076,7 @@ export function setupLager(deps) {
   $("l-filter").addEventListener("change", loadItems);
   $("l-items").addEventListener("change", (e) => {
     if (e.target.dataset.photo) return takePhoto(e.target);
+    if (e.target.dataset.setgrp) return run(() => inv("set_group", { item_id: e.target.dataset.setgrp, grp: e.target.value })).then((r) => r && status(`✓ ${r.item_id}: ${GROUP_LABEL[r.grp]}`));
     const id = e.target.dataset.sel;
     if (!id) return;
     if (e.target.checked) state.selected.add(id);
@@ -948,8 +1084,9 @@ export function setupLager(deps) {
     renderSelection();
   });
   $("l-items").addEventListener("click", (e) => {
-    const t = e.target.closest("[data-open],[data-save],[data-hist],[data-retok],[data-retno]");
+    const t = e.target.closest("[data-open],[data-save],[data-hist],[data-retok],[data-retno],[data-createad]");
     if (!t) return;
+    if (t.dataset.createad) return deps.createAd?.({ id: t.dataset.createad, purchase_id: Number(t.dataset.pid) || null });
     if (t.dataset.open) openItem(t.dataset.open);
     else if (t.dataset.save) saveItem(t.dataset.save);
     else if (t.dataset.hist) showHistory(t.dataset.hist);
@@ -1023,15 +1160,34 @@ export function setupLager(deps) {
   });
 
   $("l-new-form").addEventListener("submit", saveNewPurchase);
+  $("l-panel-parts").addEventListener("click", (e) => e.target.matches("button") && bagAction(e));
+  $("l-parts-q").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadParts, 300);
+  });
   $("l-batches").addEventListener("click", (e) => {
     const b = e.target.closest("[data-batch]");
     if (b) openBatch(Number(b.dataset.batch));
   });
-  $("l-batch").addEventListener("submit", (e) => e.target.id === "l-recv" && submitReceive(e));
+  $("l-batch").addEventListener("change", (e) => e.target.dataset.qphoto && queuePhoto(e.target));
   $("l-batch").addEventListener("click", async (e) => {
+    const ds = e.target.dataset;
+    if (ds.receive) return startReceive(Number(ds.receive));
+    if (ds.qskip) return loadPhotoQueue(Number($("l-batch-card").dataset.id), ds.qskip);
+    if (ds.qad) return deps.createAd?.({ id: ds.qad, purchase_id: Number($("l-batch-card").dataset.id) });
+    if (ds.goparts) return setPanel("parts");
+    if (ds.delivered) {
+      if (await run(() => inv("delivered", { purchase_id: Number(ds.delivered) }))) openBatch(Number(ds.delivered));
+      return;
+    }
+    if (ds.loss) {
+      if (!confirm("Allt i inköpet kasserades. Räkna hela kostnaden som förlust?")) return;
+      if (await run(() => inv("decide_loss", { purchase_id: Number(ds.loss) }))) openBatch(Number(ds.loss));
+      return;
+    }
     if (e.target.dataset.void) voidItem(e.target.dataset.void);
     if (e.target.dataset.closebatch) {
-      if (!confirm("Stänga partiet? Kostnaden räknas då som slutlig.")) return;
+      if (!confirm("Slutföra kostnadsfördelningen? Kostnaden räknas då som slutlig. Utreds något senare fördelas den om, med historik.")) return;
       const id = Number(e.target.dataset.closebatch);
       if (await run(() => inv("close_batch", { purchase_id: id }))) openBatch(id);
     }

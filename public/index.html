@@ -501,6 +501,7 @@
         <button type="button" class="chip" data-panel="orders">Order <span id="l-n-orders"></span></button>
         <button type="button" class="chip" data-panel="tasks">Uppgifter <span id="l-n-tasks"></span></button>
         <button type="button" class="chip" data-panel="batches">Partier</button>
+        <button type="button" class="chip" data-panel="parts">Reservdelar</button>
         <button type="button" class="chip" data-panel="import">Import</button>
       </div>
       <p id="l-status" class="hint" role="status"></p>
@@ -612,6 +613,14 @@
         </details>
         <div id="l-batches"></div>
         <div id="l-batch"></div>
+      </div>
+
+      <div id="l-panel-parts" class="l-panel" hidden>
+        <p class="hint">Reservdelar räknas i antal per artikel och parti. En oräknad påse är en behållare med okänt innehåll: sortera fram delar när du har tid, resten ligger kvar tills du väljer Påsen är tom.</p>
+        <label class="field"><span>Sök del</span><input id="l-parts-q" type="search" placeholder="t.ex. äpple, staket"></label>
+        <div id="l-utred"></div>
+        <div id="l-bags"></div>
+        <div id="l-parts"></div>
       </div>
 
       <div id="l-panel-import" class="l-panel" hidden>

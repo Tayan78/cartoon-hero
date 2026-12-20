@@ -3531,6 +3531,7 @@ function purchaseCard(p) {
     smallBtn(p.status !== "klar" ? "Öppen" : "Klar", p.status !== "klar" ? "chip on" : "chip", () => savePurchase({ id: p.id, status: p.status !== "klar" ? "klar" : "öppen" })),
   );
   if (p.receipt_id) head.append(smallBtn("🧾", "chip", () => showReceipt(p.receipt_id)));
+  if (!p.legacy && p.status !== "klar") head.append(smallBtn("📦 Ta emot", "chip", () => openLager("batches", { batch: p.id, receive: true })));
   const sub = Object.assign(document.createElement("small"), {
     className: "pc-sub",
     textContent: `${p.bought_at ?? ""} · ${SOURCE_LABEL[p.source] ?? p.source ?? ""} · ${p.legacy ? "gammalt lager" : `betalt ${kr(n.cost)}`}${!p.legacy && p.item_count ? ` · ${p.item_count} st (${kr(n.cost / p.item_count)}/st)` : ""}`,
