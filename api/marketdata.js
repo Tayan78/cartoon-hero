@@ -21,6 +21,7 @@
 //     { action: "purchase_save", purchase } spara/ändra ett inköp (purchase.receipt = kvittofoto)
 //     { action: "books", op, … }           verksamheten: kostnader, startlager, kvitton
 //     { action: "inventory", op, … }       lagret: mottagning, flytt, inventering, annonser, order, import
+//     { action: "vinted", op, … }          Vinted-kön: kö, utkast, bilder och bekräftad publicering
 //     { action: "tradera_status" }          kopplingen till ditt Tradera-konto + det appen behöver för inloggningen
 //     { action: "tradera_connect", skey }   efter att du godkänt hos Tradera: hämta och spara nyckeln, hämta ordrarna
 //     { action: "tradera_sync" }            hämta dina ordrar nu
@@ -37,7 +38,7 @@ import { waitUntil } from "@vercel/functions";
 import { checkAuth, json } from "../lib/http.js";
 import { dbCompetitors, dbConfigured, dbLatestRun, dbLeague, dbOwn, dbWeek, dbDashboard, dbMarket, dbProducts, dbStatus } from "../lib/db.js";
 import { relinkProducts, syncCategories } from "../lib/productsync.js";
-import { OWN_ALIAS, booksCall, inventoryCall, lookupPurchase, purchasesCall } from "../lib/purchases.js";
+import { OWN_ALIAS, booksCall, inventoryCall, lookupPurchase, purchasesCall, vintedCall } from "../lib/purchases.js";
 import { collectSeller, discoverSellers, listSellers, runStatus, runStep, startRun, watchSeller } from "../lib/marketdata.js";
 import { checkLot, findLots, singlesForNiches } from "../lib/lots.js";
 import { runSweep, sweepStatus } from "../lib/sweep.js";
@@ -122,7 +123,7 @@ export async function POST(request) {
   if (fromScript && !["nightly", "continue", "sweep_bg", "details_bg"].includes(body.action)) return json({ ok: false, error: "Inte tillåtet" }, 403);
   const origin = new URL(request.url).origin;
   if (!traderaConfigured()) return json({ ok: false, error: "Tradera är inte konfigurerat" }, 400);
-  if (!["discover", "lots", "lots_check", "db_status", "dashboard", "competitors", "week", "league", "tradera_status", "tradera_connect", "tradera_sync", "own_refresh", "league_refresh", "products", "products_relink", "market", "purchases", "purchase_lookup", "purchase_save", "books", "inventory", "status", "watch", "collect", "collect_all", "nightly", "continue", "sweep", "sweep_bg", "details_bg", "sweep_status"].includes(body.action) && !storageConfigured()) return json({ ok: false, error: "Google Sheet är inte konfigurerat" }, 400);
+  if (!["discover", "lots", "lots_check", "db_status", "dashboard", "competitors", "week", "league", "tradera_status", "tradera_connect", "tradera_sync", "own_refresh", "league_refresh", "products", "products_relink", "market", "purchases", "purchase_lookup", "purchase_save", "books", "inventory", "vinted", "status", "watch", "collect", "collect_all", "nightly", "continue", "sweep", "sweep_bg", "details_bg", "sweep_status"].includes(body.action) && !storageConfigured()) return json({ ok: false, error: "Google Sheet är inte konfigurerat" }, 400);
 
   try {
     switch (body.action) {
@@ -175,6 +176,10 @@ export async function POST(request) {
       case "inventory": {
         const { action, ...rest } = body;
         return json({ ok: true, ...(await inventoryCall(rest)) });
+      }
+      case "vinted": {
+        const { action, ...rest } = body;
+        return json({ ok: true, ...(await vintedCall(rest)) });
       }
       case "tradera_status": {
         const status = dbConfigured() ? await dbOwn({ op: "status" }).catch((err) => ({ error: err.message })) : { error: "APP_TOKEN saknas på servern" };

@@ -13,8 +13,10 @@ import { APP_ADS_OPS } from "../worker/src/inventory-ads.js";
 import { purchases } from "../worker/src/purchases.js";
 import { books } from "../worker/src/books.js";
 import { pricestep } from "../worker/src/pricestep.js";
+import { vinted } from "../worker/src/vinted.js";
+import { readFileSync } from "node:fs";
 import { applyChanges, reconcile, simulate, undoChange } from "../lib/pricestep-run.js";
-const SHOT_STYLE = "#tabbar, .ps-actions { position: static !important; }";
+const SHOT_STYLE = "#tabbar, .ps-actions, .vt-foot { position: static !important; }";
 
 // Lagret körs mot den riktiga logiken i en tom testdatabas (syntetiska data).
 const lagerDb = fakeD1();
@@ -24,6 +26,11 @@ lagerDb.sqlite.exec(`INSERT INTO sellers (id, alias, own) VALUES ('s1', 'Jag', 1
   INSERT INTO listings (id, seller_id, title, status, price) VALUES ('7002', 's1', 'Schleich gammal annons 13700', 'Aktiv', 79);
   INSERT INTO listings (id, seller_id, title, status, price) VALUES ('7003', 's1', 'Schleich ko 13797', 'Aktiv', 59);
   INSERT INTO listings (id, seller_id, title, status, price) VALUES ('7004', 's1', 'Schleich kalv 13798', 'Aktiv', 49);`);
+
+// Vinted-kön mot lagrets testdatabas. Bilderna "i R2" är appens ikon (PNG), så att
+// konverteringen till riktig JPEG testas.
+const ICON = readFileSync(fileURLToPath(new URL("../public/icons/icon-192.png", import.meta.url)));
+const VT_ENV = { DB: lagerDb, IMAGE_BASE: "https://app.local/img", IMAGES: { get: async (k) => (String(k).startsWith("ads/") ? { arrayBuffer: async () => ICON.buffer.slice(ICON.byteOffset, ICON.byteOffset + ICON.byteLength), httpMetadata: { contentType: "image/png" } } : null) } };
 
 // Prisstegen: egen testdatabas och en låtsad Tradera med fastprisannonser (syntetiska data).
 const psDb = fakeD1();
@@ -101,6 +108,8 @@ const handler = async (route) => {
     // Annonsdatabasen: en bildgrupp med lager-ID blir en annonsrad, bilderna i ordning.
     if (url.pathname === "/api/listings" && ["submit", "image", "commit"].includes(body.action)) {
       if (body.action === "submit") lagerDb.sqlite.prepare("INSERT OR REPLACE INTO ads (id, status, note, settings, purchase_id, images) VALUES (?1, 'Laddar upp', ?2, ?3, ?4, '[]')").run(body.id, body.note ?? "", JSON.stringify(body.settings ?? {}), body.purchase_id ?? null);
+      // Som api/listings.js: markerad för Vinted i fotoflödet → Vinted-kön.
+      if (body.action === "submit" && body.settings?.vinted) await vinted(VT_ENV, { op: "vq_add", ad_ids: [body.id] });
       if (body.action === "image") lagerDb.sqlite.prepare("UPDATE ads SET images = json_insert(images, '$[#]', ?2) WHERE id = ?1").run(body.id, `ads/${body.id}/${Date.now()}.jpg`);
       if (body.action === "commit") lagerDb.sqlite.prepare("UPDATE ads SET status = 'Väntar' WHERE id = ?1").run(body.id);
       return route.fulfill({ json: { ok: true } });
@@ -171,6 +180,19 @@ const handler = async (route) => {
     if (body.action === "books" && (body.op ?? "list") === "list") {
       return route.fulfill({ json: { ok: true, year: 2027, expenses: [{ id: 1, spent_at: "2027-01-05", amount: 149, category: "förpackning", note: "Bubbelplast", receipt_id: 3 }], expenses_total: 149, by_category: { förpackning: 149 }, opening: [{ year: 2027, value: 11870, item_count: 357 }] } });
     }
+    if (body.action === "vinted") {
+      try {
+        const { action, ...rest } = body;
+        if (globalThis.VT_OFFLINE && rest.op === "vq_confirm") {
+          globalThis.VT_OFFLINE = false;
+          await vinted(VT_ENV, rest); // servern hann spara, men svaret kom aldrig fram
+          return route.abort("failed");
+        }
+        return route.fulfill({ json: { ok: true, ...(await vinted(VT_ENV, rest)) } });
+      } catch (err) {
+        return route.fulfill({ status: 400, json: { ok: false, error: err.message } });
+      }
+    }
     if (body.action === "inventory" || body.action === "purchase_save") {
       try {
         const { action, ...rest } = body;
@@ -182,6 +204,7 @@ const handler = async (route) => {
     }
     return route.fulfill({ json: { ok: true, listings: [], sellers: [], purchases: [] } });
   }
+  if (url.pathname.startsWith("/img/")) return route.fulfill({ path: join(ROOT, "icons/icon-192.png") });
   const file = join(ROOT, url.pathname === "/" ? "index.html" : url.pathname);
   return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404, body: "" });
 };
@@ -555,6 +578,8 @@ await waitText("#bp", /0 av 15 klara · 15 kvar/, "lådan öppnas inte");
 await waitText(".bp-id", /Premium/, "premium kommer inte först");
 await page.click('#bp [data-hand="standard"]');
 await waitText(".bp-id", /Standard/, "valet av grupp i handen styr inte kön");
+// Gemensamt val för lådan: varorna som fotograferas läggs i Vinted-kön.
+await page.check("#bp [data-vinted]");
 const shot = (await page.getAttribute("#bp [data-shoot]", "data-shoot")) ?? "";
 await page.click("#bp [data-shoot]");
 await waitText("#c-next", /Spara och ta nästa/, "kameran visar inte Spara och ta nästa");
@@ -844,6 +869,109 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (process.env.SHOT_PS) await dk.screenshot({ path: process.env.SHOT_PS.replace(".png", "-desktop.png"), fullPage: true, style: SHOT_STYLE });
   await dk.close();
   await pricestep(psDb, { op: "settings_save", settings: { mode: "sim", paused: true } });
+}
+
+// Vinted: två exemplar från samma låda (fotograferade ovan med "Till Vinted") publiceras
+// på datorn i ett halvt fönster. Katalogåtkomsten är låtsad i minnet; inget lämnar testet.
+{
+  const vq = lagerDb.sqlite.prepare("SELECT ad_id, item_id FROM vinted_queue ORDER BY position").all();
+  if (vq.length !== 2) fail(`Vinted-kön har ${vq.length} varor efter fotograferingen, väntade 2`);
+  // AI:n blir klar: samma grundrubrik på båda, finska tecken och lång rubrik på den andra.
+  const setText = lagerDb.sqlite.prepare("UPDATE ads SET status = 'Klar', title = ?2, description = ?3, price = ?4, brand = 'Schleich' WHERE id = ?1");
+  setText.run(vq[0]?.ad_id, "Schleich Horse Club Hannah", "Fin häst i gott skick.\nHyvä kunto – äöå ÄÖÅ.", 129);
+  setText.run(vq[1]?.ad_id, "Schleich Horse Club Hannah och Cayenne med sadel, träns och schabrak i fint skick", "Andra hästen. Hevonen.", 119);
+  const fakeFs = () => {
+    // Låtsad rotmapp (C:\Vinted) med en annan fil som aldrig får röras.
+    const files = new Map([["Vinted/annat.txt", new Blob(["behåll"])], ["Vinted/__ID__/05.jpg", new Blob(["gammal"])]]);
+    window.__fs = files;
+    const dir = (path) => ({
+      kind: "directory",
+      name: path.split("/").pop(),
+      queryPermission: async () => "granted",
+      requestPermission: async () => "granted",
+      getDirectoryHandle: async (n) => dir(`${path}/${n}`),
+      getFileHandle: async (n) => ({ kind: "file", name: n, createWritable: async () => { let buf = null; return { write: async (b) => (buf = b), close: async () => { if (window.__failWrite) throw new Error("disken är full"); files.set(`${path}/${n}`, buf); } }; } }),
+      entries: async function* () { for (const k of [...files.keys()]) if (k.startsWith(`${path}/`) && !k.slice(path.length + 1).includes("/")) yield [k.slice(path.length + 1), { kind: "file" }]; },
+      removeEntry: async (n) => files.delete(`${path}/${n}`),
+    });
+    window.showDirectoryPicker = async () => { if (window.__denyDir) throw Object.assign(new Error("nekad"), { name: "NotAllowedError" }); return dir("Vinted"); };
+  };
+  // Service workern blockeras: dess förfrågningar går annars förbi de låtsade svaren.
+  const vtCtx = await browser.newContext({ viewport: { width: 600, height: 900 }, acceptDownloads: true, serviceWorkers: "block" });
+  const vt = await vtCtx.newPage();
+  vt.on("pageerror", (e) => errors.push(e.message));
+  await vt.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://app.local" });
+  await vt.route("**/*", handler);
+  await vt.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+  await vt.addInitScript(`(${fakeFs.toString().replace("__ID__", vq[0]?.item_id ?? "")})()`);
+  // https: katalogåtkomst och urklipp kräver säker anslutning.
+  await vt.goto("https://app.local/#vinted");
+  const vw = (sel, re, what) => vt.waitForFunction(([q, r]) => new RegExp(r).test(((el) => (el && "value" in el && el.tagName !== "BUTTON" ? el.value : el?.textContent) ?? "")(document.querySelector(q))), [sel, re.source], { timeout: 5000 }).catch(async () => fail(`Vinted: ${what}: ${(await vt.textContent(sel).catch(() => "")).slice(0, 200)}`));
+  await vw("#vt-progress", /0 av 2 publicerade · 2 kvar/, "kön visar inte 0 av 2");
+  await vw("#vt-title-preview", new RegExp(`Schleich Horse Club Hannah – ${vq[0]?.item_id}`), "rubriken får inte lager-ID");
+  if ((await vt.$$("#vt-thumbs .vt-thumb")).length !== 1) fail("miniatyrerna visas inte numrerade");
+  if (!(await vt.isVisible("#vt-main img"))) fail("huvudbilden visas inte");
+  // Spara bilder: riktig JPEG i S000xx\01.jpg, gamla 05.jpg bort, andra filer orörda.
+  await vt.click("#vt-save-imgs");
+  await vw("#vt-img-msg", /1 av 1 sparade/, "bilderna sparas inte");
+  const fsState = await vt.evaluate(async () => Promise.all([...window.__fs].map(async ([k, b]) => [k, [...new Uint8Array(await b.arrayBuffer())].slice(0, 3)])));
+  const names = fsState.map(([k]) => k).sort();
+  if (JSON.stringify(names) !== JSON.stringify(["Vinted/annat.txt", `Vinted/${vq[0]?.item_id}/01.jpg`].sort())) fail(`fel filer i bildmappen: ${names.join(", ")}`);
+  const jpg = fsState.find(([k]) => k.endsWith("01.jpg"))?.[1];
+  if (JSON.stringify(jpg) !== JSON.stringify([0xff, 0xd8, 0xff])) fail("bilden är ingen riktig JPEG");
+  // Kopiera: hela fältet, även efter redigering, med lager-ID:t sist.
+  await vt.fill("#vt-title", "Schleich Hannah häst");
+  await vw("#vt-saved", /Sparat/, "redigeringen sparas inte automatiskt");
+  await vt.click('[data-copy="title"]');
+  await vw('[data-copy="title"]', /Kopierat/, "ingen Kopierat-bekräftelse");
+  const clip = await vt.evaluate(() => navigator.clipboard.readText());
+  if (clip !== `Schleich Hannah häst – ${vq[0]?.item_id}`) fail(`fel rubrik kopierad: ${clip}`);
+  await vt.click('[data-copy="desc"]');
+  if ((await vt.evaluate(() => navigator.clipboard.readText())) !== "Fin häst i gott skick.\nHyvä kunto – äöå ÄÖÅ.") fail("beskrivningen kopieras inte hel med finska tecken");
+  await vt.click('[data-copy="price"]');
+  if ((await vt.evaluate(() => navigator.clipboard.readText())) !== "129") fail("priset kopieras inte som bara 129");
+  if (await vt.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Vinted-vyn ger vågrät rullning i 600 px");
+  if (process.env.SHOT_VT) await vt.screenshot({ path: process.env.SHOT_VT.replace(".png", "-600.png"), fullPage: true, style: SHOT_STYLE });
+  // Omladdning före bekräftelse: samma utkast, redigeringen kvar, "Redan publicerad?".
+  await vt.reload();
+  await vw("#vt-title", /Schleich Hannah häst/, "redigeringen finns inte kvar efter omladdning");
+  if (!(await vt.isVisible("#vt-resume"))) fail("Redan publicerad? visas inte efter omladdning");
+  // Svaret på bekräftelsen tappas (nätfel), sedan dubbelklick: en enda registrering.
+  globalThis.VT_OFFLINE = true;
+  await vt.fill("#vt-url", "https://www.vinted.se/items/4455667788-hannah");
+  await vt.click("#vt-resume-confirm");
+  await vw("#vt-msg", /Inte bekräftad/, "nätfelet visas inte");
+  await vt.dblclick("#vt-confirm");
+  await vw("#vt-progress", /1 av 2 publicerade · 1 kvar/, "Publicerad – nästa går inte vidare");
+  const lst = lagerDb.sqlite.prepare("SELECT l.external_id, l.title FROM inv_listings l JOIN vinted_queue q ON q.listing_id = l.id").all();
+  if (lst.length !== 1 || lst[0].external_id !== "4455667788" || lst[0].title !== `Schleich Hannah häst – ${vq[0]?.item_id}`) fail(`fel Vinted-registrering: ${JSON.stringify(lst)}`);
+  // Nästa vara direkt: lång rubrik förkortas med lager-ID:t inom gränsen.
+  await vw("#vt-title-preview", new RegExp(`förkortad`), "lång rubrik förkortas inte synligt");
+  const t2 = await vt.textContent("#vt-title-preview");
+  if (!t2.includes(`– ${vq[1]?.item_id}`)) fail("andra varans rubrik saknar sitt lager-ID");
+  // Nekad katalogåtkomst: ZIP i stället, med uppmaning att packa upp.
+  await vt.evaluate(() => (window.__denyDir = true));
+  const dl = vt.waitForEvent("download", { timeout: 5000 }).catch(() => null);
+  await vt.click("#vt-save-imgs");
+  const zip = await dl;
+  if (!zip || zip.suggestedFilename() !== `${vq[1]?.item_id}.zip`) fail("ZIP erbjuds inte när mappen nekas");
+  await vw("#vt-img-msg", /Packa upp/, "uppmaningen att packa upp saknas");
+  if (process.env.SHOT_VT) await vt.setViewportSize({ width: 480, height: 900 });
+  await vt.setViewportSize({ width: 480, height: 900 });
+  if (await vt.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Vinted-vyn ger vågrät rullning i 480 px");
+  if (process.env.SHOT_VT) await vt.screenshot({ path: process.env.SHOT_VT.replace(".png", "-480.png"), fullPage: true, style: SHOT_STYLE });
+  // Såld på annan kanal medan utkastet är öppet: bekräftelsen blockeras.
+  const other = vq[1]?.item_id;
+  await inventory(lagerDb, { op: "link", channel: "tradera", external_id: "T-VT", title: "Hannah", item_ids: [other] });
+  await inventory(lagerDb, { op: "sale", channel: "tradera", external_order_id: "VT1", lines: [{ external_id: "T-VT", price: 150 }] });
+  await vt.click("#vt-confirm");
+  await vw("#vt-msg", /reserverad/, "bekräftelsen blockeras inte när varan sålts");
+  if (lagerDb.sqlite.prepare("SELECT COUNT(*) AS n FROM vinted_queue WHERE state = 'publicerad'").get().n !== 1) fail("en såld vara registrerades på Vinted");
+  await vt.setViewportSize({ width: 960, height: 900 });
+  await vt.click("#vt-show-queue");
+  await vw("#vt-queue", /reserverad/, "kön visar inte att varan är reserverad");
+  if (process.env.SHOT_VT) await vt.screenshot({ path: process.env.SHOT_VT.replace(".png", "-960.png"), fullPage: true, style: SHOT_STYLE });
+  await vtCtx.close();
 }
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer

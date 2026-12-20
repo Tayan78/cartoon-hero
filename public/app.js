@@ -5,6 +5,7 @@ import { inv, lagerEnabled, openLager, setupLager } from "./lager.js";
 import { hasLocalDraft } from "./receive.js";
 import { setResume } from "./resume.js";
 import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
+import { openVinted, setupVinted, vintedCount } from "./vinted.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -78,7 +79,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -101,13 +102,14 @@ const TITLES = {
   site: "Lelutalli",
   books: "Verksamheten",
   lager: "Lager",
+  vinted: "Vinted",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 // Menyn: Hem, Lager, Skapa (ark), Annonser, Analys. Drift och inställningar nås från
 // kugghjulet på Hem, Verksamheten och Inköp från Analys.
 const TAB_ROOTS = ["home", "lager", "groups", "hub"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 function markTab(name) {
   const tab = name === "capture" ? (captureFrom === "groups" ? "groups" : captureFrom === "lager" ? "lager" : "home") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -942,7 +944,7 @@ async function openCapture(group = null, from = currentView === "groups" ? "grou
   if (group) captureFor = null;
   groupPhotos = group ? [...group.photos] : [];
   $("c-note").value = group?.note ?? "";
-  $("c-hint").textContent = captureFor ? `${captureFor.item_id}${captureFor.box ? ` · låda ${captureFor.box}` : ""} – bilderna kopplas till exemplaret i lagret.` : "";
+  $("c-hint").textContent = captureFor ? `${captureFor.item_id}${captureFor.box ? ` · låda ${captureFor.box}` : ""} – bilderna kopplas till exemplaret i lagret.${captureFor.vinted ? " Läggs i Vinted-kön." : ""}` : "";
   renderPurchasePicker(group ? group.purchase_id ?? "" : captureFor?.purchase_id ?? null);
   show("capture");
   renderCapture();
@@ -1039,6 +1041,7 @@ $("c-next").addEventListener("click", async () => {
     : {
         id: `G${Date.now()}`, ts: Date.now(), photos: groupPhotos, note: $("c-note").value.trim(), purchase_id, selected: true, upload: "ny", version: 1,
         ...(captureFor ? { inv_item: captureFor.item_id } : {}),
+        ...(captureFor?.vinted ? { vinted: true } : {}),
         // Tillbehör och reservdelar kostar ingen AI – skickas alltid direkt.
         ...(captureKind === "accessory"
           ? { send: true, accessory: { type: $("c-acc-type").value, color: $("c-acc-color").value.trim(), price: Number($("c-acc-price").value) || undefined } }
@@ -1126,6 +1129,7 @@ $("c-list").addEventListener("click", () => {
 // Fliken öppnas där det finns något att göra, om du inte valt själv.
 let groupPanel = null;
 function showGroupPanel(panel) {
+  if (panel === "vinted") return openVintedView();
   groupPanel = panel;
   for (const b of document.querySelectorAll("#g-tabs .chip")) b.classList.toggle("on", b.dataset.panel === panel);
   for (const id of ["send", "review", "ready", "exported"]) $(`g-panel-${id}`).hidden = id !== panel;
@@ -1156,6 +1160,7 @@ async function openGroups(panel = groupPanel) {
   show("groups");
   if (panel) showGroupPanel(panel);
   else for (const id of ["send", "review", "ready", "exported"]) $(`g-panel-${id}`).hidden = id !== "send";
+  refreshVintedCount();
   await renderGroups();
   await renderSent();
 }
@@ -1275,7 +1280,7 @@ function uploadText(g) {
 async function uploadGroup(g) {
   // En bild per anrop, så att även 8 bilder ryms.
   // capture: "part" styr servern till reservdelsjämförelsen i stället för Lens/Gemini.
-  const settings = { ...getSettings(), ...(g.part ? { capture: "part" } : {}), ...(g.inv_item ? { inv_item: g.inv_item } : {}) };
+  const settings = { ...getSettings(), ...(g.part ? { capture: "part" } : {}), ...(g.inv_item ? { inv_item: g.inv_item } : {}), ...(g.vinted ? { vinted: true } : {}) };
   await withRetry(() => listingsApi({ action: "submit", id: g.id, note: g.note, settings, ...("purchase_id" in g ? { purchase_id: g.purchase_id } : {}) }));
   for (const image of g.photos) await withRetry(() => listingsApi({ action: "image", id: g.id, image }));
   // Ändrades annonsen under tiden laddas den upp igen i nästa varv.
@@ -1901,6 +1906,26 @@ function exportFileRow(x) {
   return li;
 }
 
+// Annonser → Vinted: publiceringskön (public/vinted.js).
+function openVintedView() {
+  show("vinted");
+  openVinted();
+}
+async function refreshVintedCount() {
+  const n = await vintedCount();
+  $("g-n-vinted").textContent = n ? `(${n})` : "";
+}
+$("v-vinted").addEventListener("click", async () => {
+  if (!reviewing) return;
+  try {
+    const r = await marketApi({ action: "vinted", op: "vq_add", ad_ids: [reviewing.id] });
+    $("v-hint").textContent = r.added ? "✓ Lagd i Vinted-kön (Annonser → Vinted)." : "Finns redan i Vinted-kön.";
+    refreshVintedCount();
+  } catch (err) {
+    $("v-hint").textContent = `⚠️ ${err.message}`;
+  }
+});
+
 // Kopiera rubrik och text (t.ex. till Vinted, som saknar import).
 $("v-copy").addEventListener("click", async () => {
   try {
@@ -2036,6 +2061,7 @@ function goBack() {
   if (currentView === "settings" && !["home", "ops", "market"].includes(viewBeforeSettings)) return show(viewBeforeSettings);
   if (currentView === "ops") return openSettings();
   if (currentView === "market") return openOps();
+  if (currentView === "vinted") return openGroups();
   if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
   if (["bi", "lots", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
   if (currentView === "purchases" && purchasesFrom === "hub") return openHub();
@@ -2083,7 +2109,7 @@ createSheet.addEventListener("click", (e) => {
 const OPEN_BY_HASH = {
   home: openHome, lager: () => openLager(), groups: () => openGroups(), review: () => openGroups("review"), hub: () => openHub(), analytics: () => openHub(),
   bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"),
-  mydash: () => openMyDash(), site: () => openSite(), campaign: () => openCampaign("hub"), books: () => openBooks(), purchases: () => openPurchases("hub"),
+  mydash: () => openMyDash(), site: () => openSite(), campaign: () => openCampaign("hub"), vinted: () => openVintedView(), books: () => openBooks(), purchases: () => openPurchases("hub"),
   ops: () => openOps(), settings: () => openSettings(), market: () => openMarket(), scan: () => resetScan(), result: () => resetScan(), history: () => openHistory(), capture: () => openCapture(null, "home"),
 };
 function openFromHash() {
@@ -4040,7 +4066,7 @@ setupLager({
   show,
   // Lager → Skapa annons: Fota med exemplarets lager-ID och inköp.
   createAd: (item) => {
-    captureFor = { item_id: item.id, purchase_id: item.purchase_id ?? null, box: item.box ?? null };
+    captureFor = { item_id: item.id, purchase_id: item.purchase_id ?? null, box: item.box ?? null, vinted: Boolean(item.vinted) };
     openCapture(null, item.box ? "lager" : "home");
   },
   // Bildgrupper i telefonen med lager-ID som inte är klara på servern än (fotopass i låda).
@@ -4170,6 +4196,7 @@ setupHome({
 });
 setupGoalsEditor();
 setupPriceStep({ api: (body) => campaignApi(body) });
+setupVinted({ api: (body) => marketApi({ action: "vinted", ...body }) });
 if (!getToken()) openSettings("Välkommen! Ange ditt lösenord (APP_TOKEN) och tryck Spara.");
 else {
   // Vänta tills hela modulen är laddad: vyer längre ner (t.ex. Kampanjer)

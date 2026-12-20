@@ -145,3 +145,7 @@ Ett inköp är bara namn, var och vad du betalade totalt. Annonserna kopplas til
 ## Prisstege och annonsbudget (migration 0027)
 
 Tabellerna `ps_settings`, `ps_base`, `ps_periods`, `ps_reservations`, `ps_runs`, `ps_changes` och `ps_locks` (operationer i `worker/src/pricestep.js`, route `/data/pricestep`). Levereras i simuleringsläge och pausad. Se [PRISSTEGE.md](PRISSTEGE.md). Återställning: `worker/rollback/0027_price_steps.down.sql`.
+
+## Vinted-kön (migration 0028)
+
+Tabellen `vinted_queue` (operationer i `worker/src/vinted.js`, route `/data/vinted`): utkast, ordning, aktuell vara och bekräftad publicering per annons. Publiceringen kopplas till exemplaret som en `inv_listings`-rad (kanal vinted). Se [VINTED.md](VINTED.md). Återställning: `worker/rollback/0028_vinted_queue.down.sql`.

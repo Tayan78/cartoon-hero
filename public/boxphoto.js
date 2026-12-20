@@ -144,6 +144,7 @@ function render() {
           : `<p class="small">✓ Alla exemplar i ${esc(cur.location)} har bildgrupp.</p>`
     }
     ${waiting.length ? `<p class="hint">⏫ Väntar på synk: ${waiting.map((i) => `${esc(i.id)}${pend.get(i.id)?.error ? " ⚠️" : ""}`).join(", ")}${waiting.some((i) => pend.get(i.id)?.error) ? " – uppladdningen misslyckades, försöker igen när nätet finns" : ""}</p>` : ""}
+    <label class="check bp-vinted"><input type="checkbox" data-vinted ${st.vinted ? "checked" : ""}> Till Vinted: lägg varorna jag fotograferar i ${esc(cur.location)} i Vinted-kön</label>
     <button type="button" class="secondary big" data-pb="done">Klar med ${esc(cur.location)}</button>
     <div id="bp-msg"></div>
   </div>`;
@@ -166,7 +167,7 @@ async function onClick(e) {
   if (ds.shoot && cur) {
     const item = cur.items.find((i) => i.id === ds.shoot);
     writeBox(cur.location, { last: ds.shoot, paused_at: null });
-    return d.createAd({ id: item.id, purchase_id: item.purchase_id, box: cur.location, grp: item.grp, title: item.title });
+    return d.createAd({ id: item.id, purchase_id: item.purchase_id, box: cur.location, grp: item.grp, title: item.title, vinted: Boolean(boxState(cur.location).vinted) });
   }
   switch (ds.pb) {
     case "list":
@@ -200,6 +201,8 @@ async function onClick(e) {
 
 async function onChange(e) {
   const t = e.target;
+  // Gemensamt val för hela lådan: varor som fotograferas härnäst läggs i Vinted-kön.
+  if (t.dataset.vinted != null && cur) return writeBox(cur.location, { vinted: t.checked });
   if (!t.dataset.fixgrp || !cur) return;
   try {
     await d.inv("set_group", { item_id: t.dataset.fixgrp, grp: t.value });

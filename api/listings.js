@@ -18,7 +18,7 @@ import { waitUntil } from "@vercel/functions";
 import { adsCall, exportAds, importStep, processAd } from "../lib/ads.js";
 import { dbConfigured, dbLatestRun } from "../lib/db.js";
 import { checkAuth, json, parseDataUrl } from "../lib/http.js";
-import { purchasesCall } from "../lib/purchases.js";
+import { purchasesCall, vintedCall } from "../lib/purchases.js";
 import { researchListing } from "../lib/listing.js";
 import { mockDefect, mockLens, mockListingText, mockSimple, mockTradera } from "../lib/mock.js";
 import { buildProListerCsv } from "../lib/prolister.js";
@@ -155,6 +155,8 @@ async function dbAction(body, request) {
     case "submit": {
       const r = await adsCall({ op: "create", id, note: String(body.note ?? "").trim().slice(0, 300), settings: body.settings ?? {}, purchase_id: body.purchase_id ?? null });
       if (body.purchase_id !== undefined) await purchasesCall({ op: "item", item: { id, purchase_id: body.purchase_id } }).catch(() => {});
+      // Markerad för Vinted i fotoflödet: läggs i Vinted-kön direkt (texten kommer när AI:n är klar).
+      if (body.settings?.vinted) await vintedCall({ op: "vq_add", ad_ids: [id] }).catch(() => {});
       return r;
     }
     case "image":
