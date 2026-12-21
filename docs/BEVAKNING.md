@@ -15,7 +15,6 @@ Med `LOT_SCOUT=1` används enbart den nya klassningen i `lib/lotscout.js`. Sökn
 Adress: `https://loppis-bevakning.<din-subdomän>.workers.dev` – lägg till `?token=<APP_TOKEN>`:
 - `/status` – går den, senaste sökning, antal sedda, kandidater, notiser, senaste fel
 - `/test` – skickar en testnotis
-- `/test?annons=1` – skickar en påhittad träff (grönt Köp nu-parti) så du ser hur en riktig notis ser ut
 - `/telegram` – kopplar din Telegram (se nedan)
 - `/pause`, `/resume`
 
