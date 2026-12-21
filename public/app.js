@@ -6,7 +6,7 @@ import { hasLocalDraft } from "./receive.js";
 import { setResume } from "./resume.js";
 import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
 import { openVinted, setupVinted, vintedCount } from "./vinted.js";
-import { openScout, scoutEntry, setupScout } from "./scout.js";
+import { openScout, setupScout } from "./scout.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -80,7 +80,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted", "scout"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted", "scout"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -92,7 +92,6 @@ const TITLES = {
   settings: "Inställningar",
   seller: "Konkurrenter",
   market: "Säljare och insamling",
-  lots: "Fynd",
   ops: "Drift",
   bi: "Marknaden",
   purchases: "Inköp",
@@ -104,15 +103,17 @@ const TITLES = {
   books: "Verksamheten",
   lager: "Lager",
   vinted: "Vinted",
-  scout: "Partiförsök",
+  scout: "Inköparen",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 // Menyn: Hem, Lager, Skapa (ark), Annonser, Analys. Drift och inställningar nås från
 // kugghjulet på Hem, Verksamheten och Inköp från Analys.
 const TAB_ROOTS = ["home", "lager", "groups", "hub"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", lots: "analytics", scout: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", scout: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+let scoutFrom = "hub";
 function markTab(name) {
+  if (name === "scout" && scoutFrom === "home") name = "home";
   const tab = name === "capture" ? (captureFrom === "groups" ? "groups" : captureFrom === "lager" ? "lager" : "home") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
 }
@@ -120,6 +121,7 @@ function show(name) {
   if (name !== "capture") stopCamera();
   for (const v of views) $(`view-${v}`).hidden = v !== name;
   currentView = name;
+  refreshScoutBadge();
   document.body.dataset.view = name;
   $("top-title").textContent = TITLES[name] ?? "Loppisskannern";
   // Tillbaka-pilen behövs bara under en flik (resultat, granskning, inställningar …).
@@ -2046,6 +2048,35 @@ async function homeListings() {
 
 $("btn-settings").addEventListener("click", () => openSettings());
 // ---------- startsidan, menyn och tillbaka-pilen ----------
+// Använd samma antal som granskningskön. Ett gammalt svar får inte skriva över ett nyare.
+let badgeTimer;
+let badgeVersion = 0;
+async function refreshScoutBadge() {
+  clearTimeout(badgeTimer);
+  const version = ++badgeVersion;
+  if (currentView !== "home" || document.hidden || !getToken()) return;
+  const badge = $("h-scout-count");
+  const button = $("h-scout");
+  const clear = () => {
+    badge.hidden = true;
+    badge.textContent = "";
+    button.removeAttribute("aria-label");
+  };
+  try {
+    const { to_review: count } = await marketApi({ action: "scout", op: "scout_status" });
+    if (version !== badgeVersion) return;
+    if (!Number.isSafeInteger(count) || count <= 0) return clear();
+    badge.textContent = count > 99 ? "99+" : String(count);
+    button.setAttribute("aria-label", "Inköparen, " + count + (count === 1 ? " parti" : " partier") + " att granska");
+    badge.hidden = false;
+  } catch {
+    if (version === badgeVersion) clear();
+  } finally {
+    if (version === badgeVersion) badgeTimer = setTimeout(refreshScoutBadge, 60000);
+  }
+}
+document.addEventListener("visibilitychange", refreshScoutBadge);
+
 function openHome() {
   leaveHistoryCard();
   show("home");
@@ -2065,7 +2096,8 @@ function goBack() {
   if (currentView === "market") return openOps();
   if (currentView === "vinted") return openGroups();
   if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
-  if (["bi", "lots", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
+  if (currentView === "scout" && scoutFrom === "home") return openHome();
+  if (["bi", "scout", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
   if (currentView === "purchases" && purchasesFrom === "hub") return openHub();
   openHome();
 }
@@ -2134,9 +2166,9 @@ $("s-go-ops").addEventListener("click", openOps);
 $("o-go-market").addEventListener("click", openMarket);
 $("o-go-settings").addEventListener("click", () => openSettings());
 
-// ---------- Analytics: Marknad, Fynd och Konkurrenter ----------
+// ---------- Analytics: Marknad, Inköparen och Konkurrenter ----------
 function openAnalytics(sub = "bi") {
-  if (sub === "lots") return openLots();
+  if (sub === "lots" || sub === "scout") return openScoutView();
   if (sub === "seller") return openCompetitors();
   if (sub === "models") return openModels();
   show("bi");
@@ -2390,213 +2422,6 @@ $("btn-test").addEventListener("click", async () => {
     $("s-test").textContent = `✗ ${err.message}`;
   }
 });
-
-// ---------- Fynd: Schleich-partier ----------
-// Aktiva partier jämförda med vad partier sålts för per figur. Senaste
-// hämtningen sparas i telefonen; ny hämtning när den är äldre än 3 timmar.
-const LOTS_VERSION = 6; // samma som lib/lots.js – äldre sparade listor hämtas om
-const lotsStale = (d) => !d || d.version !== LOTS_VERSION || Date.now() - Date.parse(d.fetched_at) > 3 * 60 * 60 * 1000;
-let lotsNiche = store.get("lots_niche", "djur");
-let lotsData = store.get(`lots_${lotsNiche}`, null);
-let lotsFilter = "deals";
-
-function openLots() {
-  show("lots");
-  renderLots();
-  scoutEntry();
-  if (lotsStale(lotsData)) fetchLots();
-}
-
-async function fetchLots() {
-  const niche = lotsNiche;
-  $("f-status").textContent = "Söker igenom annonser och hämtar frakten för partierna… (20–60 sekunder)";
-  $("f-refresh").disabled = true;
-  try {
-    const res = await fetch("/api/marketdata", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-app-token": getToken() },
-      body: JSON.stringify({ action: "lots", niche, settings: getSettings() }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
-    store.set(`lots_${niche}`, data);
-    if (niche !== lotsNiche) return; // bytte nisch under tiden
-    lotsData = data;
-    renderLots();
-  } catch (err) {
-    $("f-status").textContent = `⚠️ ${err.message}`;
-  } finally {
-    $("f-refresh").disabled = false;
-  }
-}
-
-const perFig = (s) => (s?.n ? `${s.median} kr/figur` : "–");
-const spreadFig = (s) => (s?.n ? `${s.p25}–${s.p75} kr · ${s.n} partier` : "för få sålda partier");
-const MIN_SINGLES = 10; // samma gräns som lib/lots.js
-
-const GROUP_LABELS = { hästar: "Hästar", blandat: "Övriga djur", smurfar: "Smurfar" };
-const COLOR_TEXT = { green: "Köp", yellow: "Tveksamt", red: "Låt bli" };
-
-function lotMetric(d, g) {
-  const s = d.singles?.[g];
-  const lot = d.benchmark?.[g];
-  const m = Object.assign(document.createElement("div"), { className: `metric${(d.groups ?? []).length === 1 ? " wide" : ""}` });
-  if (s?.n >= MIN_SINGLES) {
-    m.append(
-      Object.assign(document.createElement("span"), { className: "metric-label", textContent: `${GROUP_LABELS[g] ?? g}, sålda styckvis` }),
-      Object.assign(document.createElement("span"), { className: "metric-value big-number", textContent: `${s.median} kr` }),
-      Object.assign(document.createElement("span"), {
-        className: "metric-note",
-        textContent: `${s.p25}–${s.p75} kr · ${s.n} sålda · netto ${s.net} kr efter avgift${s.sell_through != null ? ` · säljgrad ${s.sell_through} %` : ""}` + (lot?.n ? ` · partier går för ${lot.median} kr/figur` : ""),
-      }),
-    );
-  } else {
-    m.append(
-      Object.assign(document.createElement("span"), { className: "metric-label", textContent: `${GROUP_LABELS[g] ?? g}, sålda partier` }),
-      Object.assign(document.createElement("span"), { className: "metric-value big-number", textContent: perFig(lot) }),
-      Object.assign(document.createElement("span"), { className: "metric-note", textContent: `${spreadFig(lot)} · för lite styckförsäljning i Marknad (${s?.n ?? 0} sålda)` }),
-    );
-  }
-  return m;
-}
-
-function renderLots() {
-  for (const b of document.querySelectorAll("#f-filter .chip")) b.classList.toggle("on", b.dataset.filter === lotsFilter);
-  for (const b of document.querySelectorAll("#f-niche .chip")) b.classList.toggle("on", b.dataset.niche === lotsNiche);
-  if (currentView === "lots") $("top-title").textContent = `Fynd: ${lotsNiche === "smurfar" ? "Smurfar" : "Schleich-djur"}`;
-  if (!lotsData) {
-    $("f-metrics").replaceChildren();
-    $("f-list").replaceChildren();
-    $("f-info").textContent = "";
-    return;
-  }
-  const d = lotsData;
-  const when = new Date(d.fetched_at).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
-  $("f-status").textContent =
-    `Värdet bygger på vad enskilda figurer sålts för hos de säljare du bevakar (fliken Marknad), minus Traderas avgift. ` +
-    `Betala högst = dina köpregler för småfigurer (grön vid ${String(d.rules?.small_green ?? 2).replace(".", ",")}×). Hämtat ${when}.`;
-  $("f-metrics").replaceChildren(...(d.groups ?? ["hästar", "blandat"]).map((g) => lotMetric(d, g)));
-  // Köp nu-fynd: grönt enligt köpreglerna, med känd frakt. Auktioner: under
-  // budtaket först, sedan de som slutar först.
-  const list =
-    lotsFilter === "deals"
-      ? d.deals.filter((l) => l.deal).sort((a, b) => (b.buy_now_ok ? b.buy_now_multiple : b.multiple ?? 0) - (a.buy_now_ok ? a.buy_now_multiple : a.multiple ?? 0))
-      : lotsFilter === "auctions"
-        ? d.deals.filter((l) => l.price_kind === "bud").sort((a, b) => Number(b.under_max) - Number(a.under_max) || String(a.end).localeCompare(String(b.end)))
-        : d.deals;
-  const under = d.deals.filter((l) => l.under_max).length;
-  $("f-auction-count").textContent = under ? `(${under})` : "";
-  const shipText = (l) =>
-    (l.buyer_fee ? ` + köparskydd ${kr(l.buyer_fee)}` : "") + (l.shipping != null ? ` + frakt ${kr(l.shipping)}` : l.pickup_only ? " · bara avhämtning" : " · frakt okänd");
-  // Antal från rubriken, eller räknat på bilderna (värderas på det lägsta).
-  const countText = (l) => {
-    const e = l.count_estimate;
-    if (!e) return `${l.count} figurer`;
-    const span = e.min === e.max ? `${e.min}` : `${e.min}–${e.max}`;
-    return `≈ ${span} figurer (räknat på bilderna${e.confidence === "low" ? ", osäkert" : ""}, värderat på ${l.count})`;
-  };
-  const valueText = (l) =>
-    l.basis === "styckvis" ? ` · värt ca ${kr(l.value)} netto styckvis (${l.per_figure_value} kr/figur)` : l.value ? ` · värt ca ${kr(l.value)} som parti` : "";
-  $("f-list").replaceChildren(
-    ...list.map((l) => {
-      const li = document.createElement("li");
-      const a = Object.assign(document.createElement("a"), { href: l.url, target: "_blank", rel: "noopener" });
-      const img = Object.assign(document.createElement("img"), { alt: "", loading: "lazy" });
-      img.addEventListener("error", () => (img.style.visibility = "hidden"));
-      if (l.thumbnail) img.src = l.thumbnail;
-      else img.style.visibility = "hidden";
-      const auction = l.price_kind === "bud";
-      const t = Object.assign(document.createElement("div"), { className: "t" });
-      t.append(
-        Object.assign(document.createElement("b"), { textContent: l.title }),
-        Object.assign(document.createElement("small"), {
-          textContent: auction
-            ? `${countText(l)} · ${l.bids ? `bud nu ${kr(l.price)} (${l.bids} bud)` : `utrop ${kr(l.price)} (inga bud)`}${shipText(l)}${valueText(l)}` +
-              (l.max_bid != null ? ` · bjud högst ${kr(l.max_bid)}` : "") +
-              (l.buy_now ? ` · köp nu ${kr(l.buy_now)}${l.buy_now_total != null ? ` (${l.buy_now_ok ? "under gränsen – köp direkt" : "för dyrt"})` : ""}` : "") +
-              ` · slutar ${new Date(l.end).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" })}`
-            : `${countText(l)} · köp nu ${kr(l.price)}${shipText(l)}${l.shipping != null ? ` = ${kr(l.total)}` : ""}${valueText(l)}` +
-              (l.pay_max != null ? ` · betala högst ${kr(l.pay_max)} inkl. frakt` : "") +
-              ` · slutar ${String(l.end).slice(0, 10)}`,
-        }),
-      );
-      let k;
-      if (auction && lotsFilter === "deals" && l.buy_now_ok) {
-        // Köp nu-priset på en auktion är under gränsen: visa det som ett Köp nu-fynd.
-        k = Object.assign(document.createElement("div"), { className: "k good", textContent: l.buy_now_multiple != null ? `${String(l.buy_now_multiple).replace(".", ",")}×` : "köp nu" });
-        k.append(Object.assign(document.createElement("small"), { textContent: `köp nu ${kr(l.buy_now)}` }));
-      } else if (auction) {
-        k = Object.assign(document.createElement("div"), { className: `k${l.under_max ? " good" : ""}`, textContent: l.max_bid != null ? `max ${kr(l.max_bid)}` : "–" });
-        k.append(
-          Object.assign(document.createElement("small"), {
-            textContent: l.max_bid != null ? (l.under_max ? "under gränsen" : "över gränsen") : l.shipping == null ? "frakt okänd" : "värde saknas",
-          }),
-        );
-      } else if (l.basis === "styckvis") {
-        k = Object.assign(document.createElement("div"), { className: `k${l.color === "green" ? " good" : ""}`, textContent: l.multiple != null ? `${String(l.multiple).replace(".", ",")}×` : "–" });
-        k.append(Object.assign(document.createElement("small"), { textContent: COLOR_TEXT[l.color] ?? "" }));
-      } else {
-        k = Object.assign(document.createElement("div"), { className: `k${l.deal ? " good" : ""}`, textContent: `${l.per_figure} kr/fig` });
-        k.append(Object.assign(document.createElement("small"), { textContent: `${Math.round(l.share * 100)} %` }));
-      }
-      a.append(img, t, k);
-      li.append(a);
-      return li;
-    }),
-  );
-  $("f-info").textContent =
-    `${list.length ? "" : lotsFilter === "deals" ? "Inga Köp nu-fynd just nu. " : lotsFilter === "auctions" ? "Inga auktioner med antal just nu. " : ""}` +
-    `${d.scanned} annonser från ${d.queries?.length ?? 1} partisökningar: ${d.lots} partier, varav ${d.active_lots} aktiva. ` +
-    (d.truncated?.length ? `⚠️ För många träffar, alla hämtades inte: ${d.truncated.join(", ")}. ` : "") +
-    (d.market_source === "ark" ? "Styckpriserna kommer från arket – databasen svarade inte. " : "") +
-    (d.image_counted ? `${d.image_counted} partier utan antal i rubriken är räknade på bilderna (≈). ` : "") +
-    (d.count_pending ? `${d.count_pending} väntar på bildräkning – hämta igen om en stund. ` : "") +
-    (d.without_count - (d.count_pending ?? 0) > 0 ? `${d.without_count - (d.count_pending ?? 0)} aktiva partier saknar antal och gick inte att räkna – de visas inte. ` : "") +
-    "Pris inkl. billigaste frakt (fraktsätt för 0 kr räknas inte) och Traderas köparskydd (2 kr + 5 % av priset, max 499 kr). Värdet antar att alla figurer i partiet säljs till medianpriset – säljgraden visar hur stor andel som brukar säljas. " +
-    "Tryck på ett parti för att öppna det på Tradera.";
-}
-
-$("f-refresh").addEventListener("click", fetchLots);
-$("f-check").addEventListener("click", async () => {
-  const link = $("f-check-link").value.trim();
-  if (!link) return;
-  const out = $("f-check-out");
-  out.textContent = "Kontrollerar annonsen och alla partisökningar… (upp till en halv minut)";
-  try {
-    const res = await fetch("/api/marketdata", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-app-token": getToken() },
-      body: JSON.stringify({ action: "lots_check", link }),
-    });
-    const r = await res.json().catch(() => ({}));
-    if (!res.ok || !r.ok) throw new Error(r.error || `Fel ${res.status}`);
-    const hits = r.found.filter((f) => f.page);
-    out.textContent = [
-      `"${r.title}"`,
-      `Nisch: ${r.niche ?? "ingen"} · antal: ${r.count ?? "okänt"} · frakt: ${r.shipping.shipping != null ? kr(r.shipping.shipping) : "okänd"}${r.ended ? " · avslutad" : ""}`,
-      r.is_lot ? "✓ Filtren godkänner partiet." : `✗ Filtren: ${r.reasons.join("; ")}.`,
-      hits.length ? `✓ Hittas av: ${hits.map((f) => `${f.query} (sida ${f.page})`).join(", ")}.` : "✗ Ingen av partisökningarna hittar annonsen.",
-      `Sökningar utan träff: ${r.found.filter((f) => !f.page).map((f) => `${f.query}${f.pages > 10 ? " – för många sidor" : ""}`).join(", ") || "inga"}.`,
-    ].join("\n");
-  } catch (err) {
-    out.textContent = `⚠️ ${err.message}`;
-  }
-});
-for (const b of document.querySelectorAll("#f-niche .chip")) {
-  b.addEventListener("click", () => {
-    lotsNiche = b.dataset.niche;
-    store.set("lots_niche", lotsNiche);
-    lotsData = store.get(`lots_${lotsNiche}`, null);
-    renderLots();
-    if (lotsStale(lotsData)) fetchLots();
-  });
-}
-for (const b of document.querySelectorAll("#f-filter .chip")) {
-  b.addEventListener("click", () => {
-    lotsFilter = b.dataset.filter;
-    renderLots();
-  });
-}
 
 // ---------- Marknadsdata ----------
 // Bevakade säljare samlas in varje natt (Apps Script-timer → /api/marketdata).
@@ -3274,7 +3099,7 @@ function renderOps(d) {
       textContent: w
         ? `${w.running ? "Igång" : w.paused ? "Pausad" : "Stoppad"} · senaste sökning ${w.stats?.last_poll ? ago(w.stats.last_poll) : "–"} · ${nf(w.stats?.polls)} sökningar, ${nf(w.stats?.items)} nya annonser, ${nf(w.stats?.candidates)} kandidater, ${nf(w.stats?.deals)} notiser sedan start` +
           (w.stats?.last_deal ? ` · senaste träff ${fmtTime(w.stats.last_deal.at)}: ${w.stats.last_deal.title}` : "") +
-          ` · Telegram: ${w.telegram?.linked ?? "inte kopplat"}`
+          ` · Telegram: ${w.telegram?.linked ?? "inte kopplat"}${w.scout_enabled ? " · Inköparen " + w.scout_max_sek + " kr · " + (w.stats?.failed_alerts ?? 0) + " misslyckade utskick" : " · Inköparen avstängd"}`
         : "Svarar inte.",
     }),
   );
@@ -4201,11 +4026,13 @@ setupGoalsEditor();
 setupPriceStep({ api: (body) => campaignApi(body) });
 setupVinted({ api: (body) => marketApi({ action: "vinted", ...body }) });
 setupScout({ api: (body) => marketApi({ action: "scout", ...body }) });
-function openScoutView() {
+$("h-scout").addEventListener("click", () => openScoutView("home"));
+function openScoutView(from = "hub") {
+  scoutFrom = from;
   show("scout");
   openScout();
 }
-$("f-go-scout").addEventListener("click", openScoutView);
+
 if (!getToken()) openSettings("Välkommen! Ange ditt lösenord (APP_TOKEN) och tryck Spara.");
 else {
   // Vänta tills hela modulen är laddad: vyer längre ner (t.ex. Kampanjer)

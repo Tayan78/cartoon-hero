@@ -773,6 +773,22 @@ body[data-view="home"] > .top { display: none; }
 .home2 { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; font-size: 16px; }
 .home2 .ico, .sheet .ico { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .h2-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.h2-hello { min-width: 0; overflow-wrap: anywhere; }
+.h2-scout-count {
+  position: absolute; top: -8px; right: -4px; display: grid; place-items: center;
+  box-sizing: border-box; height: 21px; min-width: 21px; padding: 0 5px;
+  border-radius: 999px; background: #e62432; color: white; pointer-events: none;
+  font: 600 13px/1 -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.h2-scout { position: relative; overflow: visible; display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; min-height: 44px; padding: 0 12px; border-radius: 22px; background: var(--surface); color: var(--text); border: 1px solid var(--accent); font-size: 15px; font-weight: 600; }
+.home2 .h2-scout .ico { width: 18px; height: 18px; color: var(--accent); }
+.h2-head .h2-gear { flex: none; }
+@media (max-width: 360px) {
+  .home2 .h2-head { gap: 6px; }
+  .home2 .h2-scout { padding: 0 9px; }
+  .home2 .h2-scout .ico { display: none; }
+}
 .h2-hello h2 { margin: 0; font-size: 24px; font-weight: 700; }
 .h2-date { margin: 2px 0 0; color: var(--muted); font-size: 15px; }
 .h2-gear { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface); border: 1px solid var(--line); color: var(--text); padding: 0; }

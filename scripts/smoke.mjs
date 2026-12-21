@@ -770,16 +770,23 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
     await pg.goBack();
     await pg.waitForTimeout(400);
     if (!(await pg.isVisible("#view-home"))) fail("webbläsarens bakåt går inte till Hem");
-    // Flyttade funktioner: Marknad, Fynd, Inköp, Drift, Annonser.
+    await pg.waitForFunction(() => document.getElementById("h-scout-count")?.textContent === "2");
+    if (!(await pg.isVisible("#h-scout-count"))) fail("Antalet ogranskade partier saknas på Hem");
+    await pg.click("#h-scout");
+    await pg.waitForSelector("#view-scout");
+    await pg.click("#btn-back");
+    await pg.waitForSelector("#view-home");
+    // Flyttade funktioner: Marknad, Inköparen, Inköp, Drift, Annonser.
     await pg.click('[data-tab="analytics"]');
     await pg.click('#view-hub [data-go="bi"]');
     await pg.waitForTimeout(300);
     if (!(await pg.isVisible("#view-bi")) || !(await pg.locator("#view-bi #h-week").count())) fail("marknadens vecka finns inte i Analys → Marknad");
     await pg.click("#btn-back");
-    await pg.click('#view-hub [data-go="lots"]');
+    await pg.click('#view-hub [data-go="scout"]');
     await pg.waitForTimeout(200);
-    if (!(await pg.isVisible("#view-lots"))) fail("Fynd nås inte från Analys");
+    if (!(await pg.isVisible("#view-scout"))) fail("Inköparen nås inte från Analys");
     await pg.click("#btn-back");
+    if (!(await pg.isVisible("#view-hub"))) fail("Inköparen ska gå tillbaka till Analys");
     await pg.click('#view-hub [data-go="purchases"]');
     await pg.waitForTimeout(200);
     if (!(await pg.isVisible("#view-purchases"))) fail("Inköp och break-even nås inte från Analys");
@@ -790,7 +797,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
     await dl.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
     await dl.goto("http://app.local/#lots");
     await dl.waitForTimeout(600);
-    if (!(await dl.isVisible("#view-lots"))) fail("direktlänken #lots öppnar inte Fynd");
+    if (!(await dl.isVisible("#view-scout"))) fail("direktlänken #lots öppnar inte Inköparen");
     await dl.close();
     continue;
   }
@@ -991,7 +998,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await vtCtx.close();
 }
 
-// Partiförsöket: ingång i Fynd, blind märkning, bedömningen visas först efter märkningen.
+// Partiförsöket: ingång i Inköparen, blind märkning, bedömningen visas först efter märkningen.
 {
   const pg = await browser.newPage({ viewport: { width: 390, height: 844 } });
   pg.on("pageerror", (e) => errors.push(e.message));
@@ -999,12 +1006,10 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
   await pg.goto("http://app.local/#lots");
   await pg.waitForTimeout(600);
-  if (!(await pg.isVisible("#f-go-scout"))) fail("Partiförsöket syns inte i Fynd trots påslaget försök");
-  await pg.click("#f-go-scout");
   await pg.waitForSelector("#sc-list .sc-row");
   const first = pg.locator("#sc-list .sc-row").first();
   const before = await first.textContent();
-  if (/Dagens urval|Försöket \(B\)|hästar/.test(before)) fail(`bedömningen syns före märkningen: ${before}`);
+  if (/Inköparen:|hästar/.test(before)) fail(`bedömningen syns före märkningen: ${before}`);
   if (!/ledande bud|fast pris|utropspris/.test(before)) fail(`prisets betydelse saknas: ${before}`);
   if (!/Är detta ett parti du skulle vilja köpa till rätt pris\?/.test(before) || !/Relevant/.test(before) || !/Osäker/.test(before)) fail(`granskningsfrågan saknas: ${before}`);
   if (/Kontroll/.test(await pg.textContent("#sc-list"))) fail("kontrollurvalet syns före bedömningen");
@@ -1013,7 +1018,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await first.locator('[data-label="rakna"]').click();
   await pg.waitForSelector(`.sc-row[data-id="${id}"] .sc-verdict`);
   const after = await pg.textContent(`.sc-row[data-id="${id}"]`);
-  if (!/Dagens urval \(A\)/.test(after) || !/Försöket \(B\)/.test(after)) fail(`bedömningen visas inte efter märkningen: ${after}`);
+  if (!/Inköparen:/.test(after)) fail(`bedömningen visas inte efter märkningen: ${after}`);
   const lab = SC_ENV.DB.sqlite.prepare("SELECT label FROM scout_hits WHERE id = ?").get(id);
   if (lab?.label !== "rakna") fail("märkningen sparades inte");
   if (SC_ENV.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM scout_hits").get().n !== 3) fail("dubbletter i försökets tabell");
@@ -1025,7 +1030,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.click("#sc-follow-fold summary");
   await pg.waitForSelector("#sc-follow table");
   const fol = await pg.textContent("#sc-follow");
-  if (!/Möjligt missade sökresultat/.test(fol) || !/bara B/.test(fol) || !/Auktion/.test(fol)) fail(`uppföljningen saknar siffror: ${fol}`);
+  if (!/Möjligt missade sökresultat/.test(fol) || !/Relevanta enligt dig/.test(fol) || !/Auktion/.test(fol)) fail(`uppföljningen saknar siffror: ${fol}`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Partiförsöket ger vågrät rullning i 390 px");
   if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-markt.png"), fullPage: true, style: SHOT_STYLE });
   await pg.close();

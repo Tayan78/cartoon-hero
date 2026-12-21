@@ -1,12 +1,4 @@
-// Fynd → Partiförsök (arbetsorder 02, docs/PARTIFORSOK.md). Syns bara när försöket är
-// påslaget i bevakningen (LOT_SCOUT = "1").
-//
-// Blind granskning: listan visar bara länk, annonsform, vad priset betyder och pris/bud.
-// Frågan är "Är detta ett parti du skulle vilja köpa till rätt pris?" – Relevant, Irrelevant
-// eller Osäker. Systemets bedömning (fångar dagens urval A den? B:s grupp, orsaker, antal och
-// om annonsen kommer från kontrollurvalet) visas först efter din bedömning.
-// Inga rubriker, texter eller bilder lagras – öppna annonsen via länken.
-
+// Inköparen – bedöm innehållet innan klassningen visas.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -40,8 +32,7 @@ function verdict(r) {
   const counts = Object.entries(r.counts ?? {}).map(([k, v]) => `${v} ${COUNT_TEXT[k] ?? k}`).join(", ");
   return `<div class="sc-verdict">
     <p><b>Din bedömning:</b> ${esc(LABEL_TEXT[r.label] ?? r.label)}${r.control ? ` <span class="sc-control" title="Slumpat kontrollurval av annonser som båda urvalen sorterade bort">Kontroll</span>` : ""}</p>
-    <p><b>Dagens urval (A):</b> ${r.a_hit ? "fångar den" : "fångar den inte"} <span class="muted">(${esc(r.a_reason)})</span></p>
-    <p><b>Försöket (B):</b> ${esc(GROUP_TEXT[r.b_group] ?? r.b_group)} <span class="muted">(${esc((r.b_reasons ?? []).join(", "))})</span></p>
+    <p><b>Inköparen:</b> ${esc(GROUP_TEXT[r.b_group] ?? r.b_group)} <span class="muted">(${esc((r.b_reasons ?? []).join(", "))})</span></p>
     ${counts ? `<p><b>Antal i rubriken:</b> ${esc(counts)}${r.ambiguous ? " – osäkert" : ""}</p>` : `<p class="muted">Inget antal i rubriken.</p>`}
     ${r.model_numbers?.length ? `<p class="muted">Modellnummer: ${esc(r.model_numbers.join(", "))}</p>` : ""}
     <button type="button" class="link" data-unlabel="${r.id}">Ångra märkningen</button> <span class="muted">(en ny märkning är inte längre blind)</span>
@@ -75,10 +66,10 @@ function render() {
 async function loadStatus() {
   const s = await d.api({ op: "scout_status" });
   $("sc-status").textContent = s.hits
-    ? `${s.hits} annonser sedda sedan ${String(s.since ?? "").slice(0, 10)} · A ${s.a} · B ${s.b} · ${s.to_review} att granska${s.enabled ? "" : " · försöket är avstängt"}`
+    ? `${s.hits} annonser sedda sedan ${String(s.since ?? "").slice(0, 10)} · ${s.to_review} att granska${s.enabled ? "" : " · bevakningen är avstängd"}`
     : s.enabled
-      ? "Försöket är på men har inte sett några annonser än."
-      : "Försöket är avstängt.";
+      ? "Bevakningen är på men har inte sett några annonser än."
+      : "Bevakningen är avstängd.";
   return s;
 }
 
@@ -94,7 +85,7 @@ async function load(more = false) {
     total = r.total ?? rows.length;
     render();
   } catch (err) {
-    $("sc-msg").textContent = `Kunde inte hämta försöket: ${err.message}`;
+    $("sc-msg").textContent = `Kunde inte hämta bevakningen: ${err.message}`;
   }
 }
 
@@ -106,13 +97,12 @@ async function loadFollowup() {
   try {
     const r = await d.api({ op: "scout_report" });
     const f = r.followup ?? {};
-    const rel = f.relevant ?? {};
-    const rowsF = (f.per_format ?? []).map((x) => `<tr><td>${esc(FORMAT_TEXT[x.format] ?? x.format)}</td><td>${n(x.total)}</td><td>${n(x.a)}</td><td>${n(x.b)}</td><td>${n(x.both)}</td></tr>`).join("");
+    const rowsF = (f.per_format ?? []).map((x) => `<tr><td>${esc(FORMAT_TEXT[x.format] ?? x.format)}</td><td>${n(x.total)}</td><td>${n(x.b)}</td></tr>`).join("");
     box.innerHTML = `
       <p><b>Möjligt missade sökresultat:</b> ${n(f.overflow_pages)} sökningar där hela sidan (50) var ny. Vid varje sådan kan fler annonser ha lagts ut än sidan rymde; exakt antal går inte att se utan extra sökningar.</p>
       <p><b>Kandidater per annonsform</b></p>
-      ${rowsF ? `<table class="sc-table"><thead><tr><th>Form</th><th>Sedda</th><th>A</th><th>B</th><th>Båda</th></tr></thead><tbody>${rowsF}</tbody></table>` : `<p class="hint">Inga träffar än.</p>`}
-      <p><b>Relevanta enligt dig:</b> ${n(f.labeled?.relevant)} av ${n(f.labeled?.total)} granskade · <b>bara B:</b> ${n(rel.only_b)} · bara A: ${n(rel.only_a)} · båda: ${n(rel.both)} · kontrollurval (båda missade): ${n(rel.control)}</p>`;
+      ${rowsF ? `<table class="sc-table"><thead><tr><th>Form</th><th>Sedda</th><th>Partier inkl. osäkra</th></tr></thead><tbody>${rowsF}</tbody></table>` : `<p class="hint">Inga träffar än.</p>`}
+      <p><b>Relevanta enligt dig:</b> ${n(f.labeled?.relevant)} av ${n(f.labeled?.total)} granskade</p>`;
   } catch (err) {
     box.innerHTML = `<p class="hint">Kunde inte hämta uppföljningen: ${esc(err.message)}</p>`;
   }
@@ -129,19 +119,6 @@ async function setLabel(id, label) {
     loadStatus().catch(() => {});
   } catch (err) {
     $("sc-msg").textContent = `Märkningen sparades inte: ${err.message}`;
-  }
-}
-
-// Visar ingången i Fynd bara när försöket är på (eller har data att granska).
-export async function scoutEntry() {
-  const btn = $("f-go-scout");
-  if (!btn || !d) return;
-  try {
-    const s = await d.api({ op: "scout_status" });
-    btn.hidden = !(s.enabled || s.hits);
-    btn.textContent = s.to_review ? `Partiförsök – ${s.to_review} att granska` : "Partiförsök";
-  } catch {
-    btn.hidden = true;
   }
 }
 

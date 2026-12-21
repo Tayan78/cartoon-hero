@@ -1,8 +1,14 @@
 # Partiförsöket – vilka Schleich-partier missar vi?
 
-Arbetsorder 02. Ett avgränsat försök bakom en **avstängd** funktionsflagga. Bevakningens
-urval, intervall, sett-markering och notiser är oförändrade. Försöket värderar inget och
-skickar inga larm.
+Arbetsorder 02. Ett avgränsat försök bakom funktionsflaggan `LOT_SCOUT`.
+
+> **Uppdatering (Inköparen):** försöket har blivit bevakningens enda urval. Med
+> `LOT_SCOUT=1` skickar bevakningen Inköparens Telegram-notiser (se
+> [BEVAKNING.md](BEVAKNING.md)). Urval A, den gamla värderingen och kontrollurvalet är
+> borttagna, och granskningen nås via **Analys → Inköparen** (eller `#scout`, `#lots`).
+> Avsnitten nedan om A, kontrollurvalet och jämförelsen beskriver försöket som det var
+> fram till dess. Kolumnerna `a_hit`, `a_reason` och `control` finns kvar i tabellen för
+> äldre rader och märkningar.
 
 ## 1. Flödet i dag (förutsättningar)
 
@@ -72,8 +78,7 @@ Med flaggan påslagen gör `scoutPoll` (worker/src/scout.js), efter den vanliga 
 
 ## 3. Granskning i mobilen
 
-**Analys → Fynd → Partiförsök** (eller `#scout`). Knappen syns bara när försöket är på eller
-har data.
+**Analys → Inköparen** (eller `#scout`; den gamla länken `#lots` leder också hit).
 
 - Listan visar A:s urval, B:s urval (parti/oklart) och ett **slumpat kontrollurval på 5 %** av
   alla andra träffar (de som båda urvalen sorterade bort).

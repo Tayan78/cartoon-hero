@@ -59,7 +59,7 @@ Samma arbete räknas bara en gång. Lådan i Fortsätt räknas inte i fotokön, 
 | Inköp och break-even | Analys → Inköp och break-even (och Lager → Partier) |
 | Saknar plats, saknas, inventering, opublicerat | Lager → Uppgifter och Lager-listans filter |
 | Resultat och verksamheten | Analys → Ekonomi → Verksamheten |
-| Fynd | Analys → Fynd |
+| Inköparen (tidigare Fynd) | Analys → Inköparen |
 | Kanalstatus, körningar och loggar | Inställningar (kugghjulet) → Drift |
 | Exporthistorik | Annonser → Utlagda |
 
