@@ -5,6 +5,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { searchAdvanced, traderaGet } from "../../lib/tradera.js";
 import { addUsage } from "./monitor.js";
+import { scoutEnabled, scoutPoll } from "./scout.js";
 import { EXAMPLE_DEAL, WATCH_NICHES, candidates, chatFromUpdates, evaluate, notification, pageOrder, pickOrderBy, searchBody, telegramMessage } from "./watch.js";
 
 const INTERVAL_MS = 30_000; // 50 nyaste per sökning räcker gott för 30 s
@@ -91,6 +92,13 @@ export class Watcher extends DurableObject {
     stats.last_poll = new Date().toISOString();
     // Syns i /status: högsta annons-id (ska öka när nya läggs ut) och om sidan är sorterad.
     stats.page = pageOrder(items);
+
+    // Försöket med partiurval (docs/PARTIFORSOK.md): bara med LOT_SCOUT = "1". Läser samma
+    // söksvar före urvalsfiltren, ändrar varken items eller seen och kastar aldrig.
+    if (scoutEnabled(this.env)) {
+      this.scoutState ??= {};
+      await scoutPoll(this.env, items, seen, this.scoutState, { initialized: Boolean(await s.get("initialized")) });
+    }
 
     // Första körningen: allt som redan ligger ute räknas som sett (ingen notisflod).
     if (!(await s.get("initialized"))) {
@@ -249,6 +257,7 @@ export class Watcher extends DurableObject {
       },
       ntfy: Boolean(this.env.NTFY_TOPIC),
       ntfy_error: notifyError ?? null,
+      ...(scoutEnabled(this.env) ? { scout: this.scoutState?.stats ?? null } : {}),
     };
   }
 }

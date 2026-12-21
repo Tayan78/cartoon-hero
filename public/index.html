@@ -961,6 +961,7 @@
       </div>
       <ul id="f-list" class="lego-lots lots-list"></ul>
       <p id="f-info" class="hint"></p>
+      <button id="f-go-scout" type="button" class="home-card" hidden>Partiförsök</button>
       <details class="fold">
         <summary>Saknas ett parti?</summary>
         <div class="inline-field">
@@ -968,6 +969,33 @@
           <button id="f-check" type="button" class="primary">Kontrollera</button>
         </div>
         <p id="f-check-out" class="hint"></p>
+      </details>
+    </section>
+
+    <!-- Partiförsök (arbetsorder 02): blind granskning av A:s och B:s urval. Bara när försöket är på. -->
+    <section id="view-scout" class="view" hidden>
+      <div class="hist-head">
+        <div id="sc-filter" class="chips" role="group" aria-label="Visa">
+          <button type="button" class="chip on" data-filter="open">Att granska</button>
+          <button type="button" class="chip" data-filter="labeled">Märkta</button>
+          <button type="button" class="chip" data-filter="all">Alla</button>
+        </div>
+        <button id="sc-refresh" type="button" class="chip">↻</button>
+      </div>
+      <div id="sc-order" class="chips" role="group" aria-label="Ordning">
+        <button type="button" class="chip on" data-order="newest">Nyast först</button>
+        <button type="button" class="chip" data-order="oldest">Äldst först</button>
+      </div>
+      <p id="sc-status" class="hint"></p>
+      <p class="hint">Öppna annonsen och svara innan du ser systemets bedömning. Listan blandar dagens urval, försökets urval och ett slumpat urval av bortsorterade annonser.</p>
+      <ul id="sc-list" class="sc-list"></ul>
+      <p id="sc-empty" class="hint" hidden>Inget att visa här.</p>
+      <p id="sc-count" class="hint"></p>
+      <button id="sc-more" type="button" class="secondary" hidden>Visa fler</button>
+      <p id="sc-msg" class="hint"></p>
+      <details id="sc-follow-fold" class="fold">
+        <summary>Uppföljning</summary>
+        <div id="sc-follow"></div>
       </details>
     </section>
 
