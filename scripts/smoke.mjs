@@ -770,6 +770,12 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
     await pg.goBack();
     await pg.waitForTimeout(400);
     if (!(await pg.isVisible("#view-home"))) fail("webbläsarens bakåt går inte till Hem");
+    await pg.waitForFunction(() => document.getElementById("h-scout-count")?.textContent === "2");
+    if (!(await pg.isVisible("#h-scout-count"))) fail("Antalet ogranskade partier saknas på Hem");
+    await pg.click("#h-scout");
+    await pg.waitForSelector("#view-scout");
+    await pg.click("#btn-back");
+    await pg.waitForSelector("#view-home");
     // Flyttade funktioner: Marknad, Inköparen, Inköp, Drift, Annonser.
     await pg.click('[data-tab="analytics"]');
     await pg.click('#view-hub [data-go="bi"]');
@@ -780,6 +786,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
     await pg.waitForTimeout(200);
     if (!(await pg.isVisible("#view-scout"))) fail("Inköparen nås inte från Analys");
     await pg.click("#btn-back");
+    if (!(await pg.isVisible("#view-hub"))) fail("Inköparen ska gå tillbaka till Analys");
     await pg.click('#view-hub [data-go="purchases"]');
     await pg.waitForTimeout(200);
     if (!(await pg.isVisible("#view-purchases"))) fail("Inköp och break-even nås inte från Analys");

@@ -111,7 +111,9 @@ let currentView = "home";
 // kugghjulet på Hem, Verksamheten och Inköp från Analys.
 const TAB_ROOTS = ["home", "lager", "groups", "hub"];
 const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", scout: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+let scoutFrom = "hub";
 function markTab(name) {
+  if (name === "scout" && scoutFrom === "home") name = "home";
   const tab = name === "capture" ? (captureFrom === "groups" ? "groups" : captureFrom === "lager" ? "lager" : "home") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
 }
@@ -119,6 +121,7 @@ function show(name) {
   if (name !== "capture") stopCamera();
   for (const v of views) $(`view-${v}`).hidden = v !== name;
   currentView = name;
+  refreshScoutBadge();
   document.body.dataset.view = name;
   $("top-title").textContent = TITLES[name] ?? "Loppisskannern";
   // Tillbaka-pilen behövs bara under en flik (resultat, granskning, inställningar …).
@@ -2045,6 +2048,35 @@ async function homeListings() {
 
 $("btn-settings").addEventListener("click", () => openSettings());
 // ---------- startsidan, menyn och tillbaka-pilen ----------
+// Använd samma antal som granskningskön. Ett gammalt svar får inte skriva över ett nyare.
+let badgeTimer;
+let badgeVersion = 0;
+async function refreshScoutBadge() {
+  clearTimeout(badgeTimer);
+  const version = ++badgeVersion;
+  if (currentView !== "home" || document.hidden || !getToken()) return;
+  const badge = $("h-scout-count");
+  const button = $("h-scout");
+  const clear = () => {
+    badge.hidden = true;
+    badge.textContent = "";
+    button.removeAttribute("aria-label");
+  };
+  try {
+    const { to_review: count } = await marketApi({ action: "scout", op: "scout_status" });
+    if (version !== badgeVersion) return;
+    if (!Number.isSafeInteger(count) || count <= 0) return clear();
+    badge.textContent = count > 99 ? "99+" : String(count);
+    button.setAttribute("aria-label", "Inköparen, " + count + (count === 1 ? " parti" : " partier") + " att granska");
+    badge.hidden = false;
+  } catch {
+    if (version === badgeVersion) clear();
+  } finally {
+    if (version === badgeVersion) badgeTimer = setTimeout(refreshScoutBadge, 60000);
+  }
+}
+document.addEventListener("visibilitychange", refreshScoutBadge);
+
 function openHome() {
   leaveHistoryCard();
   show("home");
@@ -2064,6 +2096,7 @@ function goBack() {
   if (currentView === "market") return openOps();
   if (currentView === "vinted") return openGroups();
   if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
+  if (currentView === "scout" && scoutFrom === "home") return openHome();
   if (["bi", "scout", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
   if (currentView === "purchases" && purchasesFrom === "hub") return openHub();
   openHome();
@@ -3993,7 +4026,9 @@ setupGoalsEditor();
 setupPriceStep({ api: (body) => campaignApi(body) });
 setupVinted({ api: (body) => marketApi({ action: "vinted", ...body }) });
 setupScout({ api: (body) => marketApi({ action: "scout", ...body }) });
-function openScoutView() {
+$("h-scout").addEventListener("click", () => openScoutView("home"));
+function openScoutView(from = "hub") {
+  scoutFrom = from;
   show("scout");
   openScout();
 }
