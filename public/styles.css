@@ -923,3 +923,15 @@ body[data-view="home"] > .top { display: none; }
   #view-vinted { max-width: 760px; margin: 0 auto; width: 100%; }
   .vt-main img { max-height: 420px; }
 }
+
+/* Partiförsök (Fynd → Partiförsök): blind granskning */
+.sc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sc-row { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.sc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.sc-top a { font-weight: 600; }
+.sc-format { font-size: 13px; color: var(--muted); }
+.sc-control { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.sc-price { margin: 6px 0 8px; overflow-wrap: anywhere; }
+.sc-labels { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-verdict { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; font-size: 14px; }
+.sc-verdict p { margin: 2px 0; overflow-wrap: anywhere; }

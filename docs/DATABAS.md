@@ -149,3 +149,7 @@ Tabellerna `ps_settings`, `ps_base`, `ps_periods`, `ps_reservations`, `ps_runs`,
 ## Vinted-kön (migration 0028)
 
 Tabellen `vinted_queue` (operationer i `worker/src/vinted.js`, route `/data/vinted`): utkast, ordning, aktuell vara och bekräftad publicering per annons. Publiceringen kopplas till exemplaret som en `inv_listings`-rad (kanal vinted). Se [VINTED.md](VINTED.md). Återställning: `worker/rollback/0028_vinted_queue.down.sql`.
+
+## Partiförsöket (migration 0029)
+
+Tabellen `scout_hits` (operationer i `worker/src/scout.js`, route `/data/scout`): en rad per sökträff som bevakningen sett medan försöket är på (`LOT_SCOUT = "1"`). Raden innehåller annonsform, pris/bud, utfall för dagens urval (A) och textklassningen (B) med orsakskoder, antal, kontrollurval och din blinda märkning. Ingen rubrik, text eller bild. Se [PARTIFORSOK.md](PARTIFORSOK.md). Återställning: `worker/rollback/0029_lot_scout.down.sql`.

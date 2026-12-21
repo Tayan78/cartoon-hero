@@ -16,6 +16,7 @@ import { traderaGet } from "../../lib/tradera.js";
 import { campaigns } from "./campaigns.js";
 import { pricestep } from "./pricestep.js";
 import { vinted } from "./vinted.js";
+import { scout } from "./scout.js";
 import { catalog } from "./catalog.js";
 import { figrefs } from "./figrefs.js";
 import { site } from "./site.js";
@@ -292,6 +293,7 @@ export async function handleData(request, env, path, extra = {}) {
     if (path === "/data/figrefs") return Response.json({ ok: true, ...(await figrefs(env.DB, body)) });
     if (path === "/data/catalog") return Response.json({ ok: true, ...(await catalog(env, body)) });
     if (path === "/data/campaigns") return Response.json({ ok: true, ...(await campaigns(env.DB, body)) });
+    if (path === "/data/scout") return Response.json({ ok: true, ...(await scout(env, body)) });
     if (path === "/data/vinted") return Response.json({ ok: true, ...(await vinted(env, body)) });
     if (path === "/data/pricestep") return Response.json({ ok: true, ...(await pricestep(env.DB, body)) });
     if (path === "/data/purchases") return Response.json({ ok: true, ...(await purchases(env.DB, body)) });

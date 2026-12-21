@@ -10,6 +10,8 @@ Körs i Cloudflare (`worker/`), oberoende av appen och telefonen.
 
 Första körningen räknar allt som redan ligger ute som sett, så det kommer ingen notisflod. Marknadspriserna hämtas från appen (`/api/marketdata`, `singles`) en gång i timmen. Avgiften är standardregelns 10 %, inte den som är ändrad i telefonen.
 
+Partiförsöket (avstängt som standard, `LOT_SCOUT = "1"`) jämför dagens urval med en bredare textklassning på samma söksvar, utan extra anrop eller notiser. Se [PARTIFORSOK.md](PARTIFORSOK.md).
+
 ## Styra bevakningen
 Adress: `https://loppis-bevakning.<din-subdomän>.workers.dev` – lägg till `?token=<APP_TOKEN>`:
 - `/status` – går den, senaste sökning, antal sedda, kandidater, notiser, senaste fel

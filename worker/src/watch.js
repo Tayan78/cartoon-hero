@@ -2,7 +2,7 @@
 // vilka nya annonser som är kandidater, värdering med samma kod som Fynd
 // (lib/lots.js) och notisen till ntfy.
 import { mergeRules } from "../../lib/decision.js";
-import { addShipping, countFigures, isLot, rankDeals, toLot } from "../../lib/lots.js";
+import { LOT, addShipping, countFigures, isLot, rankDeals, toLot } from "../../lib/lots.js";
 import { getNiche } from "../../lib/niches.js";
 
 // Nischer som bevakas. Fler läggs till här (se lib/niches.js), t.ex. "smurfar".
@@ -41,21 +41,33 @@ export async function pickOrderBy(search) {
   return accepted;
 }
 
-// Nya annonser som är partier i en bevakad nisch, har antal och går att köpa direkt
-// (Köp nu, eller auktion med Köp nu-pris).
+// Dagens kandidaturval för EN annons, med kort orsakskod (används även av försöket i
+// worker/src/scout.js): parti i en bevakad nisch, antal i rubriken och går att köpa direkt
+// (Köp nu, eller auktion med Köp nu-pris). Orsaken gäller den sista nischen som provades.
+export function candidateReason(item, niches = WATCH_NICHES) {
+  const title = String(pick(item, "shortDescription") ?? "");
+  let reason = "ej_nisch";
+  for (const nicheId of niches) {
+    const niche = getNiche(nicheId);
+    if (!isLot(title, niche) || !countFigures(title)) {
+      reason = !niche.match(title) ? "ej_nisch" : niche.exclude.test(title) ? "exkluderad" : !LOT.test(title) ? "ej_partiord" : "inget_antal";
+      continue;
+    }
+    const lot = toLot(item, false, niche);
+    if (lot.price_kind === "köp nu" || lot.buy_now) return { ok: true, reason: "kandidat", lot, niche: nicheId };
+    return { ok: false, reason: "ej_kop_nu" };
+  }
+  return { ok: false, reason };
+}
+
+// Nya annonser som är partier i en bevakad nisch, har antal och går att köpa direkt.
 export function candidates(items, seen, niches = WATCH_NICHES) {
   const out = [];
   for (const item of items ?? []) {
     const id = String(pick(item, "id"));
     if (seen.has(id)) continue;
-    const title = String(pick(item, "shortDescription") ?? "");
-    for (const nicheId of niches) {
-      const niche = getNiche(nicheId);
-      if (!isLot(title, niche) || !countFigures(title)) continue;
-      const lot = toLot(item, false, niche);
-      if (lot.price_kind === "köp nu" || lot.buy_now) out.push({ lot, niche: nicheId });
-      break;
-    }
+    const r = candidateReason(item, niches);
+    if (r.ok) out.push({ lot: r.lot, niche: r.niche });
   }
   return out;
 }

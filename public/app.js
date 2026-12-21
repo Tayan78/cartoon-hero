@@ -6,6 +6,7 @@ import { hasLocalDraft } from "./receive.js";
 import { setResume } from "./resume.js";
 import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
 import { openVinted, setupVinted, vintedCount } from "./vinted.js";
+import { openScout, scoutEntry, setupScout } from "./scout.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -79,7 +80,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "lots", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted", "scout"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -103,13 +104,14 @@ const TITLES = {
   books: "Verksamheten",
   lager: "Lager",
   vinted: "Vinted",
+  scout: "Partiförsök",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 // Menyn: Hem, Lager, Skapa (ark), Annonser, Analys. Drift och inställningar nås från
 // kugghjulet på Hem, Verksamheten och Inköp från Analys.
 const TAB_ROOTS = ["home", "lager", "groups", "hub"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", lots: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", lots: "analytics", scout: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 function markTab(name) {
   const tab = name === "capture" ? (captureFrom === "groups" ? "groups" : captureFrom === "lager" ? "lager" : "home") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -2108,7 +2110,7 @@ createSheet.addEventListener("click", (e) => {
 // Direktlänkar: #vy öppnar vyn med sin egen laddning.
 const OPEN_BY_HASH = {
   home: openHome, lager: () => openLager(), groups: () => openGroups(), review: () => openGroups("review"), hub: () => openHub(), analytics: () => openHub(),
-  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"),
+  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), scout: () => openScoutView(), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"),
   mydash: () => openMyDash(), site: () => openSite(), campaign: () => openCampaign("hub"), vinted: () => openVintedView(), books: () => openBooks(), purchases: () => openPurchases("hub"),
   ops: () => openOps(), settings: () => openSettings(), market: () => openMarket(), scan: () => resetScan(), result: () => resetScan(), history: () => openHistory(), capture: () => openCapture(null, "home"),
 };
@@ -2401,6 +2403,7 @@ let lotsFilter = "deals";
 function openLots() {
   show("lots");
   renderLots();
+  scoutEntry();
   if (lotsStale(lotsData)) fetchLots();
 }
 
@@ -4197,6 +4200,12 @@ setupHome({
 setupGoalsEditor();
 setupPriceStep({ api: (body) => campaignApi(body) });
 setupVinted({ api: (body) => marketApi({ action: "vinted", ...body }) });
+setupScout({ api: (body) => marketApi({ action: "scout", ...body }) });
+function openScoutView() {
+  show("scout");
+  openScout();
+}
+$("f-go-scout").addEventListener("click", openScoutView);
 if (!getToken()) openSettings("Välkommen! Ange ditt lösenord (APP_TOKEN) och tryck Spara.");
 else {
   // Vänta tills hela modulen är laddad: vyer längre ner (t.ex. Kampanjer)

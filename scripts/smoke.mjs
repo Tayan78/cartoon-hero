@@ -14,6 +14,7 @@ import { purchases } from "../worker/src/purchases.js";
 import { books } from "../worker/src/books.js";
 import { pricestep } from "../worker/src/pricestep.js";
 import { vinted } from "../worker/src/vinted.js";
+import { recordPage, scout } from "../worker/src/scout.js";
 import { readFileSync } from "node:fs";
 import { applyChanges, reconcile, simulate, undoChange } from "../lib/pricestep-run.js";
 const SHOT_STYLE = "#tabbar, .ps-actions, .vt-foot { position: static !important; }";
@@ -31,6 +32,14 @@ lagerDb.sqlite.exec(`INSERT INTO sellers (id, alias, own) VALUES ('s1', 'Jag', 1
 // konverteringen till riktig JPEG testas.
 const ICON = readFileSync(fileURLToPath(new URL("../public/icons/icon-192.png", import.meta.url)));
 const VT_ENV = { DB: lagerDb, IMAGE_BASE: "https://app.local/img", IMAGES: { get: async (k) => (String(k).startsWith("ads/") ? { arrayBuffer: async () => ICON.buffer.slice(ICON.byteOffset, ICON.byteOffset + ICON.byteLength), httpMetadata: { contentType: "image/png" } } : null) } };
+
+// Partiförsöket: egen testdatabas med påhittade sökträffar (inga riktiga annonser).
+const SC_ENV = { DB: fakeD1(), LOT_SCOUT: "1" };
+await recordPage(SC_ENV.DB, [
+  { id: 900000001, shortDescription: "Schleich 6 st hästar och 2 ryttare", itemType: "Auction", buyItNowPrice: 0, nextBid: 150, bidCount: 3, maxBid: 140, endDate: "2026-12-30T20:00:00+01:00" },
+  { id: 900000002, shortDescription: "Schleich parti 10 st djur", itemType: "PureBuyItNow", buyItNowPrice: 450, endDate: "2026-12-30T20:00:00+01:00" },
+  { id: 900000003, shortDescription: "Schleich häst 13773", itemType: "PureBuyItNow", buyItNowPrice: 99, endDate: "2026-12-30T20:00:00+01:00" },
+]);
 
 // Prisstegen: egen testdatabas och en låtsad Tradera med fastprisannonser (syntetiska data).
 const psDb = fakeD1();
@@ -179,6 +188,14 @@ const handler = async (route) => {
     }
     if (body.action === "books" && (body.op ?? "list") === "list") {
       return route.fulfill({ json: { ok: true, year: 2027, expenses: [{ id: 1, spent_at: "2027-01-05", amount: 149, category: "förpackning", note: "Bubbelplast", receipt_id: 3 }], expenses_total: 149, by_category: { förpackning: 149 }, opening: [{ year: 2027, value: 11870, item_count: 357 }] } });
+    }
+    if (body.action === "scout") {
+      try {
+        const { action, ...rest } = body;
+        return route.fulfill({ json: { ok: true, ...(await scout(SC_ENV, rest)) } });
+      } catch (err) {
+        return route.fulfill({ status: 400, json: { ok: false, error: err.message } });
+      }
     }
     if (body.action === "vinted") {
       try {
@@ -972,6 +989,35 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await vw("#vt-queue", /reserverad/, "kön visar inte att varan är reserverad");
   if (process.env.SHOT_VT) await vt.screenshot({ path: process.env.SHOT_VT.replace(".png", "-960.png"), fullPage: true, style: SHOT_STYLE });
   await vtCtx.close();
+}
+
+// Partiförsöket: ingång i Fynd, blind märkning, bedömningen visas först efter märkningen.
+{
+  const pg = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  pg.on("pageerror", (e) => errors.push(e.message));
+  await pg.route("**/*", handler);
+  await pg.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+  await pg.goto("http://app.local/#lots");
+  await pg.waitForTimeout(600);
+  if (!(await pg.isVisible("#f-go-scout"))) fail("Partiförsöket syns inte i Fynd trots påslaget försök");
+  await pg.click("#f-go-scout");
+  await pg.waitForSelector("#sc-list .sc-row");
+  const first = pg.locator("#sc-list .sc-row").first();
+  const before = await first.textContent();
+  if (/Dagens urval|Försöket \(B\)|hästar/.test(before)) fail(`bedömningen syns före märkningen: ${before}`);
+  if (!/ledande bud|fast pris|utropspris/.test(before)) fail(`prisets betydelse saknas: ${before}`);
+  if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC, fullPage: true, style: SHOT_STYLE });
+  const id = Number(await first.getAttribute("data-id"));
+  await first.locator('[data-label="rakna"]').click();
+  await pg.waitForSelector(`.sc-row[data-id="${id}"] .sc-verdict`);
+  const after = await pg.textContent(`.sc-row[data-id="${id}"]`);
+  if (!/Dagens urval \(A\)/.test(after) || !/Försöket \(B\)/.test(after)) fail(`bedömningen visas inte efter märkningen: ${after}`);
+  const lab = SC_ENV.DB.sqlite.prepare("SELECT label FROM scout_hits WHERE id = ?").get(id);
+  if (lab?.label !== "rakna") fail("märkningen sparades inte");
+  if (SC_ENV.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM scout_hits").get().n !== 3) fail("dubbletter i försökets tabell");
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Partiförsöket ger vågrät rullning i 390 px");
+  if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-markt.png"), fullPage: true, style: SHOT_STYLE });
+  await pg.close();
 }
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer
