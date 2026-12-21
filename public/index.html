@@ -943,36 +943,6 @@
       </div>
     </section>
 
-    <!-- Fynd: underprisade Schleich-partier (kr per figur) -->
-    <section id="view-lots" class="view" hidden>
-      <div class="hist-head">
-        <div id="f-niche" class="chips" role="group" aria-label="Nisch">
-          <button type="button" class="chip on" data-niche="djur">Schleich-djur</button>
-          <button type="button" class="chip" data-niche="smurfar">Smurfar</button>
-        </div>
-        <button id="f-refresh" type="button" class="chip">↻</button>
-      </div>
-      <p id="f-status" class="hint">Aktiva partier på Tradera jämförda med vad partier sålts för per figur, inklusive frakt.</p>
-      <div id="f-metrics" class="metrics"></div>
-      <div id="f-filter" class="chips" role="group" aria-label="Visa">
-        <button type="button" class="chip on" data-filter="deals">Köp nu-fynd</button>
-        <button type="button" class="chip" data-filter="auctions">Auktioner <span id="f-auction-count" class="count"></span></button>
-        <button type="button" class="chip" data-filter="all">Alla</button>
-      </div>
-      <ul id="f-list" class="lego-lots lots-list"></ul>
-      <p id="f-info" class="hint"></p>
-      <button id="f-go-scout" type="button" class="home-card" hidden>Partiförsök</button>
-      <details class="fold">
-        <summary>Saknas ett parti?</summary>
-        <div class="inline-field">
-          <label class="field"><span>Länk till annonsen på Tradera</span><input id="f-check-link" type="url" placeholder="https://www.tradera.com/item/…"></label>
-          <button id="f-check" type="button" class="primary">Kontrollera</button>
-        </div>
-        <p id="f-check-out" class="hint"></p>
-      </details>
-    </section>
-
-    <!-- Partiförsök (arbetsorder 02): blind granskning av A:s och B:s urval. Bara när försöket är på. -->
     <section id="view-scout" class="view" hidden>
       <div class="hist-head">
         <div id="sc-filter" class="chips" role="group" aria-label="Visa">
@@ -987,7 +957,7 @@
         <button type="button" class="chip" data-order="oldest">Äldst först</button>
       </div>
       <p id="sc-status" class="hint"></p>
-      <p class="hint">Öppna annonsen och svara innan du ser systemets bedömning. Listan blandar dagens urval, försökets urval och ett slumpat urval av bortsorterade annonser.</p>
+      <p class="hint">Öppna annonsen och svara innan du ser systemets bedömning. Listan visar möjliga och osäkra partier. Köp nu-priset är exklusive frakt och köparskydd.</p>
       <ul id="sc-list" class="sc-list"></ul>
       <p id="sc-empty" class="hint" hidden>Inget att visa här.</p>
       <p id="sc-count" class="hint"></p>
@@ -1069,7 +1039,7 @@
       </div>
       <div class="hub-group">
         <h3>Köpa</h3>
-        <button type="button" class="hub-card" data-go="lots"><span class="hub-ico">🔎</span><span class="hub-text"><strong>Fynd</strong><small>Partier och figurer under marknadspris</small></span><span class="hub-kpi"></span></button>
+        <button type="button" class="hub-card" data-go="scout"><span class="hub-ico">🔎</span><span class="hub-text"><strong>Inköparen</strong><small>Granska Schleich-partier från Tradera</small></span><span class="hub-kpi"></span></button>
       </div>
     </section>
 

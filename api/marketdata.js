@@ -5,9 +5,6 @@
 //     { action: "watch", seller, watch }    bevaka eller sluta bevaka (seller: { id?, alias })
 //     { action: "collect_all", only? }     starta insamling i bakgrunden (alla, eller only = [id])
 //     { action: "status" }                  pågående insamling + säljarna
-//     { action: "singles", niches }         styckförsäljning per nisch (till bevakningen i Cloudflare)
-//     { action: "lots_check", link }        varför saknas ett parti? filter + vilka sökningar som hittar det
-//     { action: "lots", niche }             partier (djur/smurfar): kr per figur inkl. frakt och fynd (lib/lots.js)
 //     { action: "db_status" }               databasen (Cloudflare D1): antal annonser, sålda, säljare
 //     { action: "sweep" }                   all Schleich på Tradera till databasen (i bakgrunden)
 //     { action: "sweep_status" }            hur den senaste Schleich-insamlingen gick
@@ -41,10 +38,8 @@ import { dbCompetitors, dbConfigured, dbLatestRun, dbLeague, dbOwn, dbWeek, dbDa
 import { relinkProducts, syncCategories } from "../lib/productsync.js";
 import { OWN_ALIAS, booksCall, inventoryCall, lookupPurchase, purchasesCall, scoutCall, vintedCall } from "../lib/purchases.js";
 import { collectSeller, discoverSellers, listSellers, runStatus, runStep, startRun, watchSeller } from "../lib/marketdata.js";
-import { checkLot, findLots, singlesForNiches } from "../lib/lots.js";
 import { runSweep, sweepStatus } from "../lib/sweep.js";
 import { detailStep } from "../lib/detail.js";
-import { mergeSettings } from "../lib/settings.js";
 import { connectInfo, fetchUserToken, syncOwnOrders } from "../lib/traderauser.js";
 import { snapshotOwnStats } from "../lib/campaign.js";
 import { dailyRun as priceStepRun } from "../lib/pricestep-run.js";
@@ -124,7 +119,7 @@ export async function POST(request) {
   if (fromScript && !["nightly", "continue", "sweep_bg", "details_bg"].includes(body.action)) return json({ ok: false, error: "Inte tillåtet" }, 403);
   const origin = new URL(request.url).origin;
   if (!traderaConfigured()) return json({ ok: false, error: "Tradera är inte konfigurerat" }, 400);
-  if (!["discover", "lots", "lots_check", "db_status", "dashboard", "competitors", "week", "league", "tradera_status", "tradera_connect", "tradera_sync", "own_refresh", "league_refresh", "products", "products_relink", "market", "purchases", "purchase_lookup", "purchase_save", "books", "inventory", "vinted", "scout", "status", "watch", "collect", "collect_all", "nightly", "continue", "sweep", "sweep_bg", "details_bg", "sweep_status"].includes(body.action) && !storageConfigured()) return json({ ok: false, error: "Google Sheet är inte konfigurerat" }, 400);
+  if (!["discover", "db_status", "dashboard", "competitors", "week", "league", "tradera_status", "tradera_connect", "tradera_sync", "own_refresh", "league_refresh", "products", "products_relink", "market", "purchases", "purchase_lookup", "purchase_save", "books", "inventory", "vinted", "scout", "status", "watch", "collect", "collect_all", "nightly", "continue", "sweep", "sweep_bg", "details_bg", "sweep_status"].includes(body.action) && !storageConfigured()) return json({ ok: false, error: "Google Sheet är inte konfigurerat" }, 400);
 
   try {
     switch (body.action) {
@@ -133,15 +128,6 @@ export async function POST(request) {
         const ids = new Set(sellers.filter((s) => s.watched).map((s) => s.id));
         return json({ ok: true, ...found, sellers: found.sellers.map((s) => ({ ...s, watched: ids.has(String(s.id)) })) });
       }
-      case "singles": {
-        // Till bevakningen (Cloudflare): styckförsäljning per nisch och köpreglerna.
-        const ids = Array.isArray(body.niches) && body.niches.length ? body.niches.map(String) : ["djur"];
-        return json({ ok: true, ...(await singlesForNiches(ids, { settings: mergeSettings(body.settings) })) });
-      }
-      case "lots_check":
-        return json({ ok: true, ...(await checkLot(body.link)) });
-      case "lots":
-        return json({ ok: true, ...(await findLots({ niche: body.niche, settings: mergeSettings(body.settings) })) });
       case "db_status":
         if (!dbConfigured()) return json({ ok: false, error: "APP_TOKEN saknas på servern" }, 400);
         return json({ ok: true, db: await dbStatus() });

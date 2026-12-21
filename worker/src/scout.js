@@ -1,19 +1,8 @@
-// Försök (arbetsorder 02, docs/PARTIFORSOK.md): två urval på samma söksvar som bevakningen.
-//   A = dagens kandidaturval före värdering (watch.js:candidateReason, samma kod som bevakningen).
-//   B = textsortering i lib/lotscout.js (ingen värdering, inga larm).
-// Körs bara med funktionsflaggan LOT_SCOUT = "1". Inga extra sökningar eller detaljanrop:
-// bara söksvaret som bevakningen redan hämtat. Fel här får aldrig störa bevakningen –
-// scoutPoll fångar allt och har en tidsgräns.
-//
-// Lagring (tabellen scout_hits): annons-id, annonsform, pris/bud, orsakskoder och din märkning.
-// Ingen rubrik, text eller bild. En rad per annons; en ny pollning skriver bara när pris,
-// bud eller klassning ändrats (ingen dubblett, inga nya larm).
-import { PRICE_MEANING, SCOUT_VERSION, classify, inControlSample, priceInfo } from "../../lib/lotscout.js";
-import { WATCH_NICHES, candidateReason } from "./watch.js";
+import { PRICE_MEANING, SCOUT_VERSION, classify, priceInfo } from "../../lib/lotscout.js";
+
 
 export const scoutEnabled = (env) => String(env?.LOT_SCOUT ?? "") === "1";
 export const SCOUT_TIMEOUT_MS = 5000;
-export const CONTROL_PERCENT = 5;
 const MEM_MAX = 5000;
 // Skrivspärrar: eget tak per dygn (skydd mot loopar) och samma dygnsbudget som data.js
 // (DAILY_WRITE_BUDGET, kontrolleras högst var 10:e minut). Når någon av dem pausas
@@ -24,10 +13,9 @@ const BUDGET_CHECK_MS = 10 * 60 * 1000;
 const pick = (obj, key) => obj?.[key] ?? obj?.[key[0].toUpperCase() + key.slice(1)];
 
 // En sökträff → en rad (inga texter sparas).
-export function scoutRow(item, { niches = WATCH_NICHES } = {}) {
+export function scoutRow(item) {
   const id = Number(pick(item, "id"));
   if (!Number.isSafeInteger(id) || id <= 0) return null;
-  const a = candidateReason(item, niches);
   const b = classify(item);
   const p = priceInfo(item);
   const end = pick(item, "endDate");
@@ -39,8 +27,6 @@ export function scoutRow(item, { niches = WATCH_NICHES } = {}) {
     price: p.price,
     buy_now: p.buy_now,
     bids: p.bids,
-    a_hit: a.ok ? 1 : 0,
-    a_reason: a.reason,
     b_group: b.group,
     b_reasons: b.reasons.join(","),
     horses: b.counts.horses,
@@ -51,29 +37,29 @@ export function scoutRow(item, { niches = WATCH_NICHES } = {}) {
     unspecified: b.counts.unspecified,
     ambiguous: b.ambiguous ? 1 : 0,
     model_numbers: b.model_numbers.join(",") || null,
-    control: inControlSample(id, CONTROL_PERCENT) ? 1 : 0,
+    control: 0,
     version: SCOUT_VERSION,
   };
 }
 
-const COLS = ["id", "first_seen", "changed_at", "end_at", "format", "price_kind", "price", "buy_now", "bids", "a_hit", "a_reason", "b_group", "b_reasons", "horses", "riders", "accessories", "figures", "parts", "unspecified", "ambiguous", "model_numbers", "control", "version"];
+const COLS = ["id", "first_seen", "changed_at", "end_at", "format", "price_kind", "price", "buy_now", "bids", "b_group", "b_reasons", "horses", "riders", "accessories", "figures", "parts", "unspecified", "ambiguous", "model_numbers", "control", "version"];
 const UPDATE = COLS.filter((c) => !["id", "first_seen", "control"].includes(c));
 // Skriver bara när något ändrats (D1 räknar inga rader för en uppdatering som inte görs).
 const UPSERT =
   `INSERT INTO scout_hits (${COLS.join(", ")}) VALUES (${COLS.map((_, i) => `?${i + 1}`).join(", ")}) ` +
   `ON CONFLICT(id) DO UPDATE SET ${UPDATE.map((c) => `${c} = excluded.${c}`).join(", ")} ` +
-  `WHERE ${["price", "price_kind", "buy_now", "bids", "format", "b_group", "b_reasons", "a_hit", "a_reason", "version", "end_at"].map((c) => `scout_hits.${c} IS NOT excluded.${c}`).join(" OR ")}`;
+  `WHERE ${["price", "price_kind", "buy_now", "bids", "format", "b_group", "b_reasons", "version", "end_at"].map((c) => `scout_hits.${c} IS NOT excluded.${c}`).join(" OR ")}`;
 
-const signature = (r) => [r.price, r.price_kind, r.buy_now, r.bids, r.format, r.b_group, r.b_reasons, r.a_hit, r.a_reason, r.version, r.end_at].join("|");
+const signature = (r) => [r.price, r.price_kind, r.buy_now, r.bids, r.format, r.b_group, r.b_reasons, r.version, r.end_at].join("|");
 
 // Skriver sidans träffar. mem = id → signatur (i minnet), så att oförändrade annonser
 // inte ens skickas till databasen.
-export async function recordPage(db, items, { now = Date.now(), mem = new Map(), niches = WATCH_NICHES, overflow = false } = {}) {
+export async function recordPage(db, items, { now = Date.now(), mem = new Map(), overflow = false } = {}) {
   const iso = new Date(now).toISOString();
   const stmts = [];
   const pending = [];
   for (const item of items ?? []) {
-    const row = scoutRow(item, { niches });
+    const row = scoutRow(item);
     if (!row) continue;
     const sig = signature(row);
     if (mem.get(row.id) === sig) continue;
@@ -163,8 +149,6 @@ function reviewRow(r) {
     ...base,
     labeled_at: r.labeled_at,
     control: Boolean(r.control), // kontrollurvalet syns också först efter märkningen
-    a_hit: Boolean(r.a_hit),
-    a_reason: r.a_reason,
     b_group: r.b_group,
     b_reasons: (r.b_reasons ?? "").split(",").filter(Boolean),
     counts: Object.fromEntries(["horses", "riders", "accessories", "figures", "parts", "unspecified"].filter((k) => r[k] != null).map((k) => [k, r[k]])),
@@ -215,7 +199,7 @@ export async function scout(env, body = {}, now = Date.now()) {
   if (op === "scout_status") {
     const { results } = await db.prepare(
       `SELECT COUNT(*) AS hits, SUM(a_hit) AS a, SUM(CASE WHEN ${B_SELECTED} THEN 1 ELSE 0 END) AS b,
-        SUM(CASE WHEN label IS NULL AND (a_hit = 1 OR ${B_SELECTED} OR control = 1) THEN 1 ELSE 0 END) AS to_review,
+        SUM(CASE WHEN label IS NULL AND ${B_SELECTED} THEN 1 ELSE 0 END) AS to_review,
         MIN(first_seen) AS since, MAX(changed_at) AS last FROM scout_hits`,
     ).all();
     const r = results[0] ?? {};
@@ -223,13 +207,13 @@ export async function scout(env, body = {}, now = Date.now()) {
   }
 
   if (op === "scout_list") {
-    // Granskningslistan: A:s och B:s urval plus kontrollurvalet. En sida i taget (högst 200)
+    // Behåll alla tidigare märkningar, även utanför den nya kön.
     // med markör, så att äldre omärkta annonser aldrig blir liggande vid stort inflöde:
     // order "oldest" börjar med de äldsta, "newest" (standard) med de nyaste.
     const limit = Math.min(Math.max(Number(body.limit) || 60, 1), 200);
     const where = body.filter === "labeled" ? "label IS NOT NULL" : body.filter === "open" || !body.filter ? "label IS NULL" : "1 = 1";
     const oldest = body.order === "oldest";
-    const scope = `(a_hit = 1 OR ${B_SELECTED} OR control = 1) AND ${where}`;
+    const scope = `(${B_SELECTED} OR label IS NOT NULL) AND ${where}`;
     const after = body.after && typeof body.after === "object" ? body.after : null;
     const page = after
       ? oldest

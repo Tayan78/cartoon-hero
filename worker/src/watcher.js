@@ -1,16 +1,13 @@
-// Bevakningen: en Durable Object som var 30:e sekund söker de nyaste annonserna i
-// kategorin Miniatyrer & leksaksfigurer och plingar via Telegram (ntfy som reserv) när ett Köp nu-parti
-// är värt minst 1,5× priset. Traderas gräns är 10 000 anrop per dygn och metod:
-// 1 sökning var 30:e sekund = 2 880 per dygn – resten av kvoten går till insamlingen.
+// Inköparen söker nya Schleich-partier och skickar endast Scout-notiser.
 import { DurableObject } from "cloudflare:workers";
-import { searchAdvanced, traderaGet } from "../../lib/tradera.js";
+import { searchAdvanced } from "../../lib/tradera.js";
+import { scoutAlert } from "../../lib/lotscout.js";
 import { addUsage } from "./monitor.js";
 import { scoutEnabled, scoutPoll } from "./scout.js";
-import { EXAMPLE_DEAL, WATCH_NICHES, candidates, chatFromUpdates, evaluate, notification, pageOrder, pickOrderBy, searchBody, telegramMessage } from "./watch.js";
+import { chatFromUpdates, pageOrder, pickOrderBy, searchBody, telegramMessage } from "./watch.js";
 
 const INTERVAL_MS = 30_000; // 50 nyaste per sökning räcker gott för 30 s
 const SEEN_MAX = 5000; // senast sedda annonser (räcker gott för 50 per sökning)
-const SINGLES_MAX_AGE = 60 * 60 * 1000; // marknadspriserna hämtas om varje timme
 const USAGE_FLUSH = 10; // anropen skrivs till databasen var 10:e sökning (~5 min)
 
 export class Watcher extends DurableObject {
@@ -23,9 +20,7 @@ export class Watcher extends DurableObject {
     }
     if (path === "/status") return Response.json(await this.status());
     if (path === "/test") {
-      const via = url.searchParams.has("annons")
-        ? await this.notify(notification(EXAMPLE_DEAL, this.env.NTFY_TOPIC))
-        : await this.notify({ title: "✅ Test från Loppisskannern", message: "Bevakningen kan skicka notiser till dig.", priority: 4 });
+      const via = await this.notify({ title: "Test från Inköparen", message: "Telegram är primär kanal för nya Schleich-partier.", priority: 4 });
       if (via) return new Response(`Testnotis skickad via ${via}`);
       const [tg, nt] = await Promise.all([this.ctx.storage.get("telegram_error"), this.ctx.storage.get("notify_error")]);
       return new Response(`Kunde inte skicka: ${[tg && `Telegram: ${tg}`, nt].filter(Boolean).join(" · ")}`);
@@ -93,60 +88,38 @@ export class Watcher extends DurableObject {
     // Syns i /status: högsta annons-id (ska öka när nya läggs ut) och om sidan är sorterad.
     stats.page = pageOrder(items);
 
-    // Försöket med partiurval (docs/PARTIFORSOK.md): bara med LOT_SCOUT = "1". Läser samma
-    // söksvar före urvalsfiltren, ändrar varken items eller seen och kastar aldrig.
-    if (scoutEnabled(this.env)) {
-      this.scoutState ??= {};
-      await scoutPoll(this.env, items, seen, this.scoutState, { initialized: Boolean(await s.get("initialized")) });
+    const initialized = Boolean(await s.get("initialized"));
+    const enabled = scoutEnabled(this.env);
+    const alerts = [];
+    const previous = new Set(seen);
+    for (const item of items) {
+      const id = String(item.id ?? item.Id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (!initialized) continue;
+      stats.items++;
+      if (!enabled) continue;
+      const alert = scoutAlert(item, this.env.SCOUT_MAX_SEK ?? 500);
+      if (alert) alerts.push(alert);
     }
-
-    // Första körningen: allt som redan ligger ute räknas som sett (ingen notisflod).
-    if (!(await s.get("initialized"))) {
-      for (const it of items) seen.add(String(it.id ?? it.Id));
-      await s.put({ initialized: true, seen: [...seen].slice(-SEEN_MAX), stats });
-      return;
-    }
-
-    const cands = candidates(items, seen, WATCH_NICHES);
-    for (const it of items) {
-      const id = String(it.id ?? it.Id);
-      if (!seen.has(id)) {
-        seen.add(id);
-        stats.items++;
-      }
-    }
-    stats.candidates += cands.length;
-
-    if (cands.length) {
-      const { singles, rules } = await this.singles();
-      const deals = await evaluate(cands, { getItem: this.counted(traderaGet, "tradera_item"), singles, rules });
-      for (const deal of deals) {
-        await this.notify(notification(deal, this.env.NTFY_TOPIC));
+    stats.candidates += alerts.length;
+    // Spara ID före utskick så samma annons inte skickas igen efter omstart.
+    await s.put({ initialized: true, seen: [...seen].slice(-SEEN_MAX), stats, last_error: null });
+    for (const alert of alerts) {
+      const via = await this.notify({ ...alert, topic: this.env.NTFY_TOPIC });
+      if (via) {
         stats.deals++;
-        stats.last_deal = { at: new Date().toISOString(), title: deal.title, url: deal.url, total: deal.total, value: deal.value };
+        stats.last_deal = { at: new Date().toISOString(), title: alert.title, url: alert.click, via };
+      } else {
+        stats.failed_alerts = (stats.failed_alerts ?? 0) + 1;
       }
     }
-    await s.put({ seen: [...seen].slice(-SEEN_MAX), stats, last_error: null });
-  }
-
-  // Styckförsäljningen per nisch från appen (fliken Marknad), cachad en timme.
-  async singles() {
-    const s = this.ctx.storage;
-    const cached = await s.get("singles");
-    if (cached && Date.now() - cached.at < SINGLES_MAX_AGE) return cached;
-    const res = await fetch(`${this.env.APP_URL}/api/marketdata`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-app-token": this.env.APP_TOKEN },
-      body: JSON.stringify({ action: "singles", niches: WATCH_NICHES }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) {
-      if (cached) return cached; // hellre gamla priser än inga
-      throw new Error(`Kunde inte hämta marknadspriser: ${data.error || res.status}`);
+    if (alerts.length) await s.put("stats", stats);
+    // Kölagringen får inte fördröja Telegram eller blockera notiser vid D1-fel.
+    if (enabled) {
+      this.scoutState ??= {};
+      await scoutPoll(this.env, items, previous, this.scoutState, { initialized });
     }
-    const fresh = { at: Date.now(), singles: data.singles, rules: data.rules };
-    await s.put("singles", fresh);
-    return fresh;
   }
 
   // Telegram i första hand, ntfy som reserv. Felen sparas så att /test och /status visar varför.
@@ -237,18 +210,18 @@ export class Watcher extends DurableObject {
 
   async status() {
     const s = this.ctx.storage;
-    const [stats, lastError, orderBy, singles, paused, alarm, notifyError, tgChat, tgError] = await Promise.all([
-      s.get("stats"), s.get("last_error"), s.get("order_by"), s.get("singles"), s.get("paused"), s.getAlarm(), s.get("notify_error"),
+    const [stats, lastError, orderBy, paused, alarm, notifyError, tgChat, tgError] = await Promise.all([
+      s.get("stats"), s.get("last_error"), s.get("order_by"), s.get("paused"), s.getAlarm(), s.get("notify_error"),
       s.get("telegram_chat"), s.get("telegram_error"),
     ]);
     return {
       running: Boolean(alarm) && !paused,
       paused: Boolean(paused),
       next_poll: alarm ? new Date(alarm).toISOString() : null,
-      niches: WATCH_NICHES,
+      scout_enabled: scoutEnabled(this.env),
+      scout_max_sek: Number(this.env.SCOUT_MAX_SEK ?? 500),
       order_by: orderBy ?? "(inte vald än)",
       stats: stats ?? null,
-      market_prices: singles ? { fetched: new Date(singles.at).toISOString(), niches: Object.fromEntries(Object.entries(singles.singles ?? {}).map(([k, v]) => [k, v?.all?.n ?? 0])) } : null,
       last_error: lastError ?? null,
       telegram: {
         bot: Boolean(this.env.TELEGRAM_BOT_TOKEN),

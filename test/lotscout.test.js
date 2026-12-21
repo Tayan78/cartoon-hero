@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { classify, inControlSample, priceInfo, readText } from "../lib/lotscout.js";
+import { scoutAlert, classify, inControlSample, priceInfo, readText } from "../lib/lotscout.js";
 import { LOT, countFigures, isLot, toLot } from "../lib/lots.js";
 import { getNiche } from "../lib/niches.js";
 import { WATCH_NICHES, candidateReason, candidates } from "../worker/src/watch.js";
@@ -271,7 +271,7 @@ test("Skrivspärrar: eget dygnstak och dygnsbudgeten pausar försöket, skrivnin
 });
 
 // ---------- Granskning ----------
-test("Granskning: blind tills du märkt, kontrollurval med, felaktig märkning avvisas", async () => {
+test("Granskning: blind tills du märkt, ingen slump i kön, felaktig märkning avvisas", async () => {
   const db = fakeD1();
   const env = { DB: db, LOT_SCOUT: "1" };
   const ids = [764000001, 764000002, 764000003];
@@ -286,8 +286,8 @@ test("Granskning: blind tills du märkt, kontrollurval med, felaktig märkning a
   ]);
   const list = await scout(env, { op: "scout_list" });
   const listed = list.rows.map((r) => r.id).sort();
-  assert.ok(listed.includes(ids[0]) && listed.includes(ids[1]) && listed.includes(ctrl));
-  assert.equal(listed.includes(ids[2]), inControlSample(ids[2]));
+  assert.ok(listed.includes(ids[0]) && listed.includes(ids[1]) && !listed.includes(ctrl));
+  assert.equal(listed.includes(ids[2]), false);
   const blind = list.rows.find((r) => r.id === ids[1]);
   assert.equal(blind.a_hit, undefined);
   assert.equal(blind.b_group, undefined);
@@ -298,21 +298,24 @@ test("Granskning: blind tills du märkt, kontrollurval med, felaktig märkning a
   await assert.rejects(scout(env, { op: "scout_label", id: ids[1], label: "köp" }), /relevant, irrelevant eller osäker/);
   // Nya namn (Relevant/Irrelevant/Osäker) sparas som de befintliga koderna; gamla koder fungerar.
   const { row } = await scout(env, { op: "scout_label", id: ids[1], label: "Relevant" });
-  assert.deepEqual([row.label, row.a_hit, row.b_group, row.counts.horses, row.control], ["rakna", true, "parti", 10, inControlSample(ids[1])]);
+  assert.deepEqual([row.label, row.a_hit, row.b_group, row.counts.horses, row.control], ["rakna", undefined, "parti", 10, false]);
+  db.sqlite.prepare("UPDATE scout_hits SET control = 1 WHERE id = ?").run(ctrl); // historisk kontroll
   assert.equal((await scout(env, { op: "scout_label", id: ctrl, label: "osäker" })).row.label, "oklar");
   assert.equal((await scout(env, { op: "scout_label", id: ctrl, label: "ointressant" })).row.control, true);
   const status = await scout(env, { op: "scout_status" });
   assert.equal(status.enabled, true);
   assert.equal(status.hits, 4);
+  const marked = await scout(env, { op: "scout_list", filter: "labeled" });
+  assert.ok(marked.rows.some(r => r.id === ctrl && r.label === "ointressant"));
   const report = await scout(env, { op: "scout_report" });
   const n = (urval) => report.overlap.filter((r) => r.urval === urval).reduce((s, r) => s + r.n, 0);
-  assert.deepEqual([n("båda"), n("bara_A"), n("bara_B"), n("ingen")], [1, 0, 1, 2]);
+  assert.deepEqual([n("båda"), n("bara_A"), n("bara_B"), n("ingen")], [0, 0, 2, 2]);
   assert.equal(report.labels.length, 2);
   // Uppföljningen: kandidater per annonsform och relevanta per urval.
   const ff = Object.fromEntries(report.followup.per_format.map((f) => [f.format, f]));
-  assert.deepEqual([ff.fast_pris.a, ff.fast_pris.b, ff.fast_pris.both], [1, 1, 1]);
+  assert.deepEqual([ff.fast_pris.a, ff.fast_pris.b, ff.fast_pris.both], [0, 1, 0]);
   assert.deepEqual([ff.auktion.a, ff.auktion.b], [0, 1]);
-  assert.deepEqual(report.followup.relevant, { only_b: 0, only_a: 0, both: 1, control: 0 });
+  assert.deepEqual(report.followup.relevant, { only_b: 1, only_a: 0, both: 0, control: 0 });
 });
 
 test("Granskningslistan: sidindelning med markör, äldst först, inga rader hoppas över när du märker", async () => {
@@ -393,16 +396,11 @@ async function runWatcher(envExtra) {
     { id: 766000002, shortDescription: "Schleich sto 13999", itemType: "PureBuyItNow", buyItNowPrice: 80 },
   ];
   const sent = [];
-  const rows = Array.from({ length: 12 }, (_, i) => ({ Rubrik: "Schleich Tinker sto", Status: "Såld", Pris: 70 + 5 * i, Nisch: "djur" }));
-  const { singleStats } = await import("../lib/lots.js");
-  const { NICHES } = await import("../lib/niches.js");
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     const reply = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { "Content-Type": "application/json" } });
     if (u.includes("/v4/search/advanced")) return reply({ items: page, totalNumberOfItems: page.length });
-    if (u.includes("/v4/items/")) return reply({ shippingOptions: [{ cost: 59 }] });
-    if (u.includes("/api/marketdata")) return reply({ ok: true, singles: { djur: singleStats(rows, NICHES.djur) }, rules: { small_green: 2, small_yellow: 1.3 } });
     if (u.includes("api.telegram.org")) {
       sent.push(JSON.parse(init.body));
       return reply({ ok: true, result: {} });
@@ -413,6 +411,7 @@ async function runWatcher(envExtra) {
     const storage = fakeStorage({ initialized: true, order_by: "StartDateDescending", order_check: 2, seen: [], telegram_chat: { id: 42, name: "test" } });
     const w = new Watcher({ storage }, { APP_URL: "https://app.test", APP_TOKEN: "t", TELEGRAM_BOT_TOKEN: "bot", NTFY_TOPIC: "x", ...envExtra });
     await w.poll();
+    await w.poll(); // ingen dubbelnotis
     const stats = { ...storage.map.get("stats") };
     delete stats.last_poll;
     if (stats.last_deal) stats.last_deal = { ...stats.last_deal, at: "(tid)" };
@@ -422,22 +421,32 @@ async function runWatcher(envExtra) {
   }
 }
 
-test("Bevakningen: notiser, sedda annonser och statistik är identiska med flaggan av, på och med trasig databas", async () => {
+test("Endast Inköparen larmar, en gång per id även vid D1-fel", async () => {
   const off = await runWatcher({});
-  // Två notiser, som förut: det gröna partiet och "5st grimmor" – dagens falska träff (tillbehör
-  // räknas som figurer). Försöket ändrar inte det; B sorterar grimmorna som tillbehör.
-  assert.equal(off.sent.length, 2);
-  assert.match(off.sent[1].caption ?? off.sent[1].text, /5st grimmor/);
+  assert.equal(off.sent.length, 0);
+  assert.equal(off.scout, null);
   const db = fakeD1();
   const on = await runWatcher({ LOT_SCOUT: "1", DB: db });
-  const broken = await runWatcher({ LOT_SCOUT: "1", DB: { prepare: () => ({ bind: () => ({}) }), batch: async () => { throw new Error("D1 nere"); } } });
-  for (const other of [on, broken]) {
-    assert.deepEqual(other.sent, off.sent);
-    assert.deepEqual(other.seen, off.seen);
-    assert.deepEqual(other.stats, off.stats);
-  }
-  assert.equal(off.scout, null);
+  const broken = await runWatcher({ LOT_SCOUT: "1", DB: { prepare() { throw new Error("D1 nere"); } } });
+  assert.equal(on.sent.length, 1);
+  assert.match(on.sent[0].text, /10 st hästar/);
+  assert.equal(on.sent[0].chat_id, 42);
+  assert.deepEqual(broken.sent, on.sent);
+  assert.deepEqual(off.seen, on.seen);
   assert.equal(on.scout.errors, 0);
-  assert.equal(broken.scout.errors, 1);
+  assert.ok(broken.scout.errors > 0);
   assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM scout_hits").get().n, 4);
+});
+
+test("Köp nu utan antal, även bland djur. Filtrera bort smurfar, tillbehör och rena auktioner", () => {
+  const item = { id: 4321, shortDescription: "Stor samling Schleich djurfigurer", itemType: "PureBuyItNow", buyItNowPrice: 150 };
+  assert.match(scoutAlert(item).title, /150 kr/);
+  assert.equal(scoutAlert(item, 149), null);
+  assert.equal(scoutAlert({ ...item, endDate: "2020-01-01" }), null);
+  assert.equal(scoutAlert({ ...item, itemType: "Auction", buyItNowPrice: 0, nextBid: 100 }), null);
+  assert.match(scoutAlert({ ...item, itemType: "AuctionWithBuyItNow", nextBid: 10 }).title, /150 kr/);
+  for (const shortDescription of ["Schleich smurfar paket", "Schleich 5 st grimmor", "Schleich paket sadlar", "Samling hästar", "Schleich häst 13333"]) {
+    assert.equal(scoutAlert({ ...item, shortDescription }), null, shortDescription);
+  }
+  assert.ok(scoutAlert({ ...item, shortDescription: "Schleich 6 hästar med sadlar och ryttare" }));
 });
