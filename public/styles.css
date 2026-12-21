@@ -935,3 +935,10 @@ body[data-view="home"] > .top { display: none; }
 .sc-labels { display: flex; flex-wrap: wrap; gap: 6px; }
 .sc-verdict { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; font-size: 14px; }
 .sc-verdict p { margin: 2px 0; overflow-wrap: anywhere; }
+.sc-q { margin: 4px 0 6px; font-size: 14px; color: var(--muted); }
+#sc-order { margin: 6px 0; }
+#sc-more { width: 100%; margin: 10px 0; }
+.sc-table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 4px 0 10px; }
+.sc-table th, .sc-table td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.sc-table th:first-child, .sc-table td:first-child { text-align: left; }
+#sc-follow p { overflow-wrap: anywhere; }

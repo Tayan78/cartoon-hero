@@ -103,10 +103,38 @@ test("B: jämförelser och andra märken sorteras bort, blandade märken behåll
 });
 
 test("B: en figur eller ett set är enstaka; figurer utan hästar är oklart", () => {
-  assert.equal(classify(hit({ shortDescription: "Schleich häst med ryttare" })).group, "enstaka");
+  assert.equal(classify(hit({ shortDescription: "Schleich häst med sadel" })).group, "enstaka");
+  assert.equal(classify(hit({ shortDescription: "Schleich häst med ryttare 42514" })).group, "enstaka"); // modellnummer = ett set
+  assert.equal(classify(hit({ shortDescription: "Schleich 1 ryttare" })).group, "enstaka");
   const figs = classify(hit({ shortDescription: "Schleich figurer 11 st" }));
   assert.deepEqual([figs.group, figs.counts.figures, figs.ambiguous], ["oklart", 11, true]);
   assert.equal(classify(hit({ shortDescription: "Schleich 5st grimmor" })).group, "tillbehor");
+});
+
+test("B: ryttare utan antal fångas – ensamma ryttare, ryttare med utrustning, hästar med ryttare", () => {
+  const B = (t) => classify(hit({ shortDescription: t }));
+  const selected = (c) => ["parti", "oklart"].includes(c.group);
+  // Tydliga partier: plural eller paket, utan antal.
+  for (const t of ["Schleich hästar och ryttare", "Schleich hästar med ryttare och sadlar", "Schleich ryttarfigurer", "Schleich ryttare och ryttarinnor", "Schleich ryttarpaket med tillbehör", "Schleich Horse Club ryttare och hästar"]) {
+    const c = B(t);
+    assert.equal(c.group, "parti", t);
+    assert.equal(c.counts.horses ?? c.counts.riders ?? null, null, `${t}: inget antal hittas på`);
+  }
+  // Tvetydigt (ryttare = singular och plural, häst med ryttare = set eller två figurer): oklart, aldrig bortsorterat.
+  const cases = {
+    "Schleich ryttare": "ryttare_antal_okant",
+    "Schleich ryttare med utrustning": "ryttare_med_utrustning",
+    "Schleich ryttare med sadel och träns": "ryttare_med_utrustning",
+    "Schleich häst med ryttare": "hast_och_ryttare",
+    "Schleich häst och ryttare": "hast_och_ryttare",
+    "Schleich ryttarinna med häst": "hast_och_ryttare",
+  };
+  for (const [t, reason] of Object.entries(cases)) {
+    const c = B(t);
+    assert.deepEqual([c.group, c.reasons.includes(reason)], ["oklart", true], t);
+    assert.ok(selected(c));
+    assert.equal(c.counts.riders, null, `${t}: antal ryttare är okänt`);
+  }
 });
 
 test("Saknade fält: inget kastar, okänt blir null", () => {
@@ -265,16 +293,66 @@ test("Granskning: blind tills du märkt, kontrollurval med, felaktig märkning a
   assert.equal(blind.b_group, undefined);
   assert.equal(blind.url, `https://www.tradera.com/item/${ids[1]}`);
   assert.equal(blind.price_meaning, "fast pris");
-  await assert.rejects(scout(env, { op: "scout_label", id: ids[1], label: "köp" }), /rakna, ointressant eller oklar/);
-  const { row } = await scout(env, { op: "scout_label", id: ids[1], label: "rakna" });
-  assert.deepEqual([row.label, row.a_hit, row.b_group, row.counts.horses], ["rakna", true, "parti", 10]);
+  // Kontrollurvalet syns inte före märkningen (varken på kontrollrader eller andra).
+  for (const r of list.rows) assert.equal(r.control, undefined);
+  await assert.rejects(scout(env, { op: "scout_label", id: ids[1], label: "köp" }), /relevant, irrelevant eller osäker/);
+  // Nya namn (Relevant/Irrelevant/Osäker) sparas som de befintliga koderna; gamla koder fungerar.
+  const { row } = await scout(env, { op: "scout_label", id: ids[1], label: "Relevant" });
+  assert.deepEqual([row.label, row.a_hit, row.b_group, row.counts.horses, row.control], ["rakna", true, "parti", 10, inControlSample(ids[1])]);
+  assert.equal((await scout(env, { op: "scout_label", id: ctrl, label: "osäker" })).row.label, "oklar");
+  assert.equal((await scout(env, { op: "scout_label", id: ctrl, label: "ointressant" })).row.control, true);
   const status = await scout(env, { op: "scout_status" });
   assert.equal(status.enabled, true);
   assert.equal(status.hits, 4);
   const report = await scout(env, { op: "scout_report" });
   const n = (urval) => report.overlap.filter((r) => r.urval === urval).reduce((s, r) => s + r.n, 0);
   assert.deepEqual([n("båda"), n("bara_A"), n("bara_B"), n("ingen")], [1, 0, 1, 2]);
-  assert.equal(report.labels.length, 1);
+  assert.equal(report.labels.length, 2);
+  // Uppföljningen: kandidater per annonsform och relevanta per urval.
+  const ff = Object.fromEntries(report.followup.per_format.map((f) => [f.format, f]));
+  assert.deepEqual([ff.fast_pris.a, ff.fast_pris.b, ff.fast_pris.both], [1, 1, 1]);
+  assert.deepEqual([ff.auktion.a, ff.auktion.b], [0, 1]);
+  assert.deepEqual(report.followup.relevant, { only_b: 0, only_a: 0, both: 1, control: 0 });
+});
+
+test("Granskningslistan: sidindelning med markör, äldst först, inga rader hoppas över när du märker", async () => {
+  const db = fakeD1();
+  const env = { DB: db, LOT_SCOUT: "1" };
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  // 7 möjliga partier, en per timme.
+  for (let i = 0; i < 7; i++) await recordPage(db, [hit({ id: 767000001 + i, shortDescription: "Schleich 4 st hästar" })], { now: t0 + i * 36e5 });
+  const all = [];
+  let next = null;
+  do {
+    const r = await scout(env, { op: "scout_list", order: "oldest", limit: 3, after: next });
+    if (!next) assert.equal(r.total, 7);
+    all.push(...r.rows.map((x) => x.id));
+    // Märk första raden på varje sida medan vi bläddrar: markören tappar inga rader.
+    if (r.rows[0]) await scout(env, { op: "scout_label", id: r.rows[0].id, label: "irrelevant" });
+    next = r.next;
+  } while (next);
+  assert.deepEqual(all, Array.from({ length: 7 }, (_, i) => 767000001 + i));
+  // Nyast först är standard.
+  const newest = await scout(env, { op: "scout_list", filter: "all", limit: 2 });
+  assert.deepEqual(newest.rows.map((x) => x.id), [767000007, 767000006]);
+  assert.equal(newest.order, "newest");
+  // Kvar att granska: 7 - 3 märkta.
+  assert.equal((await scout(env, { op: "scout_list", order: "oldest", limit: 200 })).total, 4);
+});
+
+test("Uppföljning: överfulla sidor räknas per dygn, relevanta som bara B hittade", async () => {
+  const db = fakeD1();
+  const env = { DB: db, LOT_SCOUT: "1" };
+  const now = Date.parse("2026-12-21T10:00:00Z");
+  const page = [hit({ id: 768000001, shortDescription: "Schleich ryttare" }), hit({ id: 768000002, shortDescription: "Schleich häst 13773" })];
+  await scoutPoll(env, page, new Set(), {}, { now }); // hela sidan ny → räknas
+  await scoutPoll(env, page, new Set(page.map((p) => String(p.id))), {}, { now: now + 30e3 }); // inget nytt
+  await scout(env, { op: "scout_label", id: 768000001, label: "relevant" });
+  const rep = await scout(env, { op: "scout_report" });
+  assert.equal(rep.followup.overflow_pages, 1);
+  assert.deepEqual(rep.overflow.map((r) => ({ ...r })), [{ day: "2026-12-21", pages: 1 }]);
+  assert.equal(rep.followup.relevant.only_b, 1);
+  assert.deepEqual(rep.followup.labeled, { total: 1, relevant: 1 });
 });
 
 test("Kontrollurvalet är reproducerbart och ungefär 5 %", () => {

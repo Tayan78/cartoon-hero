@@ -68,7 +68,7 @@ const signature = (r) => [r.price, r.price_kind, r.buy_now, r.bids, r.format, r.
 
 // Skriver sidans träffar. mem = id → signatur (i minnet), så att oförändrade annonser
 // inte ens skickas till databasen.
-export async function recordPage(db, items, { now = Date.now(), mem = new Map(), niches = WATCH_NICHES } = {}) {
+export async function recordPage(db, items, { now = Date.now(), mem = new Map(), niches = WATCH_NICHES, overflow = false } = {}) {
   const iso = new Date(now).toISOString();
   const stmts = [];
   const pending = [];
@@ -81,11 +81,15 @@ export async function recordPage(db, items, { now = Date.now(), mem = new Map(),
     stmts.push(db.prepare(UPSERT).bind(...COLS.map((c) => vals[c] ?? null)));
     pending.push([row.id, sig]);
   }
-  if (stmts.length) {
+  if (stmts.length || overflow) {
     // Räknas in i Drifts skrivöversikt och dygnsbudgeten (samma usage-tabell som data.js).
+    // scout_overflow = sökningar där hela sidan var ny (fler kan ha missats), för uppföljningen.
     const day = iso.slice(0, 10);
     const usage = "INSERT INTO usage (day, api, count) VALUES (?1, ?2, ?3) ON CONFLICT(day, api) DO UPDATE SET count = usage.count + excluded.count";
-    await db.batch([...stmts, db.prepare(usage).bind(day, "d1_rows", stmts.length), db.prepare(usage).bind(day, "d1_rows_scout", stmts.length)]);
+    const counters = [];
+    if (stmts.length) counters.push(db.prepare(usage).bind(day, "d1_rows", stmts.length), db.prepare(usage).bind(day, "d1_rows_scout", stmts.length));
+    if (overflow) counters.push(db.prepare(usage).bind(day, "scout_overflow", 1));
+    await db.batch([...stmts, ...counters]);
   }
   for (const [id, sig] of pending) {
     mem.delete(id);
@@ -114,7 +118,8 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
     stats.polls++;
     stats.max_new = Math.max(stats.max_new, fresh);
     // Alla 50 nya sedan förra sökningen: fler kan ha lagts ut än sidan rymmer (missas av båda urvalen).
-    if (initialized && list.length && fresh === list.length) stats.full_new_pages++;
+    const overflow = Boolean(initialized && list.length && fresh === list.length);
+    if (overflow) stats.full_new_pages++;
     stats.paused = state.paused;
     if (state.paused) return stats;
     if (state.written >= SCOUT_DAILY_MAX) {
@@ -130,7 +135,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
         return stats;
       }
     }
-    const r = await withTimeout(recordPage(env.DB, list, { now, mem: state.mem }), timeoutMs);
+    const r = await withTimeout(recordPage(env.DB, list, { now, mem: state.mem, overflow }), timeoutMs);
     state.written += r.sent;
     stats.sent += r.sent;
     stats.last_poll = new Date(now).toISOString();
@@ -143,16 +148,21 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 
 // ---------- Data-API (/data/scout) ----------
 export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report"];
+// Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
+// Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
+// de nya namnen tas emot som alias.
 const LABELS = ["rakna", "ointressant", "oklar"];
+export const LABEL_ALIASES = { relevant: "rakna", irrelevant: "ointressant", osaker: "oklar", "osäker": "oklar" };
 const B_SELECTED = "b_group IN ('parti','oklart')";
 
 // Systemets bedömning visas först när du märkt raden (blind granskning).
 function reviewRow(r) {
-  const base = { id: r.id, url: `https://www.tradera.com/item/${r.id}`, first_seen: r.first_seen, end_at: r.end_at, format: r.format, price_kind: r.price_kind, price_meaning: PRICE_MEANING[r.price_kind] ?? null, price: r.price, buy_now: r.buy_now, bids: r.bids, control: Boolean(r.control), label: r.label ?? null };
+  const base = { id: r.id, url: `https://www.tradera.com/item/${r.id}`, first_seen: r.first_seen, end_at: r.end_at, format: r.format, price_kind: r.price_kind, price_meaning: PRICE_MEANING[r.price_kind] ?? null, price: r.price, buy_now: r.buy_now, bids: r.bids, label: r.label ?? null };
   if (!r.label) return base;
   return {
     ...base,
     labeled_at: r.labeled_at,
+    control: Boolean(r.control), // kontrollurvalet syns också först efter märkningen
     a_hit: Boolean(r.a_hit),
     a_reason: r.a_reason,
     b_group: r.b_group,
@@ -160,6 +170,39 @@ function reviewRow(r) {
     counts: Object.fromEntries(["horses", "riders", "accessories", "figures", "parts", "unspecified"].filter((k) => r[k] != null).map((k) => [k, r[k]])),
     ambiguous: Boolean(r.ambiguous),
     model_numbers: (r.model_numbers ?? "").split(",").filter(Boolean),
+  };
+}
+
+// Uppföljningen i appen: tre siffror ur rapporten.
+//   missade sökresultat – sökningar där hela sidan var ny (minst så många tillfällen kan ha
+//                        missat annonser; exakt antal går inte att veta utan extra sökningar)
+//   kandidater per annonsform – A, B och båda
+//   relevanta träffar som bara B hittade (din märkning "Relevant", A missade)
+export function followup(overlap = [], labels = [], overflow = []) {
+  const formats = {};
+  for (const r of overlap) {
+    const f = (formats[r.format] ??= { format: r.format, total: 0, a: 0, b: 0, both: 0 });
+    f.total += r.n;
+    if (r.urval === "båda") f.both += r.n;
+    if (r.urval === "båda" || r.urval === "bara_A") f.a += r.n;
+    if (r.urval === "båda" || r.urval === "bara_B") f.b += r.n;
+  }
+  const rel = { only_b: 0, only_a: 0, both: 0, control: 0 };
+  const labeled = { total: 0, relevant: 0 };
+  for (const r of labels) {
+    labeled.total += r.n;
+    if (r.label !== "rakna") continue;
+    labeled.relevant += r.n;
+    if (r.urval === "bara_B") rel.only_b += r.n;
+    else if (r.urval === "bara_A") rel.only_a += r.n;
+    else if (r.urval === "båda") rel.both += r.n;
+    else rel.control += r.n; // kontrollurvalet: båda urvalen missade
+  }
+  return {
+    overflow_pages: overflow.reduce((sum, r) => sum + (Number(r.pages) || 0), 0),
+    per_format: Object.values(formats),
+    relevant: rel,
+    labeled,
   };
 }
 
@@ -180,21 +223,40 @@ export async function scout(env, body = {}, now = Date.now()) {
   }
 
   if (op === "scout_list") {
-    // Granskningslistan: A:s och B:s urval plus kontrollurvalet. Omärkta först, nyast först.
+    // Granskningslistan: A:s och B:s urval plus kontrollurvalet. En sida i taget (högst 200)
+    // med markör, så att äldre omärkta annonser aldrig blir liggande vid stort inflöde:
+    // order "oldest" börjar med de äldsta, "newest" (standard) med de nyaste.
     const limit = Math.min(Math.max(Number(body.limit) || 60, 1), 200);
     const where = body.filter === "labeled" ? "label IS NOT NULL" : body.filter === "open" || !body.filter ? "label IS NULL" : "1 = 1";
-    const { results } = await db
-      .prepare(`SELECT * FROM scout_hits WHERE (a_hit = 1 OR ${B_SELECTED} OR control = 1) AND ${where} ORDER BY (label IS NULL) DESC, first_seen DESC LIMIT ?1`)
-      .bind(limit)
-      .all();
-    return { enabled, rows: results.map(reviewRow) };
+    const oldest = body.order === "oldest";
+    const scope = `(a_hit = 1 OR ${B_SELECTED} OR control = 1) AND ${where}`;
+    const after = body.after && typeof body.after === "object" ? body.after : null;
+    const page = after
+      ? oldest
+        ? "AND (first_seen > ?2 OR (first_seen = ?2 AND id > ?3))"
+        : "AND (first_seen < ?2 OR (first_seen = ?2 AND id < ?3))"
+      : "";
+    const dir = oldest ? "ASC" : "DESC";
+    const stmt = db.prepare(`SELECT * FROM scout_hits WHERE ${scope} ${page} ORDER BY first_seen ${dir}, id ${dir} LIMIT ?1`);
+    const { results } = await (after ? stmt.bind(limit + 1, String(after.first_seen ?? ""), Number(after.id) || 0) : stmt.bind(limit + 1)).all();
+    const rows = results.slice(0, limit);
+    const last = rows[rows.length - 1];
+    const { results: tot } = await db.prepare(`SELECT COUNT(*) AS n FROM scout_hits WHERE ${scope}`).all();
+    return {
+      enabled,
+      order: oldest ? "oldest" : "newest",
+      total: tot[0]?.n ?? 0,
+      rows: rows.map(reviewRow),
+      next: results.length > limit && last ? { first_seen: last.first_seen, id: last.id } : null,
+    };
   }
 
   if (op === "scout_label") {
     const id = Number(body.id);
-    const label = body.label === null ? null : String(body.label ?? "");
+    const raw = body.label === null ? null : String(body.label ?? "").toLowerCase();
+    const label = raw === null ? null : LABEL_ALIASES[raw] ?? raw;
     if (!Number.isSafeInteger(id)) throw new Error("id saknas");
-    if (label !== null && !LABELS.includes(label)) throw new Error("Märkningen ska vara rakna, ointressant eller oklar");
+    if (label !== null && !LABELS.includes(label)) throw new Error("Märkningen ska vara relevant, irrelevant eller osäker");
     await db.prepare("UPDATE scout_hits SET label = ?2, labeled_at = ?3 WHERE id = ?1").bind(id, label, label ? new Date(now).toISOString() : null).run();
     const { results } = await db.prepare("SELECT * FROM scout_hits WHERE id = ?1").bind(id).all();
     if (!results[0]) throw new Error("Annonsen finns inte i försöket");
@@ -214,5 +276,6 @@ export async function scout(env, body = {}, now = Date.now()) {
          b_group, format, label, COUNT(*) AS n FROM scout_hits WHERE first_seen >= ?1 AND label IS NOT NULL GROUP BY urval, b_group, format, label`),
   ]);
   const days = await q("SELECT substr(first_seen, 1, 10) AS day, COUNT(*) AS n, SUM(a_hit) AS a, SUM(CASE WHEN " + B_SELECTED + " THEN 1 ELSE 0 END) AS b FROM scout_hits WHERE first_seen >= ?1 GROUP BY day ORDER BY day");
-  return { enabled, since: body.since ?? null, overlap, reasons_a: reasonsA, reasons_b: reasonsB, labels, days };
+  const overflow = await q("SELECT day, count AS pages FROM usage WHERE api = 'scout_overflow' AND day >= substr(?1, 1, 10) ORDER BY day");
+  return { enabled, since: body.since ?? null, overlap, reasons_a: reasonsA, reasons_b: reasonsB, labels, days, overflow, followup: followup(overlap, labels, overflow) };
 }

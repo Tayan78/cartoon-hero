@@ -1006,6 +1006,8 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   const before = await first.textContent();
   if (/Dagens urval|Försöket \(B\)|hästar/.test(before)) fail(`bedömningen syns före märkningen: ${before}`);
   if (!/ledande bud|fast pris|utropspris/.test(before)) fail(`prisets betydelse saknas: ${before}`);
+  if (!/Är detta ett parti du skulle vilja köpa till rätt pris\?/.test(before) || !/Relevant/.test(before) || !/Osäker/.test(before)) fail(`granskningsfrågan saknas: ${before}`);
+  if (/Kontroll/.test(await pg.textContent("#sc-list"))) fail("kontrollurvalet syns före bedömningen");
   if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC, fullPage: true, style: SHOT_STYLE });
   const id = Number(await first.getAttribute("data-id"));
   await first.locator('[data-label="rakna"]').click();
@@ -1015,6 +1017,15 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   const lab = SC_ENV.DB.sqlite.prepare("SELECT label FROM scout_hits WHERE id = ?").get(id);
   if (lab?.label !== "rakna") fail("märkningen sparades inte");
   if (SC_ENV.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM scout_hits").get().n !== 3) fail("dubbletter i försökets tabell");
+  // Äldst först och uppföljningen.
+  await pg.click('#sc-order [data-order="oldest"]');
+  await pg.waitForTimeout(300);
+  const ids = await pg.$$eval("#sc-list .sc-row", (els) => els.map((e) => Number(e.dataset.id)));
+  if (ids.join() !== [...ids].sort((a, b) => a - b).join()) fail(`äldst först ger fel ordning: ${ids}`);
+  await pg.click("#sc-follow-fold summary");
+  await pg.waitForSelector("#sc-follow table");
+  const fol = await pg.textContent("#sc-follow");
+  if (!/Möjligt missade sökresultat/.test(fol) || !/bara B/.test(fol) || !/Auktion/.test(fol)) fail(`uppföljningen saknar siffror: ${fol}`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Partiförsöket ger vågrät rullning i 390 px");
   if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-markt.png"), fullPage: true, style: SHOT_STYLE });
   await pg.close();
