@@ -17,6 +17,68 @@ let next = null; // markör till nästa sida
 let total = 0;
 const PAGE = 50;
 
+// Rubrik och bild hämtas från Tradera först när raden syns, och hålls bara i minnet.
+const previews = new Map(); // id → { title, image, image_large, ended } | { gone } | { error }
+const large = new Set(); // förstorade bilder
+let queue = new Set();
+let asking = new Set();
+let timer = null;
+let capped = false;
+let seen = null; // IntersectionObserver
+const PREVIEW_BATCH = 10;
+
+function previewHtml(r) {
+  const p = previews.get(r.id);
+  if (!p) return `<p class="sc-title muted">${capped ? "Dagens hämtningar av bild och rubrik är slut." : "Hämtar rubrik och bild…"}</p>`;
+  if (p.gone) return `<p class="sc-title muted">Annonsen finns inte kvar på Tradera.</p>`;
+  if (p.error) return `<p class="sc-title muted">Rubrik och bild kunde inte hämtas. Tryck ↻ för att försöka igen.</p>`;
+  const big = large.has(r.id);
+  const src = big ? p.image_large : p.image;
+  return `${src ? `<button type="button" class="sc-img${big ? " big" : ""}" data-zoom aria-expanded="${big}" aria-label="${big ? "Förminska bilden" : "Förstora bilden"}"><img src="${esc(src)}" alt="" referrerpolicy="no-referrer"></button>` : `<p class="muted">Ingen bild.</p>`}
+    <p class="sc-title">${esc(p.title ?? "Rubrik saknas")}${p.ended ? ` <span class="sc-control">Avslutad</span>` : ""}</p>`;
+}
+
+function paint(id) {
+  const box = document.querySelector(`#sc-list .sc-row[data-id="${id}"] .sc-preview`);
+  if (box) box.innerHTML = previewHtml({ id });
+}
+
+function want(id) {
+  if (capped || previews.has(id) || asking.has(id)) return;
+  queue.add(id);
+  timer ??= setTimeout(fetchPreviews, 150);
+}
+
+async function fetchPreviews() {
+  timer = null;
+  const ids = [...queue].slice(0, PREVIEW_BATCH);
+  ids.forEach((id) => (queue.delete(id), asking.add(id)));
+  if (queue.size) timer = setTimeout(fetchPreviews, 150);
+  if (!ids.length) return;
+  try {
+    const r = await d.api({ op: "scout_preview", ids });
+    for (const p of r.previews ?? []) previews.set(p.id, p);
+    if (r.capped) {
+      capped = true;
+      queue.clear();
+    }
+  } catch {}
+  for (const id of ids) {
+    asking.delete(id);
+    if (!previews.has(id) && !capped) previews.set(id, { error: true });
+  }
+  if (capped) rows.forEach((r) => paint(r.id));
+  else ids.forEach(paint);
+}
+
+function observe() {
+  seen?.disconnect();
+  seen = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) want(Number(e.target.dataset.id));
+  }, { rootMargin: "300px 0px" });
+  for (const li of document.querySelectorAll("#sc-list .sc-row")) seen.observe(li);
+}
+
 const kr = (n) => (n == null ? "–" : `${Math.round(n).toLocaleString("sv-SE")} kr`);
 
 function priceLine(r) {
@@ -45,6 +107,7 @@ function rowHtml(r) {
       <a href="${esc(r.url)}" target="_blank" rel="noopener">Annons ${r.id}</a>
       <span class="sc-format">${esc(FORMAT_TEXT[r.format] ?? r.format)}</span>
     </div>
+    <div class="sc-preview">${previewHtml(r)}</div>
     <p class="sc-price">${priceLine(r)}</p>
     ${r.label ? "" : `<p class="sc-q">${QUESTION}</p><div class="sc-labels" role="group" aria-label="${QUESTION}">
       ${Object.entries(LABEL_TEXT).map(([k, t]) => `<button type="button" class="chip" data-label="${k}">${t}</button>`).join("")}
@@ -56,6 +119,7 @@ function rowHtml(r) {
 function render() {
   const list = $("sc-list");
   list.innerHTML = rows.map(rowHtml).join("");
+  observe();
   $("sc-empty").hidden = rows.length > 0;
   $("sc-more").hidden = !next;
   $("sc-count").textContent = total ? `Visar ${rows.length} av ${total}` : "";
@@ -63,8 +127,41 @@ function render() {
   for (const b of document.querySelectorAll("#sc-order .chip")) b.classList.toggle("on", b.dataset.order === order);
 }
 
+// När bevakningen senast sökte på Tradera (normalt var 30:e sekund; efter 3 min varnar vi).
+function runLine(s) {
+  const at = Date.parse(s.last_poll ?? "");
+  if (!Number.isFinite(at)) return { text: "Senaste körning: okänd", stale: true };
+  const t = new Date(at);
+  const min = Math.max(0, Math.floor((Date.now() - at) / 60000));
+  const today = t.toDateString() === new Date().toDateString();
+  const clock = t.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
+  const ago = min < 1 ? "nyss" : min < 60 ? `${min} min sedan` : min < 2880 ? `${Math.floor(min / 60)} h sedan` : `${Math.floor(min / 1440)} dagar sedan`;
+  return { text: `Senaste körning: ${today ? "" : `${t.toLocaleDateString("sv-SE")} `}${clock} (${ago})${s.paused ? " · pausad" : ""}`, stale: min >= 3 };
+}
+
+let statusTimer = null;
+let lastStatus = null;
+function showRun() {
+  if (!lastStatus) return;
+  const run = runLine(lastStatus);
+  $("sc-run").textContent = run.text;
+  $("sc-run").classList.toggle("stale", run.stale);
+  $("sc-run").hidden = false;
+}
+// Uppdateras varje minut så länge vyn är öppen.
+function keepFresh() {
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(async () => {
+    if ($("view-scout").hidden) return;
+    if (!document.hidden) await loadStatus().catch(showRun); // utan täckning: tiden räknas ändå upp
+    keepFresh();
+  }, 60000);
+}
+
 async function loadStatus() {
-  const s = await d.api({ op: "scout_status" });
+  const s = await d.api({ op: "scout_status", watcher: true });
+  lastStatus = s;
+  showRun();
   $("sc-status").textContent = s.hits
     ? `${s.hits} annonser sedda sedan ${String(s.since ?? "").slice(0, 10)} · ${s.to_review} att granska${s.enabled ? "" : " · bevakningen är avstängd"}`
     : s.enabled
@@ -77,6 +174,11 @@ async function loadStatus() {
 // omärkta annonser inte blir liggande när inflödet är stort.
 async function load(more = false) {
   $("sc-msg").textContent = "";
+  if (!more) {
+    // Ny laddning: försök igen med det som inte gick att hämta.
+    capped = false;
+    for (const [id, p] of previews) if (p.error) previews.delete(id);
+  }
   try {
     if (!more) await loadStatus();
     const r = await d.api({ op: "scout_list", filter, order, limit: PAGE, after: more ? next : null });
@@ -124,6 +226,7 @@ async function setLabel(id, label) {
 
 export function openScout() {
   load();
+  keepFresh();
   if ($("sc-follow-fold").open) loadFollowup();
 }
 
@@ -151,7 +254,15 @@ export function setupScout({ api }) {
     const id = Number(li.dataset.id);
     const lb = e.target.closest("[data-label]");
     if (lb) return setLabel(id, lb.dataset.label);
+    if (e.target.closest("[data-zoom]")) {
+      large.has(id) ? large.delete(id) : large.add(id);
+      return paint(id);
+    }
     if (e.target.closest("[data-unlabel]")) return setLabel(id, null);
+  });
+  // Tillbaka till appen: visa en färsk tid direkt.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !$("view-scout").hidden) loadStatus().catch(showRun);
   });
   $("sc-refresh").addEventListener("click", () => load());
 }

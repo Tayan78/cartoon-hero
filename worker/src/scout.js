@@ -8,6 +8,8 @@ const MEM_MAX = 5000;
 // (DAILY_WRITE_BUDGET, kontrolleras högst var 10:e minut). Når någon av dem pausas
 // skrivningen till nästa dygn (UTC); bevakningen påverkas aldrig.
 export const SCOUT_DAILY_MAX = 5000;
+// Rubrik och bild i granskningen: högst så många Tradera-anrop per dygn (UTC).
+export const PREVIEW_DAILY_MAX = 500;
 const BUDGET_CHECK_MS = 10 * 60 * 1000;
 
 const pick = (obj, key) => obj?.[key] ?? obj?.[key[0].toUpperCase() + key.slice(1)];
@@ -133,7 +135,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 }
 
 // ---------- Data-API (/data/scout) ----------
-export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report"];
+export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview"];
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
 // de nya namnen tas emot som alias.
@@ -245,6 +247,20 @@ export async function scout(env, body = {}, now = Date.now()) {
     const { results } = await db.prepare("SELECT * FROM scout_hits WHERE id = ?1").bind(id).all();
     if (!results[0]) throw new Error("Annonsen finns inte i försöket");
     return { row: reviewRow(results[0]) };
+  }
+
+  // scout_preview: reserverar Tradera-anrop för rubrik och bild (lib/scoutpreview.js hämtar).
+  // Bara annonser som finns i försöket, och aldrig över dygnstaket (allt eller inget, atomiskt).
+  if (op === "scout_preview") {
+    const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(Number))].filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 10);
+    if (!ids.length) return { ids: [], capped: false };
+    const { results: known } = await db.prepare(`SELECT id FROM scout_hits WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(", ")})`).bind(...ids).all();
+    if (!known.length) return { ids: [], capped: false };
+    const { results: ok } = await db.prepare(
+      `INSERT INTO usage (day, api, count) VALUES (?1, 'scout_preview', ?2)
+       ON CONFLICT(day, api) DO UPDATE SET count = usage.count + excluded.count WHERE usage.count + excluded.count <= ?3 RETURNING count`,
+    ).bind(new Date(now).toISOString().slice(0, 10), known.length, PREVIEW_DAILY_MAX).all();
+    return ok.length ? { ids: known.map((r) => r.id), capped: false } : { ids: [], capped: true };
   }
 
   // scout_report: underlaget till mätningen (observerade antal, inga skattningar).
