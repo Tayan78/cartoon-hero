@@ -257,3 +257,6 @@ bilden för att förstora den. Avslutade och borttagna annonser märks ut.
 **Licens:** användarpolicyn (api.tradera.com/llms.txt, "Allowed examples") tillåter
 "Search and discovery experiences". Licensavtalets fulltext (api.tradera.com/licenses/api)
 visas bara med JavaScript och har inte kunnat läsas härifrån.
+
+**Senaste körning** visas överst i vyn: när bevakningen senast fick svar från Tradera (normalt
+var 30:e sekund). Den uppdateras varje minut medan vyn är öppen och blir röd efter 3 minuter.

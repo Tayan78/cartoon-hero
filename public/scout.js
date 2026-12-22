@@ -127,8 +127,41 @@ function render() {
   for (const b of document.querySelectorAll("#sc-order .chip")) b.classList.toggle("on", b.dataset.order === order);
 }
 
+// När bevakningen senast sökte på Tradera (normalt var 30:e sekund; efter 3 min varnar vi).
+function runLine(s) {
+  const at = Date.parse(s.last_poll ?? "");
+  if (!Number.isFinite(at)) return { text: "Senaste körning: okänd", stale: true };
+  const t = new Date(at);
+  const min = Math.max(0, Math.floor((Date.now() - at) / 60000));
+  const today = t.toDateString() === new Date().toDateString();
+  const clock = t.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
+  const ago = min < 1 ? "nyss" : min < 60 ? `${min} min sedan` : min < 2880 ? `${Math.floor(min / 60)} h sedan` : `${Math.floor(min / 1440)} dagar sedan`;
+  return { text: `Senaste körning: ${today ? "" : `${t.toLocaleDateString("sv-SE")} `}${clock} (${ago})${s.paused ? " · pausad" : ""}`, stale: min >= 3 };
+}
+
+let statusTimer = null;
+let lastStatus = null;
+function showRun() {
+  if (!lastStatus) return;
+  const run = runLine(lastStatus);
+  $("sc-run").textContent = run.text;
+  $("sc-run").classList.toggle("stale", run.stale);
+  $("sc-run").hidden = false;
+}
+// Uppdateras varje minut så länge vyn är öppen.
+function keepFresh() {
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(async () => {
+    if ($("view-scout").hidden) return;
+    if (!document.hidden) await loadStatus().catch(showRun); // utan täckning: tiden räknas ändå upp
+    keepFresh();
+  }, 60000);
+}
+
 async function loadStatus() {
-  const s = await d.api({ op: "scout_status" });
+  const s = await d.api({ op: "scout_status", watcher: true });
+  lastStatus = s;
+  showRun();
   $("sc-status").textContent = s.hits
     ? `${s.hits} annonser sedda sedan ${String(s.since ?? "").slice(0, 10)} · ${s.to_review} att granska${s.enabled ? "" : " · bevakningen är avstängd"}`
     : s.enabled
@@ -193,6 +226,7 @@ async function setLabel(id, label) {
 
 export function openScout() {
   load();
+  keepFresh();
   if ($("sc-follow-fold").open) loadFollowup();
 }
 
@@ -225,6 +259,10 @@ export function setupScout({ api }) {
       return paint(id);
     }
     if (e.target.closest("[data-unlabel]")) return setLabel(id, null);
+  });
+  // Tillbaka till appen: visa en färsk tid direkt.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !$("view-scout").hidden) loadStatus().catch(showRun);
   });
   $("sc-refresh").addEventListener("click", () => load());
 }

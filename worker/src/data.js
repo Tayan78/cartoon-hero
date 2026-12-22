@@ -293,6 +293,10 @@ export async function handleData(request, env, path, extra = {}) {
     if (path === "/data/figrefs") return Response.json({ ok: true, ...(await figrefs(env.DB, body)) });
     if (path === "/data/catalog") return Response.json({ ok: true, ...(await catalog(env, body)) });
     if (path === "/data/campaigns") return Response.json({ ok: true, ...(await campaigns(env.DB, body)) });
+    if (path === "/data/scout" && body.op === "scout_status" && body.watcher) {
+      const [s, w] = await Promise.all([scout(env, body), extra.status?.()]);
+      return Response.json({ ok: true, ...s, last_poll: w?.stats?.last_poll ?? null, paused: Boolean(w?.paused) });
+    }
     if (path === "/data/scout") return Response.json({ ok: true, ...(await scout(env, body)) });
     if (path === "/data/vinted") return Response.json({ ok: true, ...(await vinted(env, body)) });
     if (path === "/data/pricestep") return Response.json({ ok: true, ...(await pricestep(env.DB, body)) });

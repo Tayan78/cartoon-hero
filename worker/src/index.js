@@ -28,6 +28,11 @@ export default {
       const status = await watcher(env).fetch("https://watcher/status").then((r) => r.json()).catch(() => null);
       return handleData(request, env, url.pathname, { watcher: status });
     }
+    if (url.pathname === "/data/scout") {
+      // Inköparen visar när bevakningen senast sökte (hämtas bara när vyn ber om det).
+      const status = () => watcher(env).fetch("https://watcher/status").then((r) => r.json()).catch(() => null);
+      return handleData(request, env, url.pathname, { status });
+    }
     if (url.pathname.startsWith("/data/")) return handleData(request, env, url.pathname);
     return watcher(env).fetch(`https://watcher${url.pathname}${url.search}`);
   },

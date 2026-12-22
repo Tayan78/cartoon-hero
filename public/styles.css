@@ -947,6 +947,9 @@ body[data-view="home"] > .top { display: none; }
 .sc-top a { font-weight: 600; }
 .sc-format { font-size: 13px; color: var(--muted); }
 .sc-control { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.sc-info > span { display: block; }
+.sc-info > span[hidden] { display: none; }
+.sc-info .stale { color: var(--red); }
 .sc-preview { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; margin-top: 8px; min-height: 96px; }
 .sc-preview .sc-title { flex: 1 1 140px; min-width: 0; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .sc-preview .sc-title.muted { font-weight: 400; }

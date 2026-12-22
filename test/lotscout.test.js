@@ -9,6 +9,7 @@ import { getNiche } from "../lib/niches.js";
 import { WATCH_NICHES, candidateReason, candidates } from "../worker/src/watch.js";
 import { scoutPreview } from "../lib/scoutpreview.js";
 import { PREVIEW_DAILY_MAX, recordPage, scout, SCOUT_DAILY_MAX, scoutPoll, scoutRow } from "../worker/src/scout.js";
+import { handleData } from "../worker/src/data.js";
 import { fakeD1 } from "./helpers/fake-d1.js";
 
 const hit = (o) => ({ id: 760000001, shortDescription: "", itemType: "Auction", buyItNowPrice: 0, maxBid: 0, nextBid: 50, bidCount: 0, endDate: "2026-12-30T20:00:00+01:00", ...o });
@@ -488,4 +489,16 @@ test("Rubrik och bild: dygnstaket överskrids aldrig, även vid samtidiga anrop,
   assert.equal(calls, PREVIEW_DAILY_MAX);
   assert.equal(all.filter((r) => r.capped).length, 10);
   assert.equal((await run(now + 864e5)).capped, false);
+});
+
+test("Senaste körning: bevakningens tid följer med bara när vyn ber om den, och fel stoppar inte vyn", async () => {
+  const env = { DB: fakeD1(), LOT_SCOUT: "1" };
+  let asked = 0;
+  const ask = (body, status) => handleData(new Request("https://w/data/scout", { method: "POST", body: JSON.stringify({ op: "scout_status", ...body }) }), env, "/data/scout", { status }).then((r) => r.json());
+  const ok = async () => (asked++, { paused: false, stats: { last_poll: "2026-12-22T07:19:00.000Z" } });
+  assert.equal("last_poll" in (await ask({}, ok)), false);
+  assert.equal(asked, 0);
+  const r = await ask({ watcher: true }, ok);
+  assert.deepEqual([r.ok, r.enabled, r.last_poll, r.paused], [true, true, "2026-12-22T07:19:00.000Z", false]);
+  assert.equal((await ask({ watcher: true }, async () => null)).last_poll, null);
 });

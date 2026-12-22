@@ -44,6 +44,7 @@ await recordPage(SC_ENV.DB, [
 
 // Rubrik och bild i granskningen: låtsad annonsdetalj, en av annonserna är borttagen.
 const SC_IMG = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='800' height='600'><rect width='800' height='600' fill='%23b08050'/></svg>";
+let scAge = 10000; // sedan senaste körningen
 let scItemCalls = 0;
 const scItem = async (path) => {
   scItemCalls++;
@@ -203,7 +204,7 @@ const handler = async (route) => {
       try {
         const { action, ...rest } = body;
         if (rest.op === "scout_preview") return route.fulfill({ json: { ok: true, ...(await scoutPreview(rest.ids, { reserve: (ids) => scout(SC_ENV, { op: "scout_preview", ids }), get: scItem })) } });
-        return route.fulfill({ json: { ok: true, ...(await scout(SC_ENV, rest)) } });
+        return route.fulfill({ json: { ok: true, ...(await scout(SC_ENV, rest)), ...(rest.watcher ? { last_poll: new Date(Date.now() - scAge).toISOString(), paused: false } : {}) } });
       } catch (err) {
         return route.fulfill({ status: 400, json: { ok: false, error: err.message } });
       }
@@ -1028,9 +1029,16 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (!(await pg.getAttribute("#sc-list .sc-img.big img", "src"))?.endsWith("/l.svg")) fail("bilden går inte att förstora");
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("förstorad bild ger vågrät rullning");
   await pg.click("#sc-list .sc-img");
+  if (!/^Senaste körning: \d\d:\d\d \(nyss\)$|^Senaste körning: \S+ \d\d:\d\d \(nyss\)$/.test(await pg.textContent("#sc-run"))) fail(`senaste körning saknas: ${await pg.textContent("#sc-run")}`);
+  if (/Svara innan|Öppna annonsen och svara/.test(await pg.textContent("#view-scout"))) fail("instruktionstexten finns kvar");
+  scAge = 5 * 60000;
   const scCalls = scItemCalls;
   await pg.click("#sc-refresh");
   await pg.waitForTimeout(500);
+  if (!/5 min sedan/.test(await pg.textContent("#sc-run")) || !(await pg.locator("#sc-run.stale").count())) fail("gammal körning markeras inte");
+  scAge = 10000;
+  await pg.click("#sc-refresh");
+  await pg.waitForTimeout(300);
   if (scItemCalls !== scCalls) fail("rubrik och bild hämtas om fast de redan finns i minnet");
   const first = pg.locator("#sc-list .sc-row").first();
   const before = await first.textContent();
