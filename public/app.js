@@ -2914,6 +2914,7 @@ const RUN_INFO = {
 const USAGE_INFO = [
   { api: "tradera_search", label: "Tradera – sökningar", limit: 10000 },
   { api: "tradera_item", label: "Tradera – annonsdetaljer", limit: 10000 },
+  { api: "scout_preview", label: "  varav bild och rubrik i Inköparen", limit: 500 },
   { api: "tradera_seller", label: "Tradera – säljarnas annonser", limit: 10000 },
   { api: "d1_rows", label: "Databasen – skrivna rader", limit: 1000000 },
   { api: "r2_put", label: "Bilder uppladdade till Cloudflare", limit: 3000 },

@@ -1,6 +1,7 @@
 // Röktest: startar appen i en riktig webbläsare (Chromium via Playwright) med
 // låtsade API-svar och kontrollerar att den startar utan fel och att flikarna
 // och inställningarna går att öppna. Körs i GitHub Actions på varje PR.
+import { scoutPreview } from "../lib/scoutpreview.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +41,15 @@ await recordPage(SC_ENV.DB, [
   { id: 900000002, shortDescription: "Schleich parti 10 st djur", itemType: "PureBuyItNow", buyItNowPrice: 450, endDate: "2026-12-30T20:00:00+01:00" },
   { id: 900000003, shortDescription: "Schleich häst 13773", itemType: "PureBuyItNow", buyItNowPrice: 99, endDate: "2026-12-30T20:00:00+01:00" },
 ]);
+
+// Rubrik och bild i granskningen: låtsad annonsdetalj, en av annonserna är borttagen.
+const SC_IMG = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='800' height='600'><rect width='800' height='600' fill='%23b08050'/></svg>";
+let scItemCalls = 0;
+const scItem = async (path) => {
+  scItemCalls++;
+  if (path.endsWith("900000002")) throw new Error("Tradera 404: Not found");
+  return { shortDescription: "Schleich 6 st hästar <b>och</b> 2 ryttare", thumbnailLink: "https://img.test/t.svg", imageLinks: ["https://img.test/l.svg"], endDate: "2099-01-01T00:00:00Z", status: { ended: false } };
+};
 
 // Prisstegen: egen testdatabas och en låtsad Tradera med fastprisannonser (syntetiska data).
 const psDb = fakeD1();
@@ -192,6 +202,7 @@ const handler = async (route) => {
     if (body.action === "scout") {
       try {
         const { action, ...rest } = body;
+        if (rest.op === "scout_preview") return route.fulfill({ json: { ok: true, ...(await scoutPreview(rest.ids, { reserve: (ids) => scout(SC_ENV, { op: "scout_preview", ids }), get: scItem })) } });
         return route.fulfill({ json: { ok: true, ...(await scout(SC_ENV, rest)) } });
       } catch (err) {
         return route.fulfill({ status: 400, json: { ok: false, error: err.message } });
@@ -1004,12 +1015,26 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   pg.on("pageerror", (e) => errors.push(e.message));
   await pg.route("**/*", handler);
   await pg.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+  await pg.route("https://img.test/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: decodeURIComponent(SC_IMG.split(",")[1]) }));
   await pg.goto("http://app.local/#lots");
   await pg.waitForTimeout(600);
   await pg.waitForSelector("#sc-list .sc-row");
+  await pg.waitForSelector("#sc-list .sc-img img");
+  await pg.waitForFunction(() => !/Hämtar rubrik/.test(document.querySelector("#sc-list").textContent));
+  const all = await pg.textContent("#sc-list");
+  if (!all.includes("Schleich 6 st hästar <b>och</b> 2 ryttare")) fail(`rubriken saknas eller är inte skyddad: ${all}`);
+  if (!/finns inte kvar på Tradera/.test(all)) fail("borttagen annons visas inte som borttagen");
+  await pg.click("#sc-list .sc-img");
+  if (!(await pg.getAttribute("#sc-list .sc-img.big img", "src"))?.endsWith("/l.svg")) fail("bilden går inte att förstora");
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("förstorad bild ger vågrät rullning");
+  await pg.click("#sc-list .sc-img");
+  const scCalls = scItemCalls;
+  await pg.click("#sc-refresh");
+  await pg.waitForTimeout(500);
+  if (scItemCalls !== scCalls) fail("rubrik och bild hämtas om fast de redan finns i minnet");
   const first = pg.locator("#sc-list .sc-row").first();
   const before = await first.textContent();
-  if (/Inköparen:|hästar/.test(before)) fail(`bedömningen syns före märkningen: ${before}`);
+  if (/Inköparen:|Antal i rubriken/.test(before)) fail(`bedömningen syns före märkningen: ${before}`);
   if (!/ledande bud|fast pris|utropspris/.test(before)) fail(`prisets betydelse saknas: ${before}`);
   if (!/Är detta ett parti du skulle vilja köpa till rätt pris\?/.test(before) || !/Relevant/.test(before) || !/Osäker/.test(before)) fail(`granskningsfrågan saknas: ${before}`);
   if (/Kontroll/.test(await pg.textContent("#sc-list"))) fail("kontrollurvalet syns före bedömningen");

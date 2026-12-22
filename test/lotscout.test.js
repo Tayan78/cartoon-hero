@@ -7,7 +7,8 @@ import { scoutAlert, classify, inControlSample, priceInfo, readText } from "../l
 import { LOT, countFigures, isLot, toLot } from "../lib/lots.js";
 import { getNiche } from "../lib/niches.js";
 import { WATCH_NICHES, candidateReason, candidates } from "../worker/src/watch.js";
-import { recordPage, scout, SCOUT_DAILY_MAX, scoutPoll, scoutRow } from "../worker/src/scout.js";
+import { scoutPreview } from "../lib/scoutpreview.js";
+import { PREVIEW_DAILY_MAX, recordPage, scout, SCOUT_DAILY_MAX, scoutPoll, scoutRow } from "../worker/src/scout.js";
 import { fakeD1 } from "./helpers/fake-d1.js";
 
 const hit = (o) => ({ id: 760000001, shortDescription: "", itemType: "Auction", buyItNowPrice: 0, maxBid: 0, nextBid: 50, bidCount: 0, endDate: "2026-12-30T20:00:00+01:00", ...o });
@@ -449,4 +450,42 @@ test("Köp nu utan antal, även bland djur. Filtrera bort smurfar, tillbehör oc
     assert.equal(scoutAlert({ ...item, shortDescription }), null, shortDescription);
   }
   assert.ok(scoutAlert({ ...item, shortDescription: "Schleich 6 hästar med sadlar och ryttare" }));
+});
+
+// ---------- Rubrik och bild ----------
+test("Rubrik och bild: bara annonser i försöket, inget lagras, borttagna och fel skiljs åt", async () => {
+  const db = fakeD1();
+  const env = { DB: db, LOT_SCOUT: "1" };
+  await recordPage(db, [1, 2, 3].map((i) => hit({ id: 767000000 + i, shortDescription: "Schleich 3 st hästar" })));
+  const asked = [];
+  const get = async (path) => {
+    asked.push(path);
+    if (path.endsWith("2")) throw new Error("Tradera 404: Not found");
+    if (path.endsWith("3")) throw new Error("Tradera 500: fel");
+    return { shortDescription: "Unik rubrik", thumbnailLink: "https://img/t.jpg", imageLinks: ["javascript:alert(1)"], endDate: "2020-01-01T00:00:00Z" };
+  };
+  const r = await scoutPreview([767000001, 767000002, 767000003, 999, 767000001, "x"], { get, reserve: (ids) => scout(env, { op: "scout_preview", ids }) });
+  assert.deepEqual(asked.sort(), [1, 2, 3].map((i) => `/v4/items/76700000${i}`));
+  assert.deepEqual(r.previews, [
+    { id: 767000001, title: "Unik rubrik", image: "https://img/t.jpg", image_large: "https://img/t.jpg", ended: true },
+    { id: 767000002, gone: true },
+    { id: 767000003, error: true },
+  ]);
+  assert.equal(JSON.stringify(db.sqlite.prepare("SELECT * FROM scout_hits").all()).includes("Unik rubrik"), false);
+  assert.equal(db.sqlite.prepare("SELECT count FROM usage WHERE api = 'scout_preview'").get().count, 3);
+});
+
+test("Rubrik och bild: dygnstaket överskrids aldrig, även vid samtidiga anrop, och börjar om nästa dygn", async () => {
+  const db = fakeD1();
+  const env = { DB: db, LOT_SCOUT: "1" };
+  const now = Date.parse("2026-12-22T10:00:00Z");
+  const ids = Array.from({ length: 10 }, (_, i) => 768000001 + i);
+  await recordPage(db, ids.map((id) => hit({ id, shortDescription: "Schleich 3 st hästar" })));
+  let calls = 0;
+  const get = async () => (calls++, {});
+  const run = (at) => scoutPreview(ids, { get, reserve: (l) => scout(env, { op: "scout_preview", ids: l }, at) });
+  const all = await Promise.all(Array.from({ length: 60 }, () => run(now)));
+  assert.equal(calls, PREVIEW_DAILY_MAX);
+  assert.equal(all.filter((r) => r.capped).length, 10);
+  assert.equal((await run(now + 864e5)).capped, false);
 });

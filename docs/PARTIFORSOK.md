@@ -237,29 +237,23 @@ som möjligt parti med 6 hästar och 2 ryttare.
   `TRADERA_APP_ID=… TRADERA_APP_KEY=… node scripts/tradera-schema-check.mjs`. Skriptet
   skriver bara fältnamn, typer, antal null och sammanräkningar, inga värden.
 
-## 12. Bild och rubrik i granskningsvyn (utrett, inte byggt)
+## 12. Bild och rubrik i granskningsvyn
 
-Det finns tre tekniska vägar, utan att något lagras:
+När en rad syns på skärmen hämtar appen `GET /v4/items/{id}` via Vercel-funktionen
+(`lib/scoutpreview.js`, åtgärden `scout_preview`) och visar rubrik och miniatyr. Tryck på
+bilden för att förstora den. Avslutade och borttagna annonser märks ut.
 
-| Väg | Hur | Tradera-anrop | Nackdel |
-| --- | --- | --- | --- |
-| a. Bevakningens minne | `search/advanced` ger redan `shortDescription`, `thumbnailLink` och `imageLinks`. Watchern håller rubrik och miniatyrlänk i minnet (Durable Object), och listan hämtar dem därifrån. | 0 | Bara för annonser sedda sedan senaste omstarten av Durable Object. Äldre rader saknar bild. Granskningen behöver ett nytt anrop från data-API:t till Durable Object. |
-| b. Hämtning vid visning | När en rad visas hämtar appen `GET /v4/items/{id}` via Vercel-funktionen (som har nycklarna) och visar rubrik och miniatyr. Svaret hålls bara i telefonens minne. | 1 per rad som visas, cirka 50 per sida. Med några hundra rader per dygn blir det några hundra anrop, av 10 000 per dygn och metod (delas med detaljhämtningen i `lib/detail.js`). | Fungerar även för äldre rader och avslutade annonser. En sida tar 1–3 s extra (anropen kan köras parallellt i små grupper). Nycklarna stannar på servern. |
-| c. Spara rubrik och bildlänk i D1 en kort tid | Lagras med raden och gallras efter till exempel 14 dagar. | 0 | Bryter arbetsorderns krav på minimal lagring utan kopior av text. Kräver ett separat beslut. |
+- **Inget lagras.** Rubrik och bildlänk finns bara i telefonens minne tills appen laddas om.
+  Bilden laddas direkt från Traderas bildserver, ingen kopia hamnar i R2.
+- **Spärr:** högst 500 annonser per dygn (UTC), räknat i `usage` som `scout_preview`. Workern
+  reserverar anropen innan de görs, och bara för annonser som finns i `scout_hits`. Är taket
+  nått visas det i vyn, och granskningen fungerar som vanligt via länken till annonsen.
+  Anropen syns i Drift och delar Traderas gräns på 10 000 med detaljhämtningen.
+- **Skrivningar:** en rad i D1 per hämtning om högst 10 annonser, det vill säga högst 500 per dygn.
+- **Blindheten:** rubrik och bild är underlag för din bedömning. Systemets klassning visas
+  fortfarande först efter märkningen.
+- **Ingen AI** behandlar rubrikerna eller bilderna.
 
-**Bilden** laddas i alla tre fallen direkt från Traderas bildserver via länken i svaret.
-Ingen kopia hamnar i R2 och inga egna bildanrop görs. Appen har ingen CSP som hindrar det.
-
-**Licens:** användarpolicyn (api.tradera.com/llms.txt, "Allowed examples") tillåter uttryckligen
-"Search and discovery experiences". Att visa en aktiv annons med länk till Tradera i en privat
-app ligger inom det. Inget förbjuder att visa aktiva annonsers rubrik och bild, och det som är
-förbjudet gäller inte här: insamling av avslutade annonser för statistik, kategoritotaler,
-AI-träning och automatisk budgivning. Licensavtalets fulltext (api.tradera.com/licenses/api)
-visas bara med JavaScript och har inte kunnat läsas härifrån. Läs igenom avsnitten om visning
-och lagring innan väg b eller c byggs. Ingen AI-behandling av rubrikerna ingår.
-
-**Konsekvens för blindheten:** rubrik och bild hör till underlaget för din bedömning, inte till
-systemets bedömning. Granskningen förblir blind för A, B och kontrollurvalet.
-
-**Rekommendation:** väg b, med hämtning bara för raderna på den aktuella sidan och en spärr på
-till exempel 500 anrop per dygn i `usage`. Ingenting av detta är byggt än.
+**Licens:** användarpolicyn (api.tradera.com/llms.txt, "Allowed examples") tillåter
+"Search and discovery experiences". Licensavtalets fulltext (api.tradera.com/licenses/api)
+visas bara med JavaScript och har inte kunnat läsas härifrån.
