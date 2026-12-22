@@ -1,8 +1,8 @@
 # Blocket och Vinted till Inköparen
 
-Arbetsordern "koppla Blocket och Vinted till Inköparen" levereras i tre PR:er. **PR 1 är en lokal
-testkedja.** Den hämtar ingenting från nätet, skickar inga riktiga notiser och är inte inkopplad i
-appen, workern eller databasen. Traderas bevakning är oförändrad.
+Arbetsordern "koppla Blocket och Vinted till Inköparen" levereras i tre PR:er. PR 1 är den lokala
+testkedjan, PR 2 kopplar in databasen och appen, PR 3 är driften per källa. **Fortfarande hämtas
+ingenting från Blocket eller Vinted, och inga notiser skickas för dem.** Traderas bevakning är oförändrad.
 
 ## Prova
 
@@ -26,9 +26,40 @@ node collector/cli.js list
 
 ## Åtkomst
 
-Blocket kräver skriftligt tillstånd för automatiserad användning, och Vinted förbjuder externa
-verktyg utan tillåtelse. Inget tillstånd är visat. Därför finns ingen kod för nätåtkomst i PR 1
-(ett test bevakar det). Utan tillstånd gäller import och manuella kort. Se även `AFFAR.md`.
+Det finns ingen kod som läser från nätet än; den hör till PR 3. Det här gäller då: ingen inloggning,
+inga sessionskakor, inget kringgående av spärrar och inga dolda API:er. Vid 403, inloggning eller
+verifiering stoppas källan tills någon startar den. Import och manuella kort fungerar alltid.
+
+## I appen (PR 2)
+
+- **Listan** blandar källorna i tidsordning. Filter: Alla källor, Tradera, Blocket, Vinted. Annonser som
+  låg ute redan när en källa startade, eller kom i skuggläge, finns under "Äldre".
+- **Lägg till annons** tar din länk, rubrik och pris. Det fungerar även när källorna är avstängda, och
+  sidan besöks aldrig.
+- **Räknaren på Hem** räknar exakt samma kort som "Att granska".
+- **Drift** visar läge, senaste körning, fel, luckor och varför notiser uteblev, per källa.
+- Appen frågar med `v: 2`. Äldre appar skickar inte `v` och får bara Tradera, som förut.
+
+## Leverans till workern (PR 2)
+
+`POST /external/<källa>` med huvudet `x-source-key`. Högst 150 kort och 256 KiB per del, högst fyra
+delar per körning (`lib/external/batch.js`). Körningen räknas först när alla delar kommit.
+
+| Inställning i Cloudflare | Värde |
+| --- | --- |
+| `SCOUT_BLOCKET`, `SCOUT_VINTED` | `off` (standard), `import`, `shadow` eller `live` |
+| `SCOUT_BLOCKET_KEY`, `SCOUT_VINTED_KEY` | Egen slumpad nyckel per källa, minst 24 tecken |
+
+Utan läge eller nyckel avvisas allt. Nyckeln ger bara rätt att lämna kort för sin egen källa.
+
+- Ändringar, händelser och läget sparas i en transaktion. Ett revisionsnummer hindrar att två samtidiga
+  körningar skriver över varandra.
+- En oförändrad sida skriver ingenting, utom ett livstecken var femte minut.
+- Skrivtak: 2 000 rader per dygn för båda källorna, inom Inköparens gemensamma tak på 5 000.
+  Traderas skrivningar bromsas aldrig av de externa.
+- Rubriker som inte ändrats på 90 dagar tas bort. Pris, märkning och id finns kvar.
+- Migration `0030_scout_external.sql` lägger bara till tabeller. Stäng av genom att sätta läget till
+  `off`; då behålls alla märkningar.
 
 ## Delar
 
@@ -39,9 +70,11 @@ verktyg utan tillåtelse. Inget tillstånd är visat. Därför finns ingen kod f
 | `lib/external/compare.js` | Nytt sedan sist, händelser, kö, märkning, manuella kort |
 | `lib/external/alert.js` | Notisbeslut med skäl, text och utskickskö |
 | `lib/external/view.js` | Vad kortet visar. Bedömningen följer med först efter märkning |
+| `lib/external/batch.js` | Delar upp och kontrollerar en leverans |
+| `worker/src/external.js` | Tar emot, sparar och läser ut externa annonser |
 | `collector/` | HTML-tolkar, sidkontroll, lokal lagring med lås, körning och kommandon |
 
-`lib/external/` saknar beroenden och ska köras i workern i PR 2. HTML-tolkningen (`parse5`) hör till
+`lib/external/` saknar beroenden och körs även i workern. HTML-tolkningen (`parse5`) hör till
 insamlaren och kommer aldrig in i worker-bygget. `lib/lotscout.js` har fått en ny ingång,
 `classifyText(rubrik, text)`. `classify(item)` anropar den och ger samma svar som förut.
 
@@ -81,9 +114,7 @@ insamlaren och kommer aldrig in i worker-bygget. `lib/lotscout.js` har fått en 
 
 ## Kvar
 
-- **PR 2:** D1-tabeller, batchingång med egen skrivbehörighet per källa, gemensam läsmodell, kort i
-  appen, filter, räknare och Drift. `collector/store.js` ersätts då av D1.
-- **PR 3:** körprocess per källa, extrasidor vid lucka, backoff, budget och riktig notiskö. Kräver
-  medgiven åtkomst och ett separat beslut.
+- **PR 3:** nätläsning och körprocess per källa, extrasidor vid lucka, backoff och notiskö (tabellen
+  för utskick kommer då). Startas i skuggläge, en källa i taget och Blocket först.
 - Tolkarna är bara testade mot syntetiska sidor byggda efter arbetsorderns beskrivning. De måste
   prövas mot en tillåten verklig sida innan någon källa används skarpt.

@@ -2,6 +2,7 @@
 // /status, /test, /pause, /resume (med ?token=APP_TOKEN) går till bevakningen och
 // /data/... till databasen (D1). /go/<id> är Finlandssajtens köpknapp och /hit dess besöksräknare (öppna, se go.js och hit.js).
 import { handleData } from "./data.js";
+import { handleExternal } from "./external.js";
 import { handleGo } from "./go.js";
 import { handleHit } from "./hit.js";
 
@@ -21,6 +22,8 @@ export default {
     if (url.pathname.startsWith("/go/")) return handleGo(env, url, request);
     // Lelutallis besöksräknare: öppen, bara summor (se hit.js).
     if (url.pathname === "/hit") return handleHit(request, env, url);
+    // Insamlaren för Blocket och Vinted: egen nyckel per källa, bara rätt att lämna kort.
+    if (url.pathname.startsWith("/external/")) return handleExternal(request, env, url);
     const token = url.searchParams.get("token") ?? request.headers.get("x-app-token");
     if (!env.APP_TOKEN || token !== env.APP_TOKEN) return new Response("Fel token", { status: 401 });
     if (url.pathname === "/data/dashboard") {

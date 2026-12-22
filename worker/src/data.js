@@ -16,6 +16,8 @@ import { traderaGet } from "../../lib/tradera.js";
 import { campaigns } from "./campaigns.js";
 import { pricestep } from "./pricestep.js";
 import { vinted } from "./vinted.js";
+import { externalStatus } from "./external.js";
+import { DAILY_WRITE_BUDGET } from "./limits.js";
 import { scout } from "./scout.js";
 import { catalog } from "./catalog.js";
 import { figrefs } from "./figrefs.js";
@@ -132,7 +134,7 @@ const written = (results) => [].concat(results).reduce((sum, r) => sum + rowsWri
 // Skrivbudget per dygn (UTC, som Cloudflare räknar): stora skrivningar (annonser,
 // kopplingar, kategorier) stoppas innan gratisgränsen nås. Små skrivningar
 // (körningar, inköp, ditt konto, räknare) går alltid igenom.
-export const DAILY_WRITE_BUDGET = 1_000_000; // Workers Paid: 50 milj. per månad – spärren skyddar mot loopar
+export { DAILY_WRITE_BUDGET };
 export async function writtenToday(db, now = Date.now()) {
   const day = new Date(now).toISOString().slice(0, 10);
   const { results } = await db.prepare("SELECT count FROM usage WHERE day = ?1 AND api = 'd1_rows'").bind(day).all();
@@ -273,7 +275,7 @@ export async function handleData(request, env, path, extra = {}) {
   if (!env.DB) return Response.json({ ok: false, error: "Databasen (DB) är inte kopplad" }, { status: 500 });
   try {
     if (path === "/data/status") return Response.json({ ok: true, ...(await dbStatus(env.DB)) });
-    if (path === "/data/dashboard") return Response.json({ ok: true, ...(await dashboard(env.DB)), watcher: extra.watcher ?? null });
+    if (path === "/data/dashboard") return Response.json({ ok: true, ...(await dashboard(env.DB)), watcher: extra.watcher ?? null, external: await externalStatus(env).catch((err) => ({ error: String(err?.message ?? err) })) });
     if (request.method !== "POST") return Response.json({ ok: false, error: "POST krävs" }, { status: 405 });
     const body = await request.json();
     if (path === "/data/query") return Response.json({ ok: true, ...(await queryListings(env.DB, body)) });
