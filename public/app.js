@@ -2063,7 +2063,7 @@ async function refreshScoutBadge() {
     button.removeAttribute("aria-label");
   };
   try {
-    const { to_review: count } = await marketApi({ action: "scout", op: "scout_status" });
+    const { to_review: count } = await marketApi({ action: "scout", op: "scout_status", v: 2 });
     if (version !== badgeVersion) return;
     if (!Number.isSafeInteger(count) || count <= 0) return clear();
     badge.textContent = count > 99 ? "99+" : String(count);
@@ -3064,6 +3064,39 @@ function dailySeries(rows, days = 30) {
   });
 }
 
+// Drift: ett kort per extern källa i Inköparen (docs/EXTERNA-KALLOR.md).
+const EXT_MODE = { off: "Avstängd", import: "Import", shadow: "Skugga (syns inte i kön)", live: "Igång" };
+const EXT_ERROR = { tom_sida: "sidan var tom", nekad: "källan nekade", for_manga_anrop: "för många anrop", timeout: "svarade inte i tid", lasfel: "gick inte att läsa", verifiering_eller_inloggning: "krävde verifiering eller inloggning", fel_adress: "fel adress", fel_sortering: "fel sortering", fel_filter: "fel filter", pris_bortfall: "priser saknades" };
+const EXT_BLOCK = { notiser_av: "notiser avstängda", over_tak: "över pristaket", ej_tydlig: "inte tydligt parti", uppsamlad: "uppsamlad", betald_placering: "betald placering", lage_shadow: "skuggläge", lage_import: "import", timtak: "timtaket nått", tak_noll: "pristak 0" };
+function externalCards(ext) {
+  const card = (label, text) => {
+    const c = Object.assign(document.createElement("div"), { className: "metric wide ops-run" });
+    c.append(Object.assign(document.createElement("span"), { className: "metric-label", textContent: label }), Object.assign(document.createElement("span"), { className: "metric-note", textContent: text }));
+    return c;
+  };
+  if (!ext) return [];
+  if (ext.error) return [card("Blocket och Vinted", `Kunde inte läsas: ${ext.error}`)];
+  return ext.sources.map((x) => {
+    const r = x.last_run ?? {};
+    const parts = [EXT_MODE[x.mode] ?? x.mode];
+    if (x.stale) parts.push("⚠️ Föråldrad");
+    if (x.last_complete) parts.push(`senast klar ${ago(x.last_complete)}`);
+    if (x.last_attempt && x.last_attempt !== x.last_complete) parts.push(`senaste försök ${ago(x.last_attempt)}`);
+    if (x.last_error) parts.push(`fel: ${EXT_ERROR[x.last_error.reason] ?? x.last_error.reason}${x.error_since ? ` sedan ${fmtTime(x.error_since)}` : ""}`);
+    if (x.last_run) parts.push(`${nf(r.unique)} annonser senast, ${nf(r.duplicates)} dubbletter${r.price_missing != null ? `, ${nf(r.price_missing)} utan pris` : ""}`);
+    if (x.gap) parts.push("möjlig lucka");
+    parts.push(`${nf(x.open)} att granska`);
+    if (x.manual) parts.push(`${nf(x.manual)} manuella`);
+    if (x.today) {
+      parts.push(`${nf(x.today.new)} nya i dag`);
+      const b = Object.entries(x.today.blocked).map(([k, n]) => `${EXT_BLOCK[k] ?? k} ${n}`);
+      if (b.length) parts.push(`ingen notis: ${b.join(", ")}`);
+    }
+    parts.push(`${nf(ext.budget.used)} av ${nf(ext.budget.max)} databasrader i dag (båda källorna)`);
+    return card(`Inköparen · ${x.name}`, parts.join(" · "));
+  });
+}
+
 function renderOps(d) {
   $("o-health").replaceChildren(
     ...opsHealth(d).map(([level, text]) => {
@@ -3104,7 +3137,7 @@ function renderOps(d) {
         : "Svarar inte.",
     }),
   );
-  $("o-runs").replaceChildren(...runCards, wc);
+  $("o-runs").replaceChildren(...runCards, wc, ...externalCards(d.external));
 
   // Anrop i dag (mot gränsen) + summa senaste 7 dagarna.
   const today = new Date().toISOString().slice(0, 10);

@@ -6,11 +6,18 @@ export const FORMAT_TEXT = { auktion: "Auktion", auktion_kop_nu: "Auktion med K�
 // Granskningsfrågan och svaren. Koderna i databasen är oförändrade (rakna, ointressant, oklar).
 export const QUESTION = "Är detta ett parti du skulle vilja köpa till rätt pris?";
 export const LABEL_TEXT = { rakna: "Relevant", ointressant: "Irrelevant", oklar: "Osäker" };
+// Blocket och Vinted: en bra affär som redan var såld är inte ett dåligt fynd.
+const EXTERNAL_LABELS = { ...LABEL_TEXT, redan_sald: "Redan såld när jag öppnade" };
+const TIER_TEXT = { granska_forst: "Granska först", kolla_bild: "Kolla bild", lag: "Låg prioritet" };
+const isTradera = (r) => (r.source ?? "tradera") === "tradera";
+// En server som inte är uppdaterad än svarar utan källa: då är allt Tradera.
+const withKey = (r) => ({ ...r, source: r.source ?? "tradera", key: r.key ?? `tradera:${r.id}` });
 const GROUP_TEXT = { parti: "Möjligt häst-/ryttarparti", oklart: "Oklart", enstaka: "Enstaka produkt", tillbehor: "Bara tillbehör", irrelevant: "Irrelevant" };
 const COUNT_TEXT = { horses: "hästar", riders: "ryttare", accessories: "tillbehör", figures: "figurer", parts: "delar", unspecified: "ospecificerat" };
 
 let d = null; // { api }
 let filter = "open";
+let source = "all";
 let order = "newest";
 let rows = [];
 let next = null; // markör till nästa sida
@@ -39,7 +46,7 @@ function previewHtml(r) {
 }
 
 function paint(id) {
-  const box = document.querySelector(`#sc-list .sc-row[data-id="${id}"] .sc-preview`);
+  const box = document.querySelector(`#sc-list .sc-row[data-key="tradera:${id}"] .sc-preview`);
   if (box) box.innerHTML = previewHtml({ id });
 }
 
@@ -67,16 +74,16 @@ async function fetchPreviews() {
     asking.delete(id);
     if (!previews.has(id) && !capped) previews.set(id, { error: true });
   }
-  if (capped) rows.forEach((r) => paint(r.id));
+  if (capped) rows.filter(isTradera).forEach((r) => paint(r.id));
   else ids.forEach(paint);
 }
 
 function observe() {
   seen?.disconnect();
   seen = new IntersectionObserver((entries) => {
-    for (const e of entries) if (e.isIntersecting) want(Number(e.target.dataset.id));
+    for (const e of entries) if (e.isIntersecting) want(Number(e.target.dataset.key.split(":")[1]));
   }, { rootMargin: "300px 0px" });
-  for (const li of document.querySelectorAll("#sc-list .sc-row")) seen.observe(li);
+  for (const li of document.querySelectorAll('#sc-list .sc-row[data-key^="tradera:"]')) seen.observe(li);
 }
 
 const kr = (n) => (n == null ? "–" : `${Math.round(n).toLocaleString("sv-SE")} kr`);
@@ -97,21 +104,54 @@ function verdict(r) {
     <p><b>Inköparen:</b> ${esc(GROUP_TEXT[r.b_group] ?? r.b_group)} <span class="muted">(${esc((r.b_reasons ?? []).join(", "))})</span></p>
     ${counts ? `<p><b>Antal i rubriken:</b> ${esc(counts)}${r.ambiguous ? " – osäkert" : ""}</p>` : `<p class="muted">Inget antal i rubriken.</p>`}
     ${r.model_numbers?.length ? `<p class="muted">Modellnummer: ${esc(r.model_numbers.join(", "))}</p>` : ""}
-    <button type="button" class="link" data-unlabel="${r.id}">Ångra märkningen</button> <span class="muted">(en ny märkning är inte längre blind)</span>
+    <button type="button" class="link" data-unlabel>Ångra märkningen</button> <span class="muted">(en ny märkning är inte längre blind)</span>
   </div>`;
 }
 
-function rowHtml(r) {
-  return `<li class="sc-row" data-id="${r.id}">
+const labelButtons = (texts) => `<p class="sc-q">${QUESTION}</p><div class="sc-labels" role="group" aria-label="${QUESTION}">
+      ${Object.entries(texts).map(([k, t]) => `<button type="button" class="chip" data-label="${k}">${t}</button>`).join("")}
+    </div>`;
+
+function clockText(iso) {
+  const t = new Date(iso);
+  const time = t.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
+  return t.toDateString() === new Date().toDateString() ? time : `${t.toLocaleDateString("sv-SE", { day: "numeric", month: "short" })} ${time}`;
+}
+
+// Kort från Blocket och Vinted. Inga anrop görs för dem; rubriken följer med i svaret.
+function externalHtml(r) {
+  const s = r.system;
+  const counts = Object.entries(s?.counts ?? {}).map(([k, v]) => `${v} ${COUNT_TEXT[k] ?? k}`).join(", ");
+  return `<li class="sc-row" data-key="${esc(r.key)}">
     <div class="sc-top">
+      <span class="sc-source">${esc(r.source_name)}</span>
+      <span class="sc-format">${r.manual ? "Manuell" : `Upptäckt ${esc(clockText(r.first_seen))}`}${r.promoted ? " · Betald placering" : ""}</span>
+    </div>
+    <p class="sc-title sc-ext-title">${r.title ? esc(r.title) : `<span class="muted">Rubriken är borttagen efter lång tid.</span>`}</p>
+    <p class="sc-price"><b>${esc(r.price_text)}</b>${r.cost_text ? ` <span class="muted">${esc(r.cost_text)}</span>` : ""}</p>
+    <p class="sc-open"><a href="${esc(r.url)}" target="_blank" rel="noopener">Öppna på ${esc(r.source_name)}</a></p>
+    ${r.label ? "" : labelButtons(EXTERNAL_LABELS)}
+    ${s ? `<div class="sc-verdict">
+      <p><b>Din bedömning:</b> ${esc(EXTERNAL_LABELS[r.label] ?? r.label)}</p>
+      <p><b>Inköparen:</b> ${esc(TIER_TEXT[s.tier] ?? s.tier)} <span class="muted">(${esc((s.reasons ?? []).join(", "))})</span></p>
+      ${counts ? `<p><b>Antal i rubriken:</b> ${esc(counts)}${s.ambiguous ? " – osäkert" : ""}</p>` : `<p class="muted">Inget antal i rubriken.</p>`}
+      ${s.quick_gross_text ? `<p class="muted">${esc(s.quick_gross_text)}</p>` : ""}
+      <button type="button" class="link" data-unlabel>Ångra märkningen</button> <span class="muted">(en ny märkning är inte längre blind)</span>
+    </div>` : ""}
+  </li>`;
+}
+
+function rowHtml(r) {
+  if (!isTradera(r)) return externalHtml(r);
+  return `<li class="sc-row" data-key="${esc(r.key)}">
+    <div class="sc-top">
+      <span class="sc-source">Tradera</span>
       <a href="${esc(r.url)}" target="_blank" rel="noopener">Annons ${r.id}</a>
       <span class="sc-format">${esc(FORMAT_TEXT[r.format] ?? r.format)}</span>
     </div>
     <div class="sc-preview">${previewHtml(r)}</div>
     <p class="sc-price">${priceLine(r)}</p>
-    ${r.label ? "" : `<p class="sc-q">${QUESTION}</p><div class="sc-labels" role="group" aria-label="${QUESTION}">
-      ${Object.entries(LABEL_TEXT).map(([k, t]) => `<button type="button" class="chip" data-label="${k}">${t}</button>`).join("")}
-    </div>`}
+    ${r.label ? "" : labelButtons(LABEL_TEXT)}
     ${verdict(r)}
   </li>`;
 }
@@ -124,19 +164,20 @@ function render() {
   $("sc-more").hidden = !next;
   $("sc-count").textContent = total ? `Visar ${rows.length} av ${total}` : "";
   for (const b of document.querySelectorAll("#sc-filter .chip")) b.classList.toggle("on", b.dataset.filter === filter);
+  for (const b of document.querySelectorAll("#sc-source .chip")) b.classList.toggle("on", b.dataset.source === source);
   for (const b of document.querySelectorAll("#sc-order .chip")) b.classList.toggle("on", b.dataset.order === order);
 }
 
 // När bevakningen senast sökte på Tradera (normalt var 30:e sekund; efter 3 min varnar vi).
 function runLine(s) {
   const at = Date.parse(s.last_poll ?? "");
-  if (!Number.isFinite(at)) return { text: "Senaste körning: okänd", stale: true };
+  if (!Number.isFinite(at)) return { text: "Tradera, senaste körning: okänd", stale: true };
   const t = new Date(at);
   const min = Math.max(0, Math.floor((Date.now() - at) / 60000));
   const today = t.toDateString() === new Date().toDateString();
   const clock = t.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
   const ago = min < 1 ? "nyss" : min < 60 ? `${min} min sedan` : min < 2880 ? `${Math.floor(min / 60)} h sedan` : `${Math.floor(min / 1440)} dagar sedan`;
-  return { text: `Senaste körning: ${today ? "" : `${t.toLocaleDateString("sv-SE")} `}${clock} (${ago})${s.paused ? " · pausad" : ""}`, stale: min >= 3 };
+  return { text: `Tradera, senaste körning: ${today ? "" : `${t.toLocaleDateString("sv-SE")} `}${clock} (${ago})${s.paused ? " · pausad" : ""}`, stale: min >= 3 };
 }
 
 let statusTimer = null;
@@ -159,21 +200,27 @@ function keepFresh() {
 }
 
 async function loadStatus() {
-  const s = await d.api({ op: "scout_status", watcher: true });
+  const s = await d.api({ op: "scout_status", v: 2, watcher: true });
   lastStatus = s;
   showRun();
   $("sc-status").textContent = s.hits
-    ? `${s.hits} annonser sedda sedan ${String(s.since ?? "").slice(0, 10)} · ${s.to_review} att granska${s.enabled ? "" : " · bevakningen är avstängd"}`
+    ? `${s.hits} annonser sedda på Tradera sedan ${String(s.since ?? "").slice(0, 10)} · ${s.to_review} att granska${s.enabled ? "" : " · bevakningen är avstängd"}`
     : s.enabled
       ? "Bevakningen är på men har inte sett några annonser än."
       : "Bevakningen är avstängd.";
+  const ext = s.external?.sources ?? [];
+  $("sc-external").textContent = s.external?.external_error ? "Blocket och Vinted kunde inte läsas." : ext.map((x) => `${x.name}: ${x.mode === "off" ? "avstängd" : x.last_complete ? `senast ${clockText(x.last_complete)}` : "ingen körning än"}${x.mode !== "off" && x.last_error ? " (fel)" : ""}`).join(" · ");
+  // Annonser som redan låg ute när en källa startade ligger utanför kön.
+  document.querySelector('#sc-filter [data-filter="older"]').hidden = !ext.some((x) => x.older) && filter !== "older";
   return s;
 }
 
 // Första sidan (more = false) eller nästa sida efter markören. Äldst först gör att äldre
 // omärkta annonser inte blir liggande när inflödet är stort.
+let loadVersion = 0;
 async function load(more = false) {
   $("sc-msg").textContent = "";
+  const version = ++loadVersion;
   if (!more) {
     // Ny laddning: försök igen med det som inte gick att hämta.
     capped = false;
@@ -181,8 +228,10 @@ async function load(more = false) {
   }
   try {
     if (!more) await loadStatus();
-    const r = await d.api({ op: "scout_list", filter, order, limit: PAGE, after: more ? next : null });
-    rows = more ? [...rows, ...(r.rows ?? []).filter((x) => !rows.some((y) => y.id === x.id))] : (r.rows ?? []);
+    const r = await d.api({ op: "scout_list", v: 2, source, filter, order, limit: PAGE, after: more ? next : null });
+    if (version !== loadVersion) return; // ett nyare filter har valts under tiden
+    const got = (r.rows ?? []).map(withKey);
+    rows = more ? [...rows, ...got.filter((x) => !rows.some((y) => y.key === x.key))] : got;
     next = r.next ?? null;
     total = r.total ?? rows.length;
     render();
@@ -210,17 +259,36 @@ async function loadFollowup() {
   }
 }
 
-async function setLabel(id, label) {
-  const i = rows.findIndex((r) => r.id === id);
-  if (i < 0) return;
+async function setLabel(key, label) {
+  const old = rows.find((r) => r.key === key);
+  if (!old) return;
   $("sc-msg").textContent = "";
   try {
-    const r = await d.api({ op: "scout_label", id, label });
-    rows[i] = r.row;
+    const r = await d.api({ op: "scout_label", v: 2, key, label, ...(isTradera(old) ? { id: old.id } : {}) });
+    rows = rows.map((x) => (x.key === key ? withKey(r.row) : x));
     render();
     loadStatus().catch(() => {});
   } catch (err) {
     $("sc-msg").textContent = `Märkningen sparades inte: ${err.message}`;
+  }
+}
+
+// Lägg till en annons själv. Sidan besöks inte; rubrik och pris är det du skriver.
+async function addManual(e) {
+  e.preventDefault();
+  const msg = $("sc-add-msg");
+  const button = $("sc-add-save");
+  button.disabled = true;
+  msg.textContent = "";
+  try {
+    const r = await d.api({ op: "scout_add", v: 2, url: $("sc-add-url").value.trim(), title: $("sc-add-title").value.trim(), price: $("sc-add-price").value.trim() });
+    $("sc-add").reset();
+    msg.textContent = r.existed ? "Annonsen fanns redan i Inköparen." : "Tillagd.";
+    load();
+  } catch (err) {
+    msg.textContent = `Annonsen sparades inte: ${err.message}`;
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -238,6 +306,13 @@ export function setupScout({ api }) {
     filter = b.dataset.filter;
     load();
   });
+  $("sc-source").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-source]");
+    if (!b) return;
+    source = b.dataset.source;
+    load();
+  });
+  $("sc-add").addEventListener("submit", addManual);
   $("sc-order").addEventListener("click", (e) => {
     const b = e.target.closest("[data-order]");
     if (!b) return;
@@ -251,14 +326,15 @@ export function setupScout({ api }) {
   $("sc-list").addEventListener("click", (e) => {
     const li = e.target.closest(".sc-row");
     if (!li) return;
-    const id = Number(li.dataset.id);
+    const { key } = li.dataset;
+    const id = Number(key.split(":")[1]); // bara Tradera har bilder att förstora
     const lb = e.target.closest("[data-label]");
-    if (lb) return setLabel(id, lb.dataset.label);
+    if (lb) return setLabel(key, lb.dataset.label);
     if (e.target.closest("[data-zoom]")) {
       large.has(id) ? large.delete(id) : large.add(id);
       return paint(id);
     }
-    if (e.target.closest("[data-unlabel]")) return setLabel(id, null);
+    if (e.target.closest("[data-unlabel]")) return setLabel(key, null);
   });
   // Tillbaka till appen: visa en färsk tid direkt.
   document.addEventListener("visibilitychange", () => {

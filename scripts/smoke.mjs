@@ -16,6 +16,11 @@ import { books } from "../worker/src/books.js";
 import { pricestep } from "../worker/src/pricestep.js";
 import { vinted } from "../worker/src/vinted.js";
 import { recordPage, scout } from "../worker/src/scout.js";
+import { externalStatus, ingest } from "../worker/src/external.js";
+import { dashboard } from "../worker/src/monitor.js";
+import { toBatches } from "../lib/external/batch.js";
+import { readPage } from "../collector/read.js";
+import { BLOCKET_URL, blocketPage } from "../test/fixtures/external/build.js";
 import { readFileSync } from "node:fs";
 import { applyChanges, reconcile, simulate, undoChange } from "../lib/pricestep-run.js";
 const SHOT_STYLE = "#tabbar, .ps-actions, .vt-foot { position: static !important; }";
@@ -185,6 +190,7 @@ const handler = async (route) => {
       return route.fulfill({ json: { ok: true, ...(await books(lagerDb, rest, globalThis.HOME_NOW)) } });
     }
     if (body.action === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ json: { ok: true, own_auth: { connected: true, expires: "2026-01-01T00:00:00Z", synced_at: "2026-01-01T00:00:00Z" } } });
+    if (body.action === "dashboard" && globalThis.EXT_STATUS) return route.fulfill({ json: { ok: true, ...(await dashboard(SC_ENV.DB)), watcher: null, external: globalThis.EXT_STATUS } });
     if (body.action === "inventory" && body.op === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ status: 503, json: { ok: false, error: "D1 överbelastad" } });
     // Verksamheten: startlager och en kostnad med kvitto.
     if (body.action === "books" && body.op === "overview") {
@@ -1029,7 +1035,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (!(await pg.getAttribute("#sc-list .sc-img.big img", "src"))?.endsWith("/l.svg")) fail("bilden går inte att förstora");
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("förstorad bild ger vågrät rullning");
   await pg.click("#sc-list .sc-img");
-  if (!/^Senaste körning: \d\d:\d\d \(nyss\)$|^Senaste körning: \S+ \d\d:\d\d \(nyss\)$/.test(await pg.textContent("#sc-run"))) fail(`senaste körning saknas: ${await pg.textContent("#sc-run")}`);
+  if (!/^Tradera, senaste körning: (\S+ )?\d\d:\d\d \(nyss\)$/.test(await pg.textContent("#sc-run"))) fail(`senaste körning saknas: ${await pg.textContent("#sc-run")}`);
   if (/Svara innan|Öppna annonsen och svara/.test(await pg.textContent("#view-scout"))) fail("instruktionstexten finns kvar");
   scAge = 5 * 60000;
   const scCalls = scItemCalls;
@@ -1047,10 +1053,10 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (!/Är detta ett parti du skulle vilja köpa till rätt pris\?/.test(before) || !/Relevant/.test(before) || !/Osäker/.test(before)) fail(`granskningsfrågan saknas: ${before}`);
   if (/Kontroll/.test(await pg.textContent("#sc-list"))) fail("kontrollurvalet syns före bedömningen");
   if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC, fullPage: true, style: SHOT_STYLE });
-  const id = Number(await first.getAttribute("data-id"));
+  const id = Number((await first.getAttribute("data-key")).split(":")[1]);
   await first.locator('[data-label="rakna"]').click();
-  await pg.waitForSelector(`.sc-row[data-id="${id}"] .sc-verdict`);
-  const after = await pg.textContent(`.sc-row[data-id="${id}"]`);
+  await pg.waitForSelector(`.sc-row[data-key="tradera:${id}"] .sc-verdict`);
+  const after = await pg.textContent(`.sc-row[data-key="tradera:${id}"]`);
   if (!/Inköparen:/.test(after)) fail(`bedömningen visas inte efter märkningen: ${after}`);
   const lab = SC_ENV.DB.sqlite.prepare("SELECT label FROM scout_hits WHERE id = ?").get(id);
   if (lab?.label !== "rakna") fail("märkningen sparades inte");
@@ -1058,7 +1064,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   // Äldst först och uppföljningen.
   await pg.click('#sc-order [data-order="oldest"]');
   await pg.waitForTimeout(300);
-  const ids = await pg.$$eval("#sc-list .sc-row", (els) => els.map((e) => Number(e.dataset.id)));
+  const ids = await pg.$$eval("#sc-list .sc-row", (els) => els.map((e) => Number(e.dataset.key.split(":")[1])));
   if (ids.join() !== [...ids].sort((a, b) => a - b).join()) fail(`äldst först ger fel ordning: ${ids}`);
   await pg.click("#sc-follow-fold summary");
   await pg.waitForSelector("#sc-follow table");
@@ -1066,6 +1072,42 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (!/Möjligt missade sökresultat/.test(fol) || !/Relevanta enligt dig/.test(fol) || !/Auktion/.test(fol)) fail(`uppföljningen saknar siffror: ${fol}`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Partiförsöket ger vågrät rullning i 390 px");
   if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-markt.png"), fullPage: true, style: SHOT_STYLE });
+
+  // Blocket och Vinted: ny träff, manuellt kort, källfilter, märkning. Inga anrop till Tradera för dem.
+  const extCalls = scItemCalls;
+  const at = (min) => Date.now() - min * 60000;
+  const deliver = (cards, t) => ingest(SC_ENV, toBatches(readPage("blocket", { url: BLOCKET_URL, html: blocketPage(cards) }, { run_id: `smoke-${t}`, observed_at: new Date(t).toISOString() }))[0], t);
+  SC_ENV.SCOUT_BLOCKET = "live";
+  await deliver([{ id: "11", title: "Schleich samling hästar", price: "400 kr" }], at(3));
+  await deliver([{ id: "12", title: "Schleich 8 ryttare & <i>20 hästar</i>", price: "800 kr" }, { id: "11", title: "Schleich samling hästar", price: "400 kr" }], at(2));
+  await pg.click('#sc-filter [data-filter="open"]');
+  await pg.click("#sc-add-fold summary");
+  await pg.fill("#sc-add-url", "https://www.vinted.se/items/77-x");
+  await pg.fill("#sc-add-title", "Häst med ryttare och utrustning");
+  await pg.fill("#sc-add-price", "72,02");
+  await pg.click("#sc-add-save");
+  await pg.waitForSelector('.sc-row[data-key="vinted:77"]');
+  const bl = await pg.textContent('.sc-row[data-key="blocket:12"]');
+  if (!bl.includes("Schleich 8 ryttare & <i>20 hästar</i>") || !/800 kr/.test(bl) || /Inköparen:|brutto/.test(bl)) fail(`Blocketkortet är fel: ${bl}`);
+  if ((await pg.getAttribute('.sc-row[data-key="blocket:12"] a', "href")) !== "https://www.blocket.se/recommerce/forsale/item/12") fail("fel länk till Blocket");
+  if (!/Manuell/.test(await pg.textContent('.sc-row[data-key="vinted:77"]'))) fail("manuellt kort märks inte ut");
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("externa kort ger vågrät rullning");
+  await pg.click("#sc-add-fold summary");
+  if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-extern.png"), fullPage: true, style: SHOT_STYLE });
+  await pg.click('#sc-source [data-source="blocket"]');
+  await pg.waitForFunction(() => document.querySelectorAll("#sc-list .sc-row").length === 1);
+  await pg.click('.sc-row[data-key="blocket:12"] [data-label="redan_sald"]');
+  await pg.waitForSelector('.sc-row[data-key="blocket:12"] .sc-verdict');
+  if (!/Redan såld när jag öppnade[\s\S]*Granska först[\s\S]*800 kr brutto/.test(await pg.textContent('.sc-row[data-key="blocket:12"]'))) fail("bedömningen visas inte efter märkningen av Blocketkortet");
+  await pg.click('#sc-filter [data-filter="older"]');
+  await pg.waitForSelector('.sc-row[data-key="blocket:11"]');
+  if (scItemCalls !== extCalls) fail("externa kort gav anrop till Tradera");
+  // Drift: ett kort per källa, med läge och orsak till uteblivna notiser.
+  globalThis.EXT_STATUS = await externalStatus(SC_ENV);
+  await pg.evaluate(() => (location.hash = "#ops"));
+  await pg.waitForFunction(() => /Inköparen · Vinted/.test(document.querySelector("#o-runs")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => fail("Drift visar inte de externa källorna"));
+  const ops = await pg.textContent("#o-runs");
+  if (!/Inköparen · Blocket[\s\S]*Igång[\s\S]*ingen notis:[\s\S]*Inköparen · Vinted[\s\S]*Avstängd[\s\S]*1 manuella/.test(ops)) fail(`Drift är fel: ${ops}`);
   await pg.close();
 }
 

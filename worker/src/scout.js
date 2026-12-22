@@ -1,4 +1,7 @@
 import { PRICE_MEANING, SCOUT_VERSION, classify, priceInfo } from "../../lib/lotscout.js";
+import { externalAdd, externalLabel, externalPage, externalStatus } from "./external.js";
+import { SOURCES } from "../../lib/external/contract.js";
+import { SCOUT_DAILY_MAX } from "./limits.js";
 
 
 export const scoutEnabled = (env) => String(env?.LOT_SCOUT ?? "") === "1";
@@ -7,7 +10,7 @@ const MEM_MAX = 5000;
 // Skrivspärrar: eget tak per dygn (skydd mot loopar) och samma dygnsbudget som data.js
 // (DAILY_WRITE_BUDGET, kontrolleras högst var 10:e minut). Når någon av dem pausas
 // skrivningen till nästa dygn (UTC); bevakningen påverkas aldrig.
-export const SCOUT_DAILY_MAX = 5000;
+export { SCOUT_DAILY_MAX };
 // Rubrik och bild i granskningen: högst så många Tradera-anrop per dygn (UTC).
 export const PREVIEW_DAILY_MAX = 500;
 const BUDGET_CHECK_MS = 10 * 60 * 1000;
@@ -135,7 +138,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 }
 
 // ---------- Data-API (/data/scout) ----------
-export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview"];
+export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add"];
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
 // de nya namnen tas emot som alias.
@@ -192,11 +195,71 @@ export function followup(overlap = [], labels = [], overflow = []) {
   };
 }
 
+// ---------- Version 2: alla källor i samma lista ----------
+// Äldre appar skickar inte v och får som förut bara Tradera. Rader från Tradera har samma
+// fält som i version 1, plus source och key. Går de externa tabellerna inte att läsa visas
+// Tradera ändå, med felet i external_error.
+const EXTERNAL = Object.keys(SOURCES);
+const withKey = (r) => ({ ...r, source: "tradera", key: `tradera:${r.id}` });
+
+async function scoutV2(env, body, op, now) {
+  const { v, ...rest } = body;
+  if (op === "scout_status") {
+    const [s, ext] = await Promise.all([scout(env, rest, now), externalStatus(env, now).catch((err) => ({ to_review: 0, sources: [], external_error: String(err?.message ?? err) }))]);
+    return { ...s, tradera_to_review: s.to_review, to_review: s.to_review + ext.to_review, external: ext };
+  }
+  if (op === "scout_label") {
+    const key = String(body.key ?? "");
+    if (key.startsWith("tradera:")) return { row: withKey((await scout(env, { op, id: key.slice(8), label: body.label }, now)).row) };
+    return { row: await externalLabel(env.DB, key, body.label === null ? null : (LABEL_ALIASES[body.label] ?? body.label), now) };
+  }
+  if (op === "scout_add") return externalAdd(env, body, now);
+  if (op !== "scout_list") return scout(env, rest, now);
+
+  const want = ["tradera", ...EXTERNAL].includes(body.source) ? [body.source] : ["tradera", ...EXTERNAL];
+  const limit = Math.min(Math.max(Number(body.limit) || 60, 1), 200);
+  const oldest = body.order === "oldest";
+  const a = body.after && typeof body.after === "object" ? { first_seen: String(body.after.first_seen ?? ""), source: String(body.after.source ?? "tradera"), id: String(body.after.id ?? "0") } : null;
+  const sources = want.filter((s) => s !== "tradera");
+  const none = { rows: [], total: 0 };
+  let external_error = null;
+  const [t, e] = await Promise.all([
+    want.includes("tradera") && body.filter !== "older" ? traderaPage(env.DB, { filter: body.filter, oldest, limit: limit + 1, after: a }) : none,
+    sources.length ? externalPage(env.DB, { sources, filter: body.filter, oldest, limit: limit + 1, after: a }).catch((err) => ((external_error = String(err?.message ?? err)), none)) : none,
+  ]);
+  const id = (r) => r.key.slice(r.source.length + 1);
+  const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+  const order = (x, y) => cmp(x.first_seen, y.first_seen) || cmp(x.source, y.source) || id(x).length - id(y).length || cmp(id(x), id(y));
+  const all = [...t.rows.map(withKey), ...e.rows].sort((x, y) => (oldest ? order(x, y) : order(y, x)));
+  const rows = all.slice(0, limit);
+  const last = rows.at(-1);
+  return {
+    enabled: scoutEnabled(env), order: oldest ? "oldest" : "newest", total: t.total + e.total, rows, external_error,
+    next: all.length > limit && last ? { first_seen: last.first_seen, source: last.source, id: id(last) } : null,
+  };
+}
+
+const traderaScope = (filter) => `(${B_SELECTED} OR label IS NOT NULL) AND ${filter === "labeled" ? "label IS NOT NULL" : filter === "open" || !filter ? "label IS NULL" : "1 = 1"}`;
+
+// Samma urval som version 1, men med markör som även gäller mot andra källor.
+async function traderaPage(db, { filter, oldest, limit, after }) {
+  const scope = traderaScope(filter);
+  const dir = oldest ? "ASC" : "DESC";
+  const stmt = db.prepare(`SELECT * FROM scout_hits WHERE ${scope} ${after ? `AND (first_seen, 'tradera', id) ${oldest ? ">" : "<"} (?2, ?3, ?4)` : ""} ORDER BY first_seen ${dir}, id ${dir} LIMIT ?1`);
+  const [page, total] = await db.batch([
+    after ? stmt.bind(limit, after.first_seen, after.source, Number(after.id) || 0) : stmt.bind(limit),
+    db.prepare(`SELECT COUNT(*) AS n FROM scout_hits WHERE ${scope}`),
+  ]);
+  return { rows: page.results.map(reviewRow), total: total.results[0]?.n ?? 0 };
+}
+
 export async function scout(env, body = {}, now = Date.now()) {
   const db = env.DB;
   const op = body.op ?? "scout_status";
   if (!SCOUT_OPS.includes(op)) throw new Error("Okänd åtgärd för försöket");
   const enabled = scoutEnabled(env);
+
+  if (body.v === 2) return scoutV2(env, body, op, now);
 
   if (op === "scout_status") {
     const { results } = await db.prepare(
@@ -208,14 +271,15 @@ export async function scout(env, body = {}, now = Date.now()) {
     return { enabled, hits: r.hits ?? 0, a: r.a ?? 0, b: r.b ?? 0, to_review: r.to_review ?? 0, since: r.since ?? null, last: r.last ?? null };
   }
 
+  if (op === "scout_add") throw new Error("Uppdatera appen för att lägga till annonser");
+
   if (op === "scout_list") {
     // Behåll alla tidigare märkningar, även utanför den nya kön.
     // med markör, så att äldre omärkta annonser aldrig blir liggande vid stort inflöde:
     // order "oldest" börjar med de äldsta, "newest" (standard) med de nyaste.
     const limit = Math.min(Math.max(Number(body.limit) || 60, 1), 200);
-    const where = body.filter === "labeled" ? "label IS NOT NULL" : body.filter === "open" || !body.filter ? "label IS NULL" : "1 = 1";
     const oldest = body.order === "oldest";
-    const scope = `(${B_SELECTED} OR label IS NOT NULL) AND ${where}`;
+    const scope = traderaScope(body.filter);
     const after = body.after && typeof body.after === "object" ? body.after : null;
     const page = after
       ? oldest

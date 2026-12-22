@@ -954,19 +954,36 @@
           <button type="button" class="chip on" data-filter="open">Att granska</button>
           <button type="button" class="chip" data-filter="labeled">Märkta</button>
           <button type="button" class="chip" data-filter="all">Alla</button>
+          <button type="button" class="chip" data-filter="older" hidden>Äldre</button>
         </div>
         <button id="sc-refresh" type="button" class="chip">↻</button>
+      </div>
+      <div id="sc-source" class="chips" role="group" aria-label="Källa">
+        <button type="button" class="chip on" data-source="all">Alla källor</button>
+        <button type="button" class="chip" data-source="tradera">Tradera</button>
+        <button type="button" class="chip" data-source="blocket">Blocket</button>
+        <button type="button" class="chip" data-source="vinted">Vinted</button>
       </div>
       <div id="sc-order" class="chips" role="group" aria-label="Ordning">
         <button type="button" class="chip on" data-order="newest">Nyast först</button>
         <button type="button" class="chip" data-order="oldest">Äldst först</button>
       </div>
-      <p class="hint sc-info"><span id="sc-run" hidden></span><span id="sc-status"></span></p>
+      <p class="hint sc-info"><span id="sc-run" hidden></span><span id="sc-status"></span><span id="sc-external"></span></p>
       <ul id="sc-list" class="sc-list"></ul>
       <p id="sc-empty" class="hint" hidden>Inget att visa här.</p>
       <p id="sc-count" class="hint"></p>
       <button id="sc-more" type="button" class="secondary" hidden>Visa fler</button>
       <p id="sc-msg" class="hint"></p>
+      <details id="sc-add-fold" class="fold">
+        <summary>Lägg till annons från Blocket eller Vinted</summary>
+        <form id="sc-add" autocomplete="off">
+          <label class="field"><span>Länk</span><input id="sc-add-url" type="url" inputmode="url" placeholder="https://www.vinted.se/items/…" required></label>
+          <label class="field"><span>Rubrik</span><input id="sc-add-title" type="text" maxlength="300" placeholder="t.ex. Schleich 6 hästar och 2 ryttare" required></label>
+          <label class="field"><span>Pris i kronor</span><input id="sc-add-price" type="text" inputmode="decimal" placeholder="t.ex. 350"></label>
+          <button id="sc-add-save" type="submit" class="secondary">Lägg till</button>
+          <p id="sc-add-msg" class="hint" role="status"></p>
+        </form>
+      </details>
       <details id="sc-follow-fold" class="fold">
         <summary>Uppföljning</summary>
         <div id="sc-follow"></div>
