@@ -3065,9 +3065,10 @@ function dailySeries(rows, days = 30) {
 }
 
 // Drift: ett kort per extern källa i Inköparen (docs/EXTERNA-KALLOR.md).
-const EXT_MODE = { off: "Avstängd", import: "Import", shadow: "Skugga (syns inte i kön)", live: "Igång" };
-const EXT_ERROR = { tom_sida: "sidan var tom", nekad: "källan nekade", for_manga_anrop: "för många anrop", timeout: "svarade inte i tid", lasfel: "gick inte att läsa", verifiering_eller_inloggning: "krävde verifiering eller inloggning", fel_adress: "fel adress", fel_sortering: "fel sortering", fel_filter: "fel filter", pris_bortfall: "priser saknades" };
-const EXT_BLOCK = { notiser_av: "notiser avstängda", over_tak: "över pristaket", ej_tydlig: "inte tydligt parti", uppsamlad: "uppsamlad", betald_placering: "betald placering", lage_shadow: "skuggläge", lage_import: "import", timtak: "timtaket nått", tak_noll: "pristak 0" };
+const EXT_MODE = { off: "Avstängd", import: "Import", shadow: "Provläge (fynden syns under Äldre)", live: "Igång" };
+const EXT_BUTTONS = { off: "Av", shadow: "Prov", live: "Igång" };
+const EXT_ERROR = { tom_sida: "sidan var tom", nekad: "källan nekade", for_manga_anrop: "för många anrop", timeout: "svarade inte i tid", lasfel: "gick inte att läsa", verifiering_eller_inloggning: "krävde verifiering eller inloggning", fel_adress: "fel adress", fel_sortering: "fel sortering", fel_filter: "fel filter", pris_bortfall: "priser saknades", for_stor_sida: "sidan var för stor" };
+const EXT_BLOCK = { notiser_av: "notiser avstängda", over_tak: "över pristaket", ej_tydlig: "inte tydligt parti", uppsamlad: "uppsamlad", betald_placering: "betald placering", lage_shadow: "provläge", lage_import: "import", timtak: "timtaket nått", tak_noll: "pristak 0" };
 function externalCards(ext) {
   const card = (label, text) => {
     const c = Object.assign(document.createElement("div"), { className: "metric wide ops-run" });
@@ -3078,7 +3079,8 @@ function externalCards(ext) {
   if (ext.error) return [card("Blocket och Vinted", `Kunde inte läsas: ${ext.error}`)];
   return ext.sources.map((x) => {
     const r = x.last_run ?? {};
-    const parts = [EXT_MODE[x.mode] ?? x.mode];
+    const parts = [x.halted ? `⛔ Stoppad: ${EXT_ERROR[x.halted] ?? x.halted}. Välj läge för att starta igen` : (EXT_MODE[x.mode] ?? x.mode)];
+    if (x.next_at) parts.push(`nästa försök ${fmtTime(x.next_at)}`);
     if (x.stale) parts.push("⚠️ Föråldrad");
     if (x.last_complete) parts.push(`senast klar ${ago(x.last_complete)}`);
     if (x.last_attempt && x.last_attempt !== x.last_complete) parts.push(`senaste försök ${ago(x.last_attempt)}`);
@@ -3092,8 +3094,31 @@ function externalCards(ext) {
       const b = Object.entries(x.today.blocked).map(([k, n]) => `${EXT_BLOCK[k] ?? k} ${n}`);
       if (b.length) parts.push(`ingen notis: ${b.join(", ")}`);
     }
+    const sent = Object.entries({ skickad: "skickade", misslyckad: "misslyckade", osaker: "osäkra" }).filter(([k]) => x.sent?.[k]).map(([k, t]) => `${nf(x.sent[k])} ${t}`);
+    if (sent.length) parts.push(`notiser senaste dygnet: ${sent.join(", ")}`);
     parts.push(`${nf(ext.budget.used)} av ${nf(ext.budget.max)} databasrader i dag (båda källorna)`);
-    return card(`Inköparen · ${x.name}`, parts.join(" · "));
+    const c = card(`Inköparen · ${x.name}`, parts.join(" · "));
+    const row = Object.assign(document.createElement("div"), { className: "chips ext-ctl" });
+    const button = (text, on, change) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", className: `chip${on ? " on" : ""}`, textContent: text });
+      b.setAttribute("aria-pressed", String(on));
+      b.addEventListener("click", async () => {
+        for (const o of row.querySelectorAll("button")) o.disabled = true;
+        try {
+          const r = await marketApi({ action: "scout", op: "scout_source", v: 2, source: x.source, ...change });
+          const cards = externalCards(r.external);
+          document.querySelectorAll("#o-runs .ext-card").forEach((old, i) => old.replaceWith(cards[i]));
+        } catch (err) {
+          for (const o of row.querySelectorAll("button")) o.disabled = false;
+          c.querySelector(".metric-note").textContent = `Ändringen sparades inte: ${err.message}`;
+        }
+      });
+      return b;
+    };
+    row.append(...Object.entries(EXT_BUTTONS).map(([mode, text]) => button(text, x.mode === mode && !x.halted, { mode })), button(x.alerts ? "🔔 Notiser på" : "🔕 Notiser av", x.alerts, { alerts: !x.alerts }));
+    c.classList.add("ext-card");
+    c.append(row);
+    return c;
   });
 }
 

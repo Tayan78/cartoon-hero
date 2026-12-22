@@ -1,6 +1,6 @@
 // Blocket och Vinted i Inköparen (docs/EXTERNA-KALLOR.md): tar emot kort från insamlaren,
-// jämför dem med det som redan setts och sparar. Hämtar aldrig något från källorna.
-// Läge per källa: SCOUT_BLOCKET och SCOUT_VINTED = off (standard) | import | shadow | live.
+// jämför dem med det som redan setts och sparar. Läsningen från nätet ligger i external-run.js.
+// Läget per källa (off, import, shadow, live) och notiserna ställs in i appen och sparas i scout_sources.
 import { MODES, SOURCES, itemKey } from "../../lib/external/contract.js";
 import { LABELS, addManual, applyRun } from "../../lib/external/compare.js";
 import { MAX_BYTES, checkBatch, joinBatches } from "../../lib/external/batch.js";
@@ -8,16 +8,28 @@ import { cardView } from "../../lib/external/view.js";
 import { sourceName } from "../../lib/external/assess.js";
 import { DAILY_WRITE_BUDGET, SCOUT_DAILY_MAX } from "./limits.js";
 
-export const EXTERNAL_DAILY_MAX = 2000; // skrivna rader per dygn för båda källorna, ur Inköparens gemensamma tak
-const QUIET_MS = 5 * 60 * 1000; // så ofta sparas en körning utan ändringar
+export const EXTERNAL_DAILY_MAX = 3000; // skrivna rader per dygn för båda källorna, ur Inköparens gemensamma tak
+const QUIET_MS = 10 * 60 * 1000; // så ofta sparas en körning utan ändringar
 const RETRIES = 3;
 const PART_TTL_MS = 60 * 60 * 1000;
 export const TITLE_DAYS = 90;
 
-export const sourceMode = (env, source) => {
-  const m = String(env?.[`SCOUT_${source.toUpperCase()}`] ?? "off").trim().toLowerCase();
-  return MODES.includes(m) ? m : "off";
-};
+const OFF = { mode: "off", alerts: 0, halted: null };
+export const sourceRow = async (db, source) => (await db.prepare("SELECT * FROM scout_sources WHERE source = ?1").bind(source).all()).results[0] ?? OFF;
+
+// Slår på, av eller startar om en källa. Ett byte ger aldrig notiser i efterhand: det som redan
+// setts är känt, och första körningen är tyst.
+export async function setSource(env, { source, mode, alerts }) {
+  if (!Object.hasOwn(SOURCES, String(source))) throw new Error("Okänd källa");
+  if (mode != null && !MODES.includes(mode)) throw new Error("Okänt läge");
+  if (alerts != null && typeof alerts !== "boolean") throw new Error("alerts ska vara sant eller falskt");
+  if (mode == null && alerts == null) throw new Error("Inget att ändra");
+  const stmts = [];
+  if (mode != null) stmts.push(env.DB.prepare("UPDATE scout_sources SET mode = ?2, halted = NULL, fails = 0, next_at = '' WHERE source = ?1").bind(source, mode));
+  if (alerts != null) stmts.push(env.DB.prepare("UPDATE scout_sources SET alerts = ?2 WHERE source = ?1").bind(source, alerts ? 1 : 0));
+  await env.DB.batch(stmts);
+  return { external: await externalStatus(env) };
+}
 
 // ---------- Rader ----------
 const OWN = ["key", "source", "external_id", "first_seen", "changed_at", "origin", "tier", "title", "label", "labeled_at"];
@@ -46,7 +58,7 @@ async function loadRows(db, source, ids) {
   return Object.fromEntries(results.map((r) => [`${r.source}:${r.external_id}`, toRow(r)]));
 }
 
-async function budget(env, now) {
+export async function budget(env, now) {
   const { results } = await env.DB.prepare("SELECT api, count FROM usage WHERE day = ?1 AND api IN ('d1_rows', 'd1_rows_scout', 'd1_rows_external')").bind(new Date(now).toISOString().slice(0, 10)).all();
   const n = Object.fromEntries(results.map((r) => [r.api, Number(r.count) || 0]));
   const ext = n.d1_rows_external ?? 0;
@@ -64,11 +76,12 @@ class HttpError extends Error {
 }
 
 // ---------- Ta emot en leverans ----------
-export async function ingest(env, body, now = Date.now()) {
+// fetched = körningen kommer från schemat, som redan har skrivit sin tur.
+export async function ingest(env, body, now = Date.now(), { fetched = false } = {}) {
   const batch = checkBatch(body, now);
   const { source, run_id } = batch;
-  const mode = sourceMode(env, source);
-  if (mode === "off") throw new HttpError(409, "Källan är avstängd");
+  const { mode, alerts, halted } = await sourceRow(env.DB, source);
+  if (mode === "off" || halted) throw new HttpError(409, "Källan är avstängd");
   // En gammal leverans är en repris eller har fastnat på vägen. Import får vara äldre.
   if (now - Date.parse(batch.observed_at) > (mode === "import" ? 7 * 24 : 1) * 3600_000) throw new HttpError(409, "Körningen är för gammal");
   const db = env.DB;
@@ -89,7 +102,7 @@ export async function ingest(env, body, now = Date.now()) {
 
   for (let attempt = 1; ; attempt++) {
     try {
-      return await commit(env, run, mode, now);
+      return await commit(env, run, { mode, alerts, fetched }, now);
     } catch (err) {
       // En annan körning hann före: läs om läget och jämför på nytt.
       if (attempt >= RETRIES || !/constraint/i.test(String(err?.message))) throw err;
@@ -97,14 +110,15 @@ export async function ingest(env, body, now = Date.now()) {
   }
 }
 
-async function commit(env, run, mode, now) {
+async function commit(env, run, { mode, alerts, fetched }, now) {
   const db = env.DB;
   const { source } = run;
   const iso = new Date(now).toISOString();
   const { revision, updated_at, searches, health } = await loadState(db, source);
   const rows = await loadRows(db, source, run.cards.map((c) => c.external_id));
-  // Notiser byggs i PR 3. Skälen räknas redan nu, så att Drift visar vad som hade stoppats.
-  const r = applyRun({ rows, searches, health, events: [], outbox: [] }, run, { mode, now, alerts: { enabled: false } });
+  const { results: recent } = await db.prepare("SELECT source, created_at FROM scout_outbox WHERE source = ?1 AND created_at > ?2").bind(source, new Date(now - 3600_000).toISOString()).all();
+  const enabled = Boolean(alerts) && String(env.LOT_SCOUT ?? "") === "1";
+  const r = applyRun({ rows, searches, health, events: [], outbox: recent }, run, { mode, now, alerts: { enabled, ceilingKr: env.SCOUT_MAX_SEK ?? undefined } });
   const clearParts = run.parts === undefined ? [db.prepare("DELETE FROM scout_parts WHERE source = ?1 AND run_id = ?2").bind(source, run.run_id)] : [];
   if (r.skipped === "repris" || r.skipped === "aldre") {
     if (clearParts.length) await db.batch(clearParts);
@@ -121,7 +135,7 @@ async function commit(env, run, mode, now) {
     error_since: after.last_error ? (before.error_since ?? iso) : null,
     interval_s: run.interval_s ?? null,
   });
-  const summary = { skipped: r.skipped, reason: r.skipped ? after.last_error?.reason : undefined, baseline: r.baseline ?? false, gap: r.gap ?? false, new: r.events.filter((e) => e.type === "NEW_TO_US").length, changed: r.changed.length };
+  const summary = { skipped: r.skipped, reason: r.skipped ? after.last_error?.reason : undefined, baseline: r.baseline ?? false, gap: r.gap ?? false, new: r.events.filter((e) => e.type === "NEW_TO_US").length, changed: r.changed.length, alerts: r.outbox.length };
 
   // Samma sida igen: inga skrivningar, förutom ett livstecken då och då.
   const same = !r.changed.length && !r.baseline && !r.gap && before.mode === mode && (before.last_error?.reason ?? null) === (after.last_error?.reason ?? null);
@@ -135,12 +149,15 @@ async function commit(env, run, mode, now) {
     revision ? db.prepare(GUARD).bind(source, revision, iso, state) : db.prepare("INSERT INTO scout_search_state (source, revision, updated_at, state) VALUES (?1, 1, ?2, ?3)").bind(source, iso, state),
     ...(r.changed.length ? [db.prepare(UPSERT).bind(JSON.stringify(r.changed.map(toDb)))] : []),
     ...(r.events.length ? [db.prepare(EVENTS).bind(JSON.stringify(r.events))] : []),
+    // Notiserna sparas i samma transaktion som annonserna och skickas först därefter.
+    ...r.outbox.map((o) => db.prepare("INSERT OR IGNORE INTO scout_outbox (id, source, status, created_at, updated_at, expires_at, message) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6)").bind(o.id, o.source, o.status, o.created_at, o.expires_at, JSON.stringify(o.message))),
     // En gång per dygn: rubriker som inte ändrats på länge gallras. Pris, märkning och id finns kvar.
-    ...(before.today?.day === day ? [] : [db.prepare("UPDATE scout_external SET title = NULL WHERE source = ?1 AND title IS NOT NULL AND changed_at < ?2").bind(source, new Date(now - TITLE_DAYS * 86400_000).toISOString())]),
+    ...(before.today?.day === day ? [] : [db.prepare("UPDATE scout_external SET title = NULL WHERE source = ?1 AND title IS NOT NULL AND changed_at < ?2").bind(source, new Date(now - TITLE_DAYS * 86400_000).toISOString()), db.prepare("DELETE FROM scout_outbox WHERE created_at < ?1").bind(new Date(now - 30 * 86400_000).toISOString())]),
     ...clearParts,
   ];
-  // Rad + index per ny annons, händelser, läget och räknarna.
-  const written = 3 + r.changed.length * 2 + r.events.length;
+  // Rad + index per ny annons, händelser, läget och räknarna. En notis skrivs tre gånger, och
+  // schemat har skrivit upp till fyra turer sedan förra sparningen.
+  const written = 3 + r.changed.length * 2 + r.events.length + r.outbox.length * 3 + (fetched ? 4 : 0);
   await db.batch([...stmts, ...count(db, written, now)]);
   return { ...summary, written };
 }
@@ -161,7 +178,6 @@ export async function handleExternal(request, env, url, now = Date.now()) {
   const given = request.headers.get("x-source-key") ?? "";
   if (!key || String(key).length < 24 || !(await sameKey(given, String(key)))) return reply(401, { ok: false, error: "Fel nyckel" });
   if (request.method !== "POST") return reply(405, { ok: false, error: "POST krävs" });
-  if (sourceMode(env, source) === "off") return reply(409, { ok: false, error: "Källan är avstängd" });
   if (Number(request.headers.get("content-length")) > MAX_BYTES) return reply(413, { ok: false, error: "För stor leverans" });
   let body;
   try {
@@ -205,20 +221,27 @@ export async function externalPage(db, { sources, filter = "open", oldest = fals
 
 export async function externalStatus(env, now = Date.now()) {
   const db = env.DB;
-  const [open, states, uses] = await db.batch([
+  const [open, states, uses, rows, sent] = await db.batch([
     db.prepare(`SELECT source, COUNT(*) AS rows, SUM(CASE WHEN ${FILTER.open} THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN ${FILTER.older} THEN 1 ELSE 0 END) AS older, SUM(origin = 'manual') AS manual FROM scout_external GROUP BY source`),
     db.prepare("SELECT source, state FROM scout_search_state"),
     db.prepare("SELECT count FROM usage WHERE day = ?1 AND api = 'd1_rows_external'").bind(new Date(now).toISOString().slice(0, 10)),
+    db.prepare("SELECT * FROM scout_sources"),
+    db.prepare("SELECT source, status, COUNT(*) AS n FROM scout_outbox WHERE created_at > ?1 GROUP BY source, status").bind(new Date(now - 86400_000).toISOString()),
   ]);
   const sources = Object.keys(SOURCES).map((source) => {
     const n = open.results.find((r) => r.source === source) ?? {};
     const st = states.results.find((r) => r.source === source);
     const h = st ? (JSON.parse(st.state).health[source] ?? {}) : {};
-    const mode = sourceMode(env, source);
+    const cfg = rows.results.find((r) => r.source === source) ?? OFF;
+    const { mode } = cfg;
+    // Oförändrade körningar sparas inte varje gång. Utan fel är den senaste läsningen också klar.
+    const last_complete = h.last_complete && !h.last_error && !cfg.fails && cfg.last_at > h.last_complete ? cfg.last_at : (h.last_complete ?? null);
     const limitMs = Math.max(3 * (h.interval_s ?? 0) * 1000, 2 * QUIET_MS);
     return {
       source, name: sourceName(source), mode, rows: n.rows ?? 0, open: n.open ?? 0, older: n.older ?? 0, manual: n.manual ?? 0,
-      last_attempt: h.last_attempt ?? null, last_complete: h.last_complete ?? null, last_error: h.last_error ?? null, error_since: h.error_since ?? null,
+      alerts: Boolean(cfg.alerts), halted: cfg.halted ?? null, next_at: cfg.fails ? cfg.next_at : null,
+      sent: Object.fromEntries(sent.results.filter((r) => r.source === source).map((r) => [r.status, r.n])),
+      last_attempt: [h.last_attempt, cfg.last_at].filter(Boolean).sort().at(-1) ?? null, last_complete, last_error: h.last_error ?? null, error_since: h.error_since ?? null,
       last_run: h.last_run ?? null, overlap: h.overlap ?? null, gap: h.gap ?? false, today: h.today?.day === new Date(now).toISOString().slice(0, 10) ? h.today : null,
       stale: ["shadow", "live"].includes(mode) && h.interval_s != null && now - Date.parse(h.last_complete ?? 0) > limitMs,
     };

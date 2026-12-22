@@ -8,6 +8,7 @@ on:
     paths:
       - worker/**
       - lib/**
+      - collector/**
       - public/boxes.js
       - public/vinted-ref.js
       - .github/workflows/deploy-watcher.yml

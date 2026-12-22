@@ -472,7 +472,7 @@ test("Demon: baslinje, ny träff, prissänkning och omkörning utan dubbletter, 
   assert.match(readFileSync(file, "utf8"), /Din bedömning: Relevant/);
 });
 
-test("PR 1 innehåller ingen kod som kan hämta från nätet", () => {
+test("Tolkarna och reglerna kan aldrig hämta från nätet själva", () => {
   for (const dir of ["../collector/", "../lib/external/"]) {
     const url = new URL(dir, import.meta.url);
     for (const f of readdirSync(url)) {

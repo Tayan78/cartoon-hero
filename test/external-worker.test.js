@@ -18,7 +18,12 @@ const { default: worker } = await import("../worker/src/index.js");
 const T0 = Date.parse("2026-12-22T18:00:00Z");
 const MIN = 60_000;
 const KEY = "syntetisk-nyckel-bara-for-test-blocket";
-const newEnv = (o = {}) => ({ DB: fakeD1(), LOT_SCOUT: "1", APP_TOKEN: "apptoken", SCOUT_BLOCKET: "live", SCOUT_VINTED: "live", SCOUT_BLOCKET_KEY: KEY, SCOUT_VINTED_KEY: `${KEY}-vinted`, ...o });
+const setMode = (env, mode, source = null) => env.DB.sqlite.prepare("UPDATE scout_sources SET mode = ? WHERE ? IS NULL OR source = ?").run(mode, source, source);
+const newEnv = ({ mode = "live", ...o } = {}) => {
+  const env = { DB: fakeD1(), LOT_SCOUT: "1", APP_TOKEN: "apptoken", SCOUT_BLOCKET_KEY: KEY, SCOUT_VINTED_KEY: `${KEY}-vinted`, ...o };
+  setMode(env, mode);
+  return env;
+};
 let seq = 0;
 const run = (source, cards, t, id) => readPage(source, source === "blocket" ? { url: BLOCKET_URL, html: blocketPage(cards) } : { url: VINTED_URL, html: vintedPage(cards) }, { run_id: id ?? `w${++seq}`, observed_at: new Date(t).toISOString() }, t);
 const put = async (env, r, t) => {
@@ -81,14 +86,13 @@ test("Ingången: fel nyckel, källa, metod, storlek och innehåll avvisas utan s
   assert.equal((await viaWorker("/external/blocket", { "x-app-token": "apptoken" })).status, 401);
 });
 
-test("Avstängd källa: noll databasanrop, och Tradera och gammal klient är oförändrade", async () => {
-  const env = newEnv({ SCOUT_BLOCKET: undefined, SCOUT_VINTED: "påhittat" });
+test("Avstängd källa: inget sparas, och Tradera och gammal klient är oförändrade", async () => {
+  const env = newEnv({ mode: "off" });
   const [b] = toBatches(run("blocket", [lot], T0));
   const { DB } = env;
-  env.DB = { prepare: () => assert.fail("läser databasen"), batch: () => assert.fail("skriver") };
   assert.equal((await post(env, "blocket", b)).status, 409);
   await assert.rejects(ingest(env, b, T0), /avstängd/);
-  env.DB = DB;
+  assert.deepEqual([n(env, "scout_external"), n(env, "scout_search_state"), n(env, "usage")], [0, 0, 0]);
   await recordPage(DB, [trad(1), trad(2)], { now: T0 });
   await externalAdd(env, { url: "https://www.vinted.se/items/5", title: "Schleich hästar", price: "90" }, T0);
   const old = await scout(env, { op: "scout_list" }, T0);
@@ -214,17 +218,17 @@ test("Skrivtaket stoppar externa källor men aldrig Tradera", async () => {
 });
 
 test("Skugga syns under Äldre men inte i kön, och byte till live fyller inte kön", async () => {
-  const env = newEnv({ SCOUT_BLOCKET: "shadow" });
+  const env = newEnv({ mode: "shadow" });
   await put(env, run("blocket", [base], T0), T0);
   await put(env, run("blocket", [lot, base], T0 + MIN), T0 + MIN);
-  env.SCOUT_BLOCKET = "live";
+  setMode(env, "live", "blocket");
   await put(env, run("blocket", [lot, base], T0 + 2 * MIN), T0 + 2 * MIN);
   const st = await scout(env, { op: "scout_status", v: 2 }, T0 + 2 * MIN);
   assert.deepEqual([st.to_review, st.external.sources[0].older, (await list(env)).total, (await list(env, { filter: "older" })).total], [0, 1, 0, 1]);
 });
 
 test("Manuellt kort: fungerar med avstängda källor, även när annonsen redan setts", async () => {
-  const env = newEnv({ SCOUT_BLOCKET: "off", SCOUT_VINTED: "off" });
+  const env = newEnv({ mode: "off" });
   const add = (o) => scout(env, { op: "scout_add", v: 2, ...o }, T0);
   const { row, existed } = await add({ url: "https://www.vinted.se/items/5-min-hast?ref=1", title: "Tips <b>", price: "1 250,50" });
   assert.deepEqual([existed, row.key, row.manual, row.title, row.url], [false, "vinted:5", true, "Tips <b>", "https://www.vinted.se/items/5"]);
@@ -233,7 +237,7 @@ test("Manuellt kort: fungerar med avstängda källor, även när annonsen redan 
   assert.deepEqual([n(env, "scout_external"), n(env, "scout_events"), (await list(env)).total], [1, 0, 1]);
   for (const o of [{ url: "https://www.tradera.com/item/1", title: "x" }, { url: "https://www.vinted.se/items/6", title: "" }, { url: "https://www.vinted.se/items/6", title: "x", price: "abc" }, { url: "https://www.vinted.se/items/6", title: "x", price: "-5" }]) await assert.rejects(add(o));
   // En annons ur baslinjen flyttas till kön när du själv lägger till den.
-  env.SCOUT_BLOCKET = "live";
+  setMode(env, "live", "blocket");
   await put(env, run("blocket", [base], T0), T0);
   await add({ url: "https://www.blocket.se/recommerce/forsale/item/11", title: "Vill se" });
   assert.deepEqual((await list(env, { source: "blocket" })).rows.map((r) => [r.key, r.title, r.manual]), [["blocket:11", base.title, true]]);
@@ -267,6 +271,6 @@ test("Drift: läge, fel, spärrade notiser och föråldrad källa", async () => 
   let [b, v] = (await externalStatus(env, T0 + 10 * MIN)).sources;
   assert.deepEqual([b.mode, b.open, b.stale, b.today.new, b.today.blocked, b.last_run.unique], ["live", 1, false, 1, { notiser_av: 1 }, 2]);
   assert.deepEqual([v.last_complete, v.stale], [null, false]);
-  [b] = (await externalStatus(env, T0 + 20 * MIN)).sources;
+  [b] = (await externalStatus(env, T0 + 25 * MIN)).sources;
   assert.equal(b.stale, true);
 });

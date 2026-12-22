@@ -1,7 +1,8 @@
 // Små hjälpare ovanpå parse5 (samma tolkningsregler som webbläsaren). Kör aldrig sidans skript.
 import { parse } from "parse5";
 
-export const parseHtml = (html) => parse(String(html ?? ""));
+// Skripten är största delen av sidan (80 % hos Vinted) och används aldrig: bort med dem först.
+export const parseHtml = (html) => parse(String(html ?? "").replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ""));
 export const attr = (n, name) => n?.attrs?.find((a) => a.name === name)?.value ?? null;
 export const isElement = (n) => Boolean(n?.tagName);
 export const elements = (n) => (n?.childNodes ?? []).filter(isElement);

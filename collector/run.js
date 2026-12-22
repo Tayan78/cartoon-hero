@@ -1,5 +1,5 @@
 // En körning för en källa: lås → läs → jämför → spara → skicka. Sparar alltid före utskick.
-// read() lämnar ett sidsvar eller en körning; i PR 1 finns inget sätt att hämta från nätet.
+// read() lämnar ett sidsvar eller en körning; härifrån hämtas ingenting från nätet.
 import { randomUUID } from "node:crypto";
 import { applyRun } from "../lib/external/compare.js";
 import { deliver } from "../lib/external/alert.js";

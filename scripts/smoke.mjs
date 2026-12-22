@@ -1077,7 +1077,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   const extCalls = scItemCalls;
   const at = (min) => Date.now() - min * 60000;
   const deliver = (cards, t) => ingest(SC_ENV, toBatches(readPage("blocket", { url: BLOCKET_URL, html: blocketPage(cards) }, { run_id: `smoke-${t}`, observed_at: new Date(t).toISOString() }))[0], t);
-  SC_ENV.SCOUT_BLOCKET = "live";
+  SC_ENV.DB.sqlite.exec("UPDATE scout_sources SET mode = 'live' WHERE source = 'blocket'");
   await deliver([{ id: "11", title: "Schleich samling hästar", price: "400 kr" }], at(3));
   await deliver([{ id: "12", title: "Schleich 8 ryttare & <i>20 hästar</i>", price: "800 kr" }, { id: "11", title: "Schleich samling hästar", price: "400 kr" }], at(2));
   await pg.click('#sc-filter [data-filter="open"]');
@@ -1108,6 +1108,11 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.waitForFunction(() => /Inköparen · Vinted/.test(document.querySelector("#o-runs")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => fail("Drift visar inte de externa källorna"));
   const ops = await pg.textContent("#o-runs");
   if (!/Inköparen · Blocket[\s\S]*Igång[\s\S]*ingen notis:[\s\S]*Inköparen · Vinted[\s\S]*Avstängd[\s\S]*1 manuella/.test(ops)) fail(`Drift är fel: ${ops}`);
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Drift ger vågrät rullning");
+  if (process.env.SHOT_SC) await pg.locator("#o-runs").screenshot({ path: process.env.SHOT_SC.replace(".png", "-drift.png") });
+  await pg.locator("#o-runs .ext-card").nth(1).getByRole("button", { name: "Prov" }).click();
+  await pg.waitForFunction(() => /Inköparen · Vinted[\s\S]*Provläge/.test(document.querySelector("#o-runs").textContent));
+  if (SC_ENV.DB.sqlite.prepare("SELECT mode FROM scout_sources WHERE source = 'vinted'").get().mode !== "shadow") fail("läget sparades inte");
   await pg.close();
 }
 
