@@ -949,6 +949,7 @@ body[data-view="home"] > .top { display: none; }
 .sc-source { font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
 .sc-title.sc-ext-title { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .sc-open { margin: 0 0 6px; }
+.ext-ctl { margin-top: 8px; }
 #sc-source { margin: 6px 0 0; }
 #sc-add { display: grid; gap: 10px; padding: 8px 0; }
 .sc-control { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }

@@ -6,10 +6,10 @@ export const SEARCH = { search_id: "schleich-toys-se", filter_version: "1499-291
 const BASE = "https://www.vinted.se";
 const TESTID = /^product-item-id-(\d+)--overlay-link$/;
 
-// Etiketterna per språk. Engelska är observerad, svenska är ett antagande tills den setts på riktigt.
+// Etiketterna per språk. Båda är sedda på riktiga sidor (svenska "varumärke" 22 december 2026).
 export const LANGS = {
-  en: { brand: "brand", condition: "condition", size: "size", verified: true },
-  sv: { brand: "(?:märke|varumärke)", condition: "skick", size: "storlek", verified: false },
+  en: { brand: "brand", condition: "condition", size: "size" },
+  sv: { brand: "(?:märke|varumärke)", condition: "skick", size: "storlek" },
 };
 // Belopp med två decimaler: 72.02, 72,02, 1 234,50, 1,234.50.
 const amount = (sep) => `(?:\\d{1,3}(?:(?<${sep}>[ .,])\\d{3}(?:\\k<${sep}>\\d{3})*)?|\\d{4,6})[.,]\\d{2}`;

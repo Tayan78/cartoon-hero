@@ -1,8 +1,7 @@
 # Blocket och Vinted till Inköparen
 
-Arbetsordern "koppla Blocket och Vinted till Inköparen" levereras i tre PR:er. PR 1 är den lokala
-testkedjan, PR 2 kopplar in databasen och appen, PR 3 är driften per källa. **Fortfarande hämtas
-ingenting från Blocket eller Vinted, och inga notiser skickas för dem.** Traderas bevakning är oförändrad.
+Inköparen kan läsa Vinteds och Blockets söksidor för Schleich och lägga fynden i samma kö som Tradera.
+Källorna är avstängda tills du slår på dem under Drift. Traderas bevakning är helt skild från dem.
 
 ## Prova
 
@@ -26,11 +25,36 @@ node collector/cli.js list
 
 ## Åtkomst
 
-Det finns ingen kod som läser från nätet än; den hör till PR 3. Det här gäller då: ingen inloggning,
-inga sessionskakor, inget kringgående av spärrar och inga dolda API:er. Vid 403, inloggning eller
-verifiering stoppas källan tills någon startar den. Import och manuella kort fungerar alltid.
+Bara den öppna söksidan läses, en sida per källa och tillfälle. Ingen inloggning, inga sessionskakor,
+inget kringgående av spärrar och inga dolda API:er. Säger sajten nej stannar källan. Import och
+manuella kort fungerar alltid.
 
-## I appen (PR 2)
+## Slå på en källa
+
+Drift → Inköparen · Vinted eller Blocket:
+
+- **Prov:** läser och sparar. Fynden syns i Inköparen under "Äldre", inte i kön, och inget plingar.
+- **Igång:** nya fynd hamnar i kön och räknas på Hem.
+- **Notiser på:** nya, tydliga partier skickas även till Telegram. Kräver "Igång" och att `LOT_SCOUT` är på.
+- **Av:** gäller direkt, även mitt i en läsning. Märkningar och annonser finns kvar.
+
+Första läsningen är alltid tyst, och ett byte av läge skickar aldrig något i efterhand. Står det
+"Stoppad" har sajten sagt nej; välj läge igen för att starta om.
+
+## Drift
+
+- Cloudflares minutschema startar `worker/src/external-run.js`. Varje källa läses högst var tredje
+  minut: 86 400 / 180 × 1 sida = **480 sidor per dygn och källa**.
+- Turen tas med en enda skrivning i databasen, så två läsningar kan aldrig gå samtidigt.
+- Vid fel ökar väntan till högst en timme. Vid 429 väntar den minst så länge sajten ber om.
+- Processortid: tolkningen av Vinteds sida (3,8 MB, varav 80 % skript som tas bort först) tog
+  0,1–0,3 s lokalt. 480 × 30 × 0,3 s = 4,3 miljoner ms per månad och källa. Cloudflares betalplan
+  rymmer 30 miljoner. Kontrollera utfallet i Cloudflare efter första dygnet.
+- Notiser sparas i samma transaktion som annonsen och skickas därefter. Pristak `SCOUT_MAX_SEK` (standard
+  500 kr), högst fem per timme och källa, giltiga i 15 minuter. 0 kr stänger av dem.
+- Migration `0031_scout_sources.sql` lägger bara till tabeller.
+
+## I appen
 
 - **Listan** blandar källorna i tidsordning. Filter: Alla källor, Tradera, Blocket, Vinted. Annonser som
   låg ute redan när en källa startade, eller kom i skuggläge, finns under "Äldre".
@@ -40,26 +64,22 @@ verifiering stoppas källan tills någon startar den. Import och manuella kort f
 - **Drift** visar läge, senaste körning, fel, luckor och varför notiser uteblev, per källa.
 - Appen frågar med `v: 2`. Äldre appar skickar inte `v` och får bara Tradera, som förut.
 
-## Leverans till workern (PR 2)
+## Leverans till workern
 
 `POST /external/<källa>` med huvudet `x-source-key`. Högst 150 kort och 256 KiB per del, högst fyra
 delar per körning (`lib/external/batch.js`). Körningen räknas först när alla delar kommit.
 
-| Inställning i Cloudflare | Värde |
-| --- | --- |
-| `SCOUT_BLOCKET`, `SCOUT_VINTED` | `off` (standard), `import`, `shadow` eller `live` |
-| `SCOUT_BLOCKET_KEY`, `SCOUT_VINTED_KEY` | Egen slumpad nyckel per källa, minst 24 tecken |
-
-Utan läge eller nyckel avvisas allt. Nyckeln ger bara rätt att lämna kort för sin egen källa.
+Ingången behövs bara för en insamlare utanför Cloudflare och är stängd tills `SCOUT_BLOCKET_KEY` eller
+`SCOUT_VINTED_KEY` (minst 24 slumpade tecken) läggs in. Schemat i workern använder samma kod direkt.
 
 - Ändringar, händelser och läget sparas i en transaktion. Ett revisionsnummer hindrar att två samtidiga
   körningar skriver över varandra.
-- En oförändrad sida skriver ingenting, utom ett livstecken var femte minut.
-- Skrivtak: 2 000 rader per dygn för båda källorna, inom Inköparens gemensamma tak på 5 000.
+- En oförändrad sida skriver ingenting, utom ett livstecken var tionde minut.
+- Skrivtak: 3 000 rader per dygn för båda källorna, inom Inköparens gemensamma tak på 5 000.
   Traderas skrivningar bromsas aldrig av de externa.
 - Rubriker som inte ändrats på 90 dagar tas bort. Pris, märkning och id finns kvar.
-- Migration `0030_scout_external.sql` lägger bara till tabeller. Stäng av genom att sätta läget till
-  `off`; då behålls alla märkningar.
+- Migration `0030_scout_external.sql` lägger bara till tabeller. Stäng av i Drift; då behålls alla
+  märkningar.
 
 ## Delar
 
@@ -72,10 +92,11 @@ Utan läge eller nyckel avvisas allt. Nyckeln ger bara rätt att lämna kort fö
 | `lib/external/view.js` | Vad kortet visar. Bedömningen följer med först efter märkning |
 | `lib/external/batch.js` | Delar upp och kontrollerar en leverans |
 | `worker/src/external.js` | Tar emot, sparar och läser ut externa annonser |
+| `worker/src/external-run.js` | Schemat, läsningen från nätet och utskicken |
 | `collector/` | HTML-tolkar, sidkontroll, lokal lagring med lås, körning och kommandon |
 
-`lib/external/` saknar beroenden och körs även i workern. HTML-tolkningen (`parse5`) hör till
-insamlaren och kommer aldrig in i worker-bygget. `lib/lotscout.js` har fått en ny ingång,
+`lib/external/` saknar beroenden och körs även i workern. HTML-tolkarna i `collector/`
+(med `parse5`) används av både workern och de lokala kommandona. `lib/lotscout.js` har fått en ny ingång,
 `classifyText(rubrik, text)`. `classify(item)` anropar den och ger samma svar som förut.
 
 ## Regler
@@ -107,14 +128,16 @@ insamlaren och kommer aldrig in i worker-bygget. `lib/lotscout.js` har fått en 
 - Blocket: priset lagras i öre. Taket är 500 kr. Prototypens rörliga gräns (30 kr per häst, 70 kr per
   ryttare) är inte med, eftersom arbetsordern vill jämföra med märkningarna först.
 - Vinted: belopp med tusentalsavgränsare, flera hänvisningar i `aria-labelledby` och bild-alt som
-  reserv stöds. Svenska etiketter finns som antagande.
+  reserv stöds. Svenska och engelska etiketter stöds.
 - Vinted: "paket" för högst 50 kr, oklart pris och svaga partisignaler hamnar i "Kolla bild".
 - Säljarens numrering ("setti 2") räknas aldrig som antal.
 - Fler händelser kan registreras samtidigt (till exempel nytt pris och ny rubrik).
 
-## Kvar
+## Verifierat och kvar
 
-- **PR 3:** nätläsning och körprocess per källa, extrasidor vid lucka, backoff och notiskö (tabellen
-  för utskick kommer då). Startas i skuggläge, en källa i taget och Blocket först.
-- Tolkarna är bara testade mot syntetiska sidor byggda efter arbetsorderns beskrivning. De måste
-  prövas mot en tillåten verklig sida innan någon källa används skarpt.
+- **Vinted:** 22 december 2026 lästes den riktiga söksidan två gånger, en av dem genom hela kedjan i
+  Cloudflares lokala körmiljö. Alla 96 annonser tolkades. Inte prövat från Cloudflares nät.
+- **Blocket:** tolken är bara testad mot syntetiska sidor. Börja med "Prov".
+- Extrasidor vid lucka är inte byggda. Med 96 annonser per sida behövs de bara efter långa avbrott, och
+  luckan visas i Drift.
+- Utvärdera efter en vecka, eller när minst 30 kort per källa är märkta.

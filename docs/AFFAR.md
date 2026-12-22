@@ -50,7 +50,7 @@ Typiska priser: små figurer runt 60–100 kr, ovanligare och utgångna modeller
 
 - **Inga returer.** Köparskyddet går via Tradera och Vinted.
 - **Frakt till EU:** EU-annonser publiceras med `acceptedBidderId 4` (bara EU) och Traderas egen frakt. Tradera räknar då frakten per land. Inga köpare utanför EU, eftersom frakten dit måste räknas för hand.
-- **Inga skrapningar** av Vinted, Blocket, Facebook eller Tori. Bara lagliga vägar (API, egna mejlbevakningar, delning för hand).
+- **Vinted och Blocket** läses bara av Inköparen: den öppna söksidan, sällan och utan inloggning ([EXTERNA-KALLOR.md](EXTERNA-KALLOR.md)). Ingen skrapning av Facebook eller Tori.
 - **Inga automatiska bud.**
 - **Köparnas personuppgifter sparas aldrig.**
 - **Cloudflare får aldrig kosta pengar för överförbrukning.** Allt ligger inom gratisnivåerna med egna tak (till exempel 8 GB bilder).

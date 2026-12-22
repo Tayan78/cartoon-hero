@@ -1,5 +1,5 @@
 import { PRICE_MEANING, SCOUT_VERSION, classify, priceInfo } from "../../lib/lotscout.js";
-import { externalAdd, externalLabel, externalPage, externalStatus } from "./external.js";
+import { externalAdd, externalLabel, externalPage, externalStatus, setSource } from "./external.js";
 import { SOURCES } from "../../lib/external/contract.js";
 import { SCOUT_DAILY_MAX } from "./limits.js";
 
@@ -138,7 +138,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 }
 
 // ---------- Data-API (/data/scout) ----------
-export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add"];
+export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source"];
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
 // de nya namnen tas emot som alias.
@@ -214,6 +214,7 @@ async function scoutV2(env, body, op, now) {
     return { row: await externalLabel(env.DB, key, body.label === null ? null : (LABEL_ALIASES[body.label] ?? body.label), now) };
   }
   if (op === "scout_add") return externalAdd(env, body, now);
+  if (op === "scout_source") return setSource(env, body);
   if (op !== "scout_list") return scout(env, rest, now);
 
   const want = ["tradera", ...EXTERNAL].includes(body.source) ? [body.source] : ["tradera", ...EXTERNAL];
@@ -271,7 +272,7 @@ export async function scout(env, body = {}, now = Date.now()) {
     return { enabled, hits: r.hits ?? 0, a: r.a ?? 0, b: r.b ?? 0, to_review: r.to_review ?? 0, since: r.since ?? null, last: r.last ?? null };
   }
 
-  if (op === "scout_add") throw new Error("Uppdatera appen för att lägga till annonser");
+  if (op === "scout_add" || op === "scout_source") throw new Error("Uppdatera appen först");
 
   if (op === "scout_list") {
     // Behåll alla tidigare märkningar, även utanför den nya kön.

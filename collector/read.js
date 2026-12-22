@@ -1,5 +1,5 @@
 // Ett sidsvar eller ett JSON-underlag → en körning (run) för lib/external/compare.js.
-// Hämtar ingenting: sidan kommer in som text. Allt oväntat ger complete: false och ett skäl.
+// Hämtar ingenting själv: sidan kommer in som text. Allt oväntat ger complete: false och ett skäl.
 import { normalizeCard } from "../lib/external/contract.js";
 import * as blocket from "./blocket.js";
 import * as vinted from "./vinted.js";
@@ -7,6 +7,11 @@ import * as vinted from "./vinted.js";
 export const ADAPTERS = {
   blocket: { parse: blocket.parseBlocket, check: blocket.checkBlocket, search: blocket.SEARCH },
   vinted: { parse: vinted.parseVinted, check: vinted.checkVinted, search: vinted.SEARCH },
+};
+// De enda två sidor som läses (worker/src/external-run.js). Samma filter som kontrolleras i check.
+export const SEARCH_URL = {
+  blocket: "https://www.blocket.se/recommerce/forsale/search?q=schleich&sort=PUBLISHED_DESC",
+  vinted: "https://www.vinted.se/catalog?catalog%5B%5D=1499&currency=SEK&brand_ids%5B%5D=291122&order=newest_first",
 };
 const PAUSE_MS = 15 * 60 * 1000;
 
