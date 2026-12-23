@@ -230,3 +230,33 @@ test("Vinteds svenska sida: etiketten 'varumärke', dolda kommatecken och stora 
   const html = vintedPage([{ id: "61", title: "x", label }]).replace("</body>", `<script>var a = '<div data-testid="grid-item"></div>';${"x".repeat(1e6)}</script></body>`);
   assert.deepEqual([parseVinted(html).cards.length, parseVinted(html).cards[0].price_ore], [1, 6000]);
 });
+
+test("Traderas skrivningar stoppar inte Vinted, och fullt tak syns i Drift", async () => {
+  const w = world();
+  const use = (api, n) => w.env.DB.sqlite.prepare("INSERT INTO usage (day, api, count) VALUES ('2026-12-22', ?, ?)").run(api, n);
+  use("d1_rows_scout", 127_477);
+  use("d1_rows", 170_144);
+  await w.tick();
+  let st = await externalStatus(w.env, w.t);
+  assert.deepEqual([w.calls.length, st.sources[1].rows, st.budget.full, st.sources[1].unfinished], [1, 1, false, false]);
+  w.env.DB.sqlite.exec("UPDATE usage SET count = 1000000 WHERE api = 'd1_rows'");
+  await w.tick();
+  st = await externalStatus(w.env, w.t + 3 * MIN);
+  assert.deepEqual([w.calls.length, st.budget.full, st.sources[1].unfinished], [1, true, false]);
+});
+
+test("En läsning som dör mitt i syns som avbruten och aldrig som klar", async () => {
+  const w = world();
+  await w.tick();
+  const done = new Date(w.t).toISOString();
+  w.page.vinted = () => new Promise(() => {}); // workern stängs av: inget efter hämtningen körs
+  w.tick();
+  for (let i = 0; w.calls.length < 2 && i < 100; i++) await new Promise((r) => setTimeout(r, 1));
+  const at = async (ms) => (await externalStatus(w.env, w.t + ms)).sources[1];
+  assert.equal((await at(30_000)).unfinished, false);
+  const st = await at(3 * MIN);
+  assert.deepEqual([st.unfinished, st.last_complete], [true, done]);
+  w.page.vinted = vintedPage([base]);
+  await w.tick();
+  assert.deepEqual([(await at(3 * MIN)).unfinished, w.row().fails], [false, 0]);
+});

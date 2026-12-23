@@ -75,7 +75,7 @@ Ingången behövs bara för en insamlare utanför Cloudflare och är stängd til
 - Ändringar, händelser och läget sparas i en transaktion. Ett revisionsnummer hindrar att två samtidiga
   körningar skriver över varandra.
 - En oförändrad sida skriver ingenting, utom ett livstecken var tionde minut.
-- Skrivtak: 3 000 rader per dygn för båda källorna, inom Inköparens gemensamma tak på 5 000.
+- Skrivtak: 6 000 rader per dygn för båda källorna tillsammans, och aldrig över databasens tak. Når de taket syns det i Drift.
   Traderas skrivningar bromsas aldrig av de externa.
 - Rubriker som inte ändrats på 90 dagar tas bort. Pris, märkning och id finns kvar.
 - Migration `0030_scout_external.sql` lägger bara till tabeller. Stäng av i Drift; då behålls alla
