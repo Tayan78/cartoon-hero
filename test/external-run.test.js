@@ -260,3 +260,17 @@ test("En läsning som dör mitt i syns som avbruten och aldrig som klar", async 
   await w.tick();
   assert.deepEqual([(await at(3 * MIN)).unfinished, w.row().fails], [false, 0]);
 });
+
+test("Pristaket: Blocket plingar upp till 1 500 kr, Vinted till 500, och 0 stänger av båda", async () => {
+  const sent = async (env, source, price) => {
+    const w = world({ sources: [source], ...env });
+    await w.tick();
+    w.page.vinted = vintedPage([{ ...lot, price: `${price}.00`, fee: `${price + 20}.00` }, base]);
+    w.page.blocket = blocketPage([{ ...lot, price: `${price} kr` }, { ...base, price: "60 kr" }]);
+    await w.tick();
+    return w.sent.length;
+  };
+  assert.deepEqual([await sent({}, "blocket", 1500), await sent({}, "blocket", 1501), await sent({}, "vinted", 500), await sent({}, "vinted", 501)], [1, 0, 1, 0]);
+  assert.deepEqual([await sent({ SCOUT_MAX_SEK: "300" }, "blocket", 1500), await sent({ SCOUT_MAX_SEK: "300" }, "vinted", 350)], [1, 0]);
+  assert.deepEqual([await sent({ SCOUT_MAX_SEK: "0" }, "blocket", 350), await sent({ SCOUT_MAX_SEK: "0" }, "vinted", 350)], [0, 0]);
+});

@@ -50,8 +50,8 @@ Första läsningen är alltid tyst, och ett byte av läge skickar aldrig något 
 - Processortid: tolkningen av Vinteds sida (3,8 MB, varav 80 % skript som tas bort först) tog
   0,1–0,3 s lokalt. 240 × 30 × 0,3 s = 2,2 miljoner ms per månad för Vinted. Cloudflares betalplan
   rymmer 30 miljoner. Kontrollera utfallet i Cloudflare efter första dygnet.
-- Notiser sparas i samma transaktion som annonsen och skickas därefter. Pristak `SCOUT_MAX_SEK` (standard
-  500 kr), högst fem per timme och källa, giltiga i 15 minuter. 0 kr stänger av dem.
+- Notiser sparas i samma transaktion som annonsen och skickas därefter. Pristak för Vinted:
+  `SCOUT_MAX_SEK` (standard 500 kr). Blocket: 1 500 kr. Högst fem per timme och källa, giltiga i 15 minuter. `SCOUT_MAX_SEK=0` stänger av båda.
 - Migration `0031_scout_sources.sql` lägger bara till tabeller.
 
 ## I appen
@@ -113,7 +113,7 @@ Ingången behövs bara för en insamlare utanför Cloudflare och är stängd til
   priset, så att många små steg ändå upptäcks. Det visade priset kan därför skilja upp till 3 %.
 - **Uppsamlade annonser:** ingen notis om det gått över en timme sedan förra kompletta körningen,
   eller om inget ordinarie kort överlappar förra sidan (möjlig lucka).
-- **Notis kräver** nivån "Granska först", känt pris högst 500 kr (varupriset), ingen oklar prisgrund,
+- **Notis kräver** nivån "Granska först", känt varupris under taket (Vinted 500 kr, Blocket 1 500 kr), ingen oklar prisgrund,
   ingen betald placering och högst 5 per timme och källa. Alla skäl till utebliven notis räknas.
 - **Leverans:** läget sparas före och efter varje utskick. Avbryts det däremellan blir statusen
   `osaker` och notisen skickas inte om. Exakt en leverans kan inte garanteras.
@@ -130,7 +130,7 @@ Ingången behövs bara för en insamlare utanför Cloudflare och är stängd til
   regler. Klassificeraren är inte kopierad, utan den i repot används.
 - Blocket: "Kan skickas" och "Betald placering" läses som egna etiketter. Prototypen letade i hela
   kortets text och kunde luras av rubriken. `50 kr/st` blir styckpris i stället för okänt pris.
-- Blocket: priset lagras i öre. Taket är 500 kr. Prototypens rörliga gräns (30 kr per häst, 70 kr per
+- Blocket: priset lagras i öre. Prototypens rörliga gräns (30 kr per häst, 70 kr per
   ryttare) är inte med, eftersom arbetsordern vill jämföra med märkningarna först.
 - Vinted: belopp med tusentalsavgränsare, flera hänvisningar i `aria-labelledby` och bild-alt som
   reserv stöds. Svenska och engelska etiketter stöds.
