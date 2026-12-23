@@ -15,9 +15,9 @@ export const blocketPage = (cards, { sort = "PUBLISHED_DESC" } = {}) =>
   `<!doctype html><html lang="sv"><body><select aria-label="Sortering"><option value="RELEVANCE"${sort === "RELEVANCE" ? " selected" : ""}>Relevans</option><option value="PUBLISHED_DESC"${sort === "PUBLISHED_DESC" ? " selected" : ""}>Senaste</option></select>
   <article class="reklam"><p>Annonsmodul utan länk</p></article>${cards.map((c) => (typeof c === "string" ? c : blocketCard(c))).join("\n")}</body></html>`;
 
-export function vintedCard({ id, title, brand = "Schleich", condition = "Good", size = "One size", price = "100.00", fee = "112.50", slug = "-syntetisk-annons", label, alt = "" }) {
+export function vintedCard({ id, title, brand = "Schleich", condition = "Good", size = "One size", price = "100.00", fee = "112.50", slug = "-syntetisk-annons", label, alt = "", img = "https://example.invalid/b.jpg" }) {
   const text = label ?? `${title}, brand: ${brand}, condition: ${condition}, size: ${size}, ${price} kr, ${fee} kr`;
-  return `<div data-testid="grid-item"><div class="box"><img src="https://example.invalid/b.jpg" alt="${esc(alt)}">
+  return `<div data-testid="grid-item"><div class="box"><img src="${esc(img)}" alt="${esc(alt)}">
   <a data-testid="product-item-id-${id}--overlay-link" href="https://www.vinted.se/items/${id}${slug}?referrer=catalog" aria-labelledby="t-${id}"></a><p id="t-${id}">${esc(text)}</p></div></div>`;
 }
 export const closetCard = (id) => `<div data-testid="closet-item-${id}--container"><a data-testid="closet-item-${id}--overlay-link" href="https://www.vinted.se/items/${id}">Garderob</a></div>`;

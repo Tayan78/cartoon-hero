@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { costs, itemUrl, normalizeCard, parseItemUrl } from "../lib/external/contract.js";
 import { assess, toSwedish } from "../lib/external/assess.js";
-import { addManual, applyRun, emptyState, inQueue, queue, setLabel } from "../lib/external/compare.js";
+import { addManual, applyRun, compareCard, emptyState, inQueue, queue, setLabel } from "../lib/external/compare.js";
 import { alertDecision, alertMessage, deliver } from "../lib/external/alert.js";
 import { cardView } from "../lib/external/view.js";
+import { inSwedish } from "../lib/external/swedish.js";
 import { parseBlocket, parsePrice } from "../collector/blocket.js";
 import { parseLabel, parseVinted } from "../collector/vinted.js";
 import { readPage, readRows, responseState } from "../collector/read.js";
@@ -480,4 +481,43 @@ test("Tolkarna och reglerna kan aldrig hämta från nätet själva", () => {
       assert.doesNotMatch(code, /\bfetch\(|playwright|node:(https?|net|tls|dns|child_process)|WebSocket|XMLHttpRequest/, f);
     }
   }
+});
+
+// ---------- Bild och svensk rubrik ----------
+const IMG = "https://images1.vinted.net/t/03_00bce_7fXef942/310x430/a37f90cd.webp?s=c6d6b98a";
+
+test("Vinted: kortets bild följer med, och en konstig bildadress stoppar inte kortet", () => {
+  const img = (src) => parseVinted(vintedPage([{ id: "91", title: "Schleich", img: src }])).cards[0].image_url;
+  assert.equal(img(IMG), IMG);
+  for (const bad of ["https://example.invalid/a.jpg", "http://images1.vinted.net/t/a.webp", "https://images1.vinted.net.ond.example/t/a.webp", "https://images1.vinted.net/t/../x.webp", "https://images1.vinted.net/t/a.webp?s=x\"onerror", "javascript:alert(1)", ""]) {
+    assert.equal(img(bad), null, bad);
+    if (bad) assert.throws(() => card({ source: "vinted", image_url: bad }), undefined, bad);
+  }
+  assert.throws(() => card({ source: "blocket", image_url: IMG }));
+});
+
+test("Bildadressen fylls på en gång: ny signatur ger ingen skrivning och ingen händelse", () => {
+  const v = (image_url) => card({ source: "vinted", external_id: "92", title: "Schleich hevoset", image_url });
+  const first = compareCard(null, v(null), { origin: "shadow", now: T0 }).row;
+  const filled = compareCard(first, v(IMG), { origin: "shadow", now: T0 });
+  assert.deepEqual([filled.changed, filled.row.image_url, filled.events], [true, IMG, []]);
+  assert.equal(compareCard(filled.row, v(`${IMG}ff`), { origin: "shadow", now: T0 }).changed, false);
+  assert.equal(compareCard(filled.row, v(null), { origin: "shadow", now: T0 }).changed, false);
+  const view = cardView(filled.row);
+  assert.deepEqual([view.image, view.title_sv, view.title_lang, view.title], [IMG, "Schleich hästar", "finska", "Schleich hevoset"]);
+});
+
+test("Rubriker översätts till svenska, och svenska rubriker lämnas i fred", () => {
+  const sv = (t) => inSwedish(t)?.title ?? null;
+  for (const [from, to] of [
+    ["schleich ponit", "Schleich ponnyer"],
+    ["Zestaw schleich konie i dodatki, boks", "Set schleich hästar och tillbehör, box"],
+    ["Figurki zwierzat", "Figurer djur"], // utan accenter
+    ["Schleich koń czarno-biały", "Schleich häst svartvit"],
+    ["Schleich jääkarhu emo ja poikanen", "Schleich isbjörn mamma och unge"],
+    ["To schleicher figur helt ubrugt", "Två schleicher figur helt oanvänd"],
+    ["Schleich føl", "Schleich föl"],
+    ["Hevonen okantsana 13773", "Häst okantsana 13773"],
+  ]) assert.equal(sv(from), to);
+  for (const t of ["Schleich hästar", "Sto med föl i hage", "Schleich föl", "Set från Schleich", "Schleich Horse Club 42112", "Rambo ja erika", "6 st hästar!", "", "Schleich höns, får och getter"]) assert.equal(sv(t), null, t);
 });

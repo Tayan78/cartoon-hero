@@ -253,6 +253,14 @@ test("Gamla rubriker gallras utan att bli en händelse, och Tradera visas när e
   await put(env, run("blocket", [lot, base], later + MIN), later + MIN);
   assert.deepEqual([all(env, "SELECT title FROM scout_external WHERE external_id = '12'")[0].title, all(env, "SELECT * FROM scout_events WHERE type = 'TITLE_CHANGED'").length], [lot.title, 0]);
 
+  // Vinted: bildadressen gallras tillsammans med rubriken.
+  const v = (id, t) => run("vinted", [{ id, title: "Schleich hevoset", price: "90.00", fee: "100.00", img: "https://images1.vinted.net/t/a/310x430/b.webp?s=ab" }], t);
+  await put(env, v("51", T0), T0);
+  const image = () => JSON.parse(all(env, "SELECT data FROM scout_external WHERE external_id = '51'")[0].data).image_url;
+  assert.match(image(), /^https:\/\/images1/);
+  await put(env, v("52", later), later);
+  assert.equal(image(), undefined);
+
   await recordPage(env.DB, [trad(1)], { now: T0 });
   await scout(env, { op: "scout_label", id: 1, label: "oklar" }, T0);
   const before = JSON.stringify(all(env, "SELECT * FROM scout_hits"));

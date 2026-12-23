@@ -1,5 +1,5 @@
 // Vinteds katalogsida (sparad, renderad HTML) → kort. Garderobsmoduler räknas aldrig med.
-import { SOURCES } from "../lib/external/contract.js";
+import { SOURCES, imageUrl } from "../lib/external/contract.js";
 import { attr, closest, find, findAll, parseHtml, textOf } from "./html.js";
 
 export const SEARCH = { search_id: "schleich-toys-se", filter_version: "1499-291122-newest-1" };
@@ -44,7 +44,9 @@ function readCard(doc, item, link) {
   }
   if (!r) throw new Error("okant_kortformat");
   const { lang, ...fields } = r;
-  return { lang, card: { source: "vinted", external_id: id, ...fields, promoted: false } };
+  // Saknas bilden eller ser adressen annorlunda ut är kortet ändå giltigt.
+  const image_url = findAll(item, (n) => n.tagName === "img").map((n) => imageUrl("vinted", attr(n, "src"))).find(Boolean) ?? null;
+  return { lang, card: { source: "vinted", external_id: id, ...fields, image_url, promoted: false } };
 }
 
 export function parseVinted(html) {

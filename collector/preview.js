@@ -9,7 +9,7 @@ const clock = (iso) => new Date(iso).toLocaleTimeString("sv-SE", { timeZone: "Eu
 
 export function previewHtml(rows) {
   const cards = rows.map(cardView).map((v) => `<li data-key="${esc(v.key)}"><p class="top"><b>${esc(v.source_name)}</b> · upptäckt ${clock(v.first_seen)}${v.promoted ? " · betald placering" : ""}${v.manual ? " · manuell" : ""}</p>
-<h2>${esc(v.title)}</h2><p><b>${esc(v.price_text)}</b> <span>${esc(v.cost_text)}</span></p>
+<h2>${esc(v.title_sv ?? v.title)}</h2>${v.title_sv ? `<p class="top">Original (${v.title_lang}): ${esc(v.title)}</p>` : ""}<p><b>${esc(v.price_text)}</b> <span>${esc(v.cost_text)}</span></p>
 ${v.label ? `<p class="sys">Din bedömning: ${LABEL[v.label]}<br>Inköparen: ${TIER[v.system.tier]} (${esc(v.system.reasons.join(", "))})${v.system.quick_gross_text ? `<br>${esc(v.system.quick_gross_text)}` : ""}</p>` : `<p class="btns">${Object.values(LABEL).map((t) => `<span>${t}</span>`).join("")}</p>`}
 <a href="${esc(v.url)}" rel="noopener noreferrer">Öppna på ${esc(v.source_name)}</a></li>`);
   return `<!doctype html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inköparen, lokalt test</title>
