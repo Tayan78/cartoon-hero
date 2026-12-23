@@ -50,10 +50,11 @@ async function readSource(source, meta, now, fetchImpl) {
 }
 
 // Tar turen om källan är på och det är dags. Nästa tid sätts i samma skrivning, så två
-// körningar kan aldrig läsa samtidigt.
+// körningar kan aldrig läsa samtidigt. fails nollas först när läsningen är sparad, så att ett
+// avbrott syns i Drift.
 async function claim(db, source, now) {
   const { results } = await db.prepare(
-    `UPDATE scout_sources SET last_at = ?2, next_at = ?3
+    `UPDATE scout_sources SET last_at = ?2, next_at = ?3, fails = fails + 1
      WHERE source = ?1 AND mode IN ('shadow', 'live') AND halted IS NULL AND next_at <= ?2 RETURNING fails`,
   ).bind(source, iso(now), iso(now + INTERVAL_S * 1000 - SLACK_MS)).all();
   return results[0] ?? null;
@@ -64,7 +65,11 @@ export async function runSource(env, source, { now = Date.now, fetchImpl = fetch
   const start = now();
   const turn = await claim(db, source, start);
   if (!turn) return { skipped: "inte_dags" };
-  if ((await budget(env, start)).left <= 0) return { skipped: "skrivtak" };
+  const setFails = (n) => db.prepare("UPDATE scout_sources SET fails = ?2 WHERE source = ?1").bind(source, n).run();
+  if ((await budget(env, start)).left <= 0) {
+    await setFails(turn.fails - 1); // syns som fullt skrivtak, inte som ett avbrott
+    return { skipped: "skrivtak" };
+  }
   const run = await readSource(source, { run_id: crypto.randomUUID(), observed_at: iso(start) }, start, fetchImpl);
 
   let result;
@@ -81,11 +86,11 @@ export async function runSource(env, source, { now = Date.now, fetchImpl = fetch
     await db.prepare("UPDATE scout_sources SET halted = ?2 WHERE source = ?1 AND mode <> 'off'").bind(source, run.error).run();
   } else if (failed) {
     // Allt längre väntan vid fel, med spridning. 429 väntar minst så länge sajten ber om.
-    const fails = turn.fails + 1;
+    const { fails } = turn;
     const wait = Math.max(run.pause_ms ?? 0, Math.min(INTERVAL_S * 1000 * 2 ** Math.min(fails, 10), MAX_WAIT_MS) * (0.8 + 0.4 * random()));
     await db.prepare("UPDATE scout_sources SET fails = ?2, next_at = ?3 WHERE source = ?1").bind(source, fails, iso(start + wait)).run();
-  } else if (turn.fails) {
-    await db.prepare("UPDATE scout_sources SET fails = 0 WHERE source = ?1").bind(source).run();
+  } else {
+    await setFails(0);
   }
   const delivery = send ? await deliver(env, source, { send, now }) : null;
   return { ...result, delivery };

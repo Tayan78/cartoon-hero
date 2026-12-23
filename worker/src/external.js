@@ -6,9 +6,9 @@ import { LABELS, addManual, applyRun } from "../../lib/external/compare.js";
 import { MAX_BYTES, checkBatch, joinBatches } from "../../lib/external/batch.js";
 import { cardView } from "../../lib/external/view.js";
 import { sourceName } from "../../lib/external/assess.js";
-import { DAILY_WRITE_BUDGET, SCOUT_DAILY_MAX } from "./limits.js";
+import { DAILY_WRITE_BUDGET } from "./limits.js";
 
-export const EXTERNAL_DAILY_MAX = 3000; // skrivna rader per dygn för båda källorna, ur Inköparens gemensamma tak
+export const EXTERNAL_DAILY_MAX = 6000; // skrivna rader per dygn för båda källorna tillsammans
 const QUIET_MS = 10 * 60 * 1000; // så ofta sparas en körning utan ändringar
 const RETRIES = 3;
 const PART_TTL_MS = 60 * 60 * 1000;
@@ -58,11 +58,13 @@ async function loadRows(db, source, ids) {
   return Object.fromEntries(results.map((r) => [`${r.source}:${r.external_id}`, toRow(r)]));
 }
 
+// Eget tak plus hela databasens. Traderas räknare (d1_rows_scout) ingår inte: den räknar skickade
+// satser, även de som inte ändrar något, och är tiotusentals per dygn.
 export async function budget(env, now) {
-  const { results } = await env.DB.prepare("SELECT api, count FROM usage WHERE day = ?1 AND api IN ('d1_rows', 'd1_rows_scout', 'd1_rows_external')").bind(new Date(now).toISOString().slice(0, 10)).all();
+  const { results } = await env.DB.prepare("SELECT api, count FROM usage WHERE day = ?1 AND api IN ('d1_rows', 'd1_rows_external')").bind(new Date(now).toISOString().slice(0, 10)).all();
   const n = Object.fromEntries(results.map((r) => [r.api, Number(r.count) || 0]));
   const ext = n.d1_rows_external ?? 0;
-  const left = Math.min(EXTERNAL_DAILY_MAX - ext, SCOUT_DAILY_MAX - ext - (n.d1_rows_scout ?? 0), (Number(env.DAILY_WRITE_BUDGET) || DAILY_WRITE_BUDGET) - (n.d1_rows ?? 0));
+  const left = Math.min(EXTERNAL_DAILY_MAX - ext, (Number(env.DAILY_WRITE_BUDGET) || DAILY_WRITE_BUDGET) - (n.d1_rows ?? 0));
   return { used: ext, left };
 }
 
@@ -156,8 +158,8 @@ async function commit(env, run, { mode, alerts, fetched }, now) {
     ...clearParts,
   ];
   // Rad + index per ny annons, händelser, läget och räknarna. En notis skrivs tre gånger, och
-  // schemat har skrivit upp till fyra turer sedan förra sparningen.
-  const written = 3 + r.changed.length * 2 + r.events.length + r.outbox.length * 3 + (fetched ? 4 : 0);
+  // schemat har skrivit upp till fyra turer (start och klar) sedan förra sparningen.
+  const written = 3 + r.changed.length * 2 + r.events.length + r.outbox.length * 3 + (fetched ? 8 : 0);
   await db.batch([...stmts, ...count(db, written, now)]);
   return { ...summary, written };
 }
@@ -228,6 +230,7 @@ export async function externalStatus(env, now = Date.now()) {
     db.prepare("SELECT * FROM scout_sources"),
     db.prepare("SELECT source, status, COUNT(*) AS n FROM scout_outbox WHERE created_at > ?1 GROUP BY source, status").bind(new Date(now - 86400_000).toISOString()),
   ]);
+  const { left } = await budget(env, now);
   const sources = Object.keys(SOURCES).map((source) => {
     const n = open.results.find((r) => r.source === source) ?? {};
     const st = states.results.find((r) => r.source === source);
@@ -236,17 +239,19 @@ export async function externalStatus(env, now = Date.now()) {
     const { mode } = cfg;
     // Oförändrade körningar sparas inte varje gång. Utan fel är den senaste läsningen också klar.
     const last_complete = h.last_complete && !h.last_error && !cfg.fails && cfg.last_at > h.last_complete ? cfg.last_at : (h.last_complete ?? null);
+    // fails räknas upp när en läsning startar och nollas när den är klar. Utan sparat fel har den avbrutits.
+    const unfinished = cfg.fails > 0 && !h.last_error && now - Date.parse(cfg.last_at) > 2 * 60 * 1000;
     const limitMs = Math.max(3 * (h.interval_s ?? 0) * 1000, 2 * QUIET_MS);
     return {
       source, name: sourceName(source), mode, rows: n.rows ?? 0, open: n.open ?? 0, older: n.older ?? 0, manual: n.manual ?? 0,
-      alerts: Boolean(cfg.alerts), halted: cfg.halted ?? null, next_at: cfg.fails ? cfg.next_at : null,
+      alerts: Boolean(cfg.alerts), halted: cfg.halted ?? null, unfinished, next_at: cfg.fails && (h.last_error || unfinished) ? cfg.next_at : null,
       sent: Object.fromEntries(sent.results.filter((r) => r.source === source).map((r) => [r.status, r.n])),
       last_attempt: [h.last_attempt, cfg.last_at].filter(Boolean).sort().at(-1) ?? null, last_complete, last_error: h.last_error ?? null, error_since: h.error_since ?? null,
       last_run: h.last_run ?? null, overlap: h.overlap ?? null, gap: h.gap ?? false, today: h.today?.day === new Date(now).toISOString().slice(0, 10) ? h.today : null,
       stale: ["shadow", "live"].includes(mode) && h.interval_s != null && now - Date.parse(h.last_complete ?? 0) > limitMs,
     };
   });
-  return { to_review: sources.reduce((s, x) => s + x.open, 0), sources, budget: { used: uses.results[0]?.count ?? 0, max: EXTERNAL_DAILY_MAX } };
+  return { to_review: sources.reduce((s, x) => s + x.open, 0), sources, budget: { used: uses.results[0]?.count ?? 0, max: EXTERNAL_DAILY_MAX, full: left <= 0 } };
 }
 
 const get = async (db, source, id) => (await db.prepare("SELECT * FROM scout_external WHERE source = ?1 AND external_id = ?2").bind(source, id).all()).results[0];

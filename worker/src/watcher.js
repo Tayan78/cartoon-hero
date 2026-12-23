@@ -215,7 +215,8 @@ export class Watcher extends DurableObject {
       s.get("telegram_chat"), s.get("telegram_error"),
     ]);
     return {
-      running: Boolean(alarm) && !paused,
+      // Medan en sökning pågår finns ingen timer; då avgör den senaste sökningen.
+      running: !paused && (Boolean(alarm) || Date.now() - Date.parse(stats?.last_poll ?? 0) < 2 * 60_000),
       paused: Boolean(paused),
       next_poll: alarm ? new Date(alarm).toISOString() : null,
       scout_enabled: scoutEnabled(this.env),

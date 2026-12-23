@@ -3080,6 +3080,8 @@ function externalCards(ext) {
   return ext.sources.map((x) => {
     const r = x.last_run ?? {};
     const parts = [x.halted ? `⛔ Stoppad: ${EXT_ERROR[x.halted] ?? x.halted}. Välj läge för att starta igen` : (EXT_MODE[x.mode] ?? x.mode)];
+    if (ext.budget.full && ["shadow", "live"].includes(x.mode)) parts.push("⚠️ Läser inte: dygnets skrivtak är nått");
+    if (x.unfinished) parts.push("⚠️ Senaste läsningen avbröts innan den sparades");
     if (x.next_at) parts.push(`nästa försök ${fmtTime(x.next_at)}`);
     if (x.stale) parts.push("⚠️ Föråldrad");
     if (x.last_complete) parts.push(`senast klar ${ago(x.last_complete)}`);
