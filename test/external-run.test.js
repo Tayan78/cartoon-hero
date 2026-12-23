@@ -27,7 +27,7 @@ function world({ mode = "live", alerts = true, sources = ["vinted"], ...env } = 
     const p = w.page[source];
     return typeof p === "function" ? p() : new Response(p, { status: 200 });
   };
-  w.tick = (min = 3) => ((w.t += min * MIN), externalTick(w.env, { now: () => w.t, fetchImpl: w.fetchImpl, send: (m) => w.send(m), random: () => 0.5 }));
+  w.tick = (min = 6) => ((w.t += min * MIN), externalTick(w.env, { now: () => w.t, fetchImpl: w.fetchImpl, send: (m) => w.send(m), random: () => 0.5 }));
   w.row = (s = "vinted") => ({ ...w.sql("SELECT * FROM scout_sources WHERE source = ?", s)[0] });
   w.outbox = () => w.sql("SELECT status FROM scout_outbox ORDER BY id").map((r) => r.status);
   return w;
@@ -58,7 +58,7 @@ test("Tyst första gång, sedan en notis för ny träff, och aldrig samma igen",
 test("Takten: högst en läsning per intervall, även när två scheman går samtidigt", async () => {
   const w = world();
   for (let i = 0; i < 60; i++) await w.tick(1);
-  assert.equal(w.calls.length, 60 / (INTERVAL_S / 60));
+  assert.equal(w.calls.length, 3600 / INTERVAL_S.vinted);
   const before = w.calls.length;
   w.t += 5 * MIN;
   await Promise.all([w.tick(0), w.tick(0), w.tick(0)]);
@@ -79,7 +79,7 @@ test("Ett dygn med båda källorna ryms i skrivtaket", async () => {
   }
   const used = Math.max(...w.sql("SELECT count FROM usage WHERE api = 'd1_rows_external'").map((r) => r.count));
   assert.ok(used < EXTERNAL_DAILY_MAX, String(used));
-  assert.ok(w.calls.length >= 958, String(w.calls.length));
+  assert.ok(w.calls.length >= 718, String(w.calls.length));
 });
 
 test("403 och verifiering stoppar källan tills den startas, utan att den andra påverkas", async () => {
@@ -119,7 +119,7 @@ test("429, omdirigering, nätfel och tom sida: allt längre väntan och baslinje
     await w.tick(24 * 60);
     waits.push((Date.parse(w.row().next_at) - w.t) / MIN);
   }
-  assert.deepEqual([waits, w.calls.length], [[15, 24, 48, 60], 6]);
+  assert.deepEqual([waits, w.calls.length], [[24, 48, 60, 60], 6]);
   assert.equal(searches(w.sql("SELECT state FROM scout_search_state")[0].state), searches(baseline));
   assert.equal((await externalStatus(w.env, w.t)).sources[1].last_error.reason, "timeout");
   // Tillbaka efter långt avbrott: annonsen hamnar i kön men plingar inte.
@@ -209,7 +209,7 @@ test("Skrivtaket: sidan läses inte, och trasig databas ger varken notis eller t
   assert.equal((await w.tick()).vinted.error, "sparades_inte");
   assert.deepEqual([w.sent.length, w.outbox()], [0, []]);
   w.env.DB.sqlite.exec("DROP TRIGGER stopp");
-  await w.tick(10);
+  await w.tick(13);
   assert.equal(w.sent.length, 1);
   w.env.DB.sqlite.exec(`UPDATE usage SET count = ${EXTERNAL_DAILY_MAX} WHERE api = 'd1_rows_external'`);
   const calls = w.calls.length;

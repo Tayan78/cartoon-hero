@@ -43,12 +43,12 @@ Första läsningen är alltid tyst, och ett byte av läge skickar aldrig något 
 
 ## Drift
 
-- Cloudflares minutschema startar `worker/src/external-run.js`. Varje källa läses högst var tredje
-  minut: 86 400 / 180 × 1 sida = **480 sidor per dygn och källa**.
+- Cloudflares minutschema startar `worker/src/external-run.js`. Vinted läses högst var sjätte
+  minut (**240 sidor per dygn**) och Blocket högst var tredje (**480 sidor per dygn**).
 - Turen tas med en enda skrivning i databasen, så två läsningar kan aldrig gå samtidigt.
 - Vid fel ökar väntan till högst en timme. Vid 429 väntar den minst så länge sajten ber om.
 - Processortid: tolkningen av Vinteds sida (3,8 MB, varav 80 % skript som tas bort först) tog
-  0,1–0,3 s lokalt. 480 × 30 × 0,3 s = 4,3 miljoner ms per månad och källa. Cloudflares betalplan
+  0,1–0,3 s lokalt. 240 × 30 × 0,3 s = 2,2 miljoner ms per månad för Vinted. Cloudflares betalplan
   rymmer 30 miljoner. Kontrollera utfallet i Cloudflare efter första dygnet.
 - Notiser sparas i samma transaktion som annonsen och skickas därefter. Pristak `SCOUT_MAX_SEK` (standard
   500 kr), högst fem per timme och källa, giltiga i 15 minuter. 0 kr stänger av dem.
