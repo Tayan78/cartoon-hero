@@ -153,8 +153,8 @@ async function commit(env, run, { mode, alerts, fetched }, now) {
     ...(r.events.length ? [db.prepare(EVENTS).bind(JSON.stringify(r.events))] : []),
     // Notiserna sparas i samma transaktion som annonserna och skickas först därefter.
     ...r.outbox.map((o) => db.prepare("INSERT OR IGNORE INTO scout_outbox (id, source, status, created_at, updated_at, expires_at, message) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6)").bind(o.id, o.source, o.status, o.created_at, o.expires_at, JSON.stringify(o.message))),
-    // En gång per dygn: rubriker som inte ändrats på länge gallras. Pris, märkning och id finns kvar.
-    ...(before.today?.day === day ? [] : [db.prepare("UPDATE scout_external SET title = NULL WHERE source = ?1 AND title IS NOT NULL AND changed_at < ?2").bind(source, new Date(now - TITLE_DAYS * 86400_000).toISOString()), db.prepare("DELETE FROM scout_outbox WHERE created_at < ?1").bind(new Date(now - 30 * 86400_000).toISOString())]),
+    // En gång per dygn: rubriker och bildadresser som inte ändrats på länge gallras. Pris, märkning och id finns kvar.
+    ...(before.today?.day === day ? [] : [db.prepare("UPDATE scout_external SET title = NULL, data = json_remove(data, '$.image_url') WHERE source = ?1 AND title IS NOT NULL AND changed_at < ?2").bind(source, new Date(now - TITLE_DAYS * 86400_000).toISOString()), db.prepare("DELETE FROM scout_outbox WHERE created_at < ?1").bind(new Date(now - 30 * 86400_000).toISOString())]),
     ...clearParts,
   ];
   // Rad + index per ny annons, händelser, läget och räknarna. En notis skrivs tre gånger, och

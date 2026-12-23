@@ -26,7 +26,8 @@ const PAGE = 50;
 
 // Rubrik och bild hämtas från Tradera först när raden syns, och hålls bara i minnet.
 const previews = new Map(); // id → { title, image, image_large, ended } | { gone } | { error }
-const large = new Set(); // förstorade bilder
+const large = new Set(); // förstorade bilder: id (Tradera) eller nyckel (övriga)
+const broken = new Set(); // bilder som källan inte lämnar ut längre
 let queue = new Set();
 let asking = new Set();
 let timer = null;
@@ -118,7 +119,16 @@ function clockText(iso) {
   return t.toDateString() === new Date().toDateString() ? time : `${t.toLocaleDateString("sv-SE", { day: "numeric", month: "short" })} ${time}`;
 }
 
-// Kort från Blocket och Vinted. Inga anrop görs för dem; rubriken följer med i svaret.
+// Kort från Blocket och Vinted. Rubrik, svensk översättning och bildadress följer med i svaret.
+// Bilden laddas direkt från källan när kortet syns.
+function externalImage(r) {
+  if (!r.image) return r.source === "vinted" ? `<p class="sc-noimg muted">Ingen bild</p>` : "";
+  if (broken.has(r.key)) return `<p class="sc-noimg muted">Bilden finns inte kvar</p>`;
+  const big = large.has(r.key);
+  return `<button type="button" class="sc-img sc-ext-img${big ? " big" : ""}" data-zoom aria-expanded="${big}" aria-label="${big ? "Förminska bilden" : "Förstora bilden"}"><img src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`;
+}
+const originalText = (r) => (r.title_sv ? `<span class="sc-orig muted">Original (${esc(r.title_lang)}): ${esc(r.title)}</span>` : "");
+
 function externalHtml(r) {
   const s = r.system;
   const counts = Object.entries(s?.counts ?? {}).map(([k, v]) => `${v} ${COUNT_TEXT[k] ?? k}`).join(", ");
@@ -127,7 +137,10 @@ function externalHtml(r) {
       <span class="sc-source">${esc(r.source_name)}</span>
       <span class="sc-format">${r.manual ? "Manuell" : `Upptäckt ${esc(clockText(r.first_seen))}`}${r.promoted ? " · Betald placering" : ""}</span>
     </div>
-    <p class="sc-title sc-ext-title">${r.title ? esc(r.title) : `<span class="muted">Rubriken är borttagen efter lång tid.</span>`}</p>
+    <div class="sc-preview sc-ext">
+      ${externalImage(r)}
+      <p class="sc-title sc-ext-title">${r.title ? esc(r.title_sv ?? r.title) : `<span class="muted">Rubriken är borttagen efter lång tid.</span>`}${originalText(r)}</p>
+    </div>
     <p class="sc-price"><b>${esc(r.price_text)}</b>${r.cost_text ? ` <span class="muted">${esc(r.cost_text)}</span>` : ""}</p>
     <p class="sc-open"><a href="${esc(r.url)}" target="_blank" rel="noopener">Öppna på ${esc(r.source_name)}</a></p>
     ${r.label ? "" : labelButtons(EXTERNAL_LABELS)}
@@ -139,6 +152,12 @@ function externalHtml(r) {
       <button type="button" class="link" data-unlabel>Ångra märkningen</button> <span class="muted">(en ny märkning är inte längre blind)</span>
     </div>` : ""}
   </li>`;
+}
+
+function paintImage(key) {
+  const r = rows.find((x) => x.key === key);
+  const el = document.querySelector(`#sc-list .sc-row[data-key="${key}"] :is(.sc-ext-img, .sc-noimg)`);
+  if (r && el) el.outerHTML = externalImage(r);
 }
 
 function rowHtml(r) {
@@ -222,6 +241,7 @@ async function load(more = false) {
   $("sc-msg").textContent = "";
   const version = ++loadVersion;
   if (!more) {
+    broken.clear();
     // Ny laddning: försök igen med det som inte gick att hämta.
     capped = false;
     for (const [id, p] of previews) if (p.error) previews.delete(id);
@@ -327,15 +347,23 @@ export function setupScout({ api }) {
     const li = e.target.closest(".sc-row");
     if (!li) return;
     const { key } = li.dataset;
-    const id = Number(key.split(":")[1]); // bara Tradera har bilder att förstora
     const lb = e.target.closest("[data-label]");
     if (lb) return setLabel(key, lb.dataset.label);
     if (e.target.closest("[data-zoom]")) {
+      const tradera = key.startsWith("tradera:");
+      const id = tradera ? Number(key.split(":")[1]) : key;
       large.has(id) ? large.delete(id) : large.add(id);
-      return paint(id);
+      return tradera ? paint(id) : paintImage(key);
     }
     if (e.target.closest("[data-unlabel]")) return setLabel(key, null);
   });
+  // Bildfel bubblar inte, därför fångas de på vägen ner.
+  $("sc-list").addEventListener("error", (e) => {
+    const key = e.target.closest?.(".sc-ext-img") && e.target.closest(".sc-row")?.dataset.key;
+    if (!key) return;
+    broken.add(key);
+    paintImage(key);
+  }, true);
   // Tillbaka till appen: visa en färsk tid direkt.
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && !$("view-scout").hidden) loadStatus().catch(showRun);

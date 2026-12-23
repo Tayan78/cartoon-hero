@@ -6,7 +6,8 @@ import { toBatches } from "../../lib/external/batch.js";
 import { SEARCH_URL, readPage } from "../../collector/read.js";
 import { budget, ingest, sourceRow } from "./external.js";
 
-export const INTERVAL_S = 180;
+// Vinted svarade "för många anrop" (429) flera gånger första dygnet med tre minuter.
+export const INTERVAL_S = { vinted: 360, blocket: 180 };
 const SLACK_MS = 20_000; // schemat går varje minut men inte på sekunden
 const TIMEOUT_MS = 30_000;
 const SEND_TIMEOUT_MS = 20_000;
@@ -56,7 +57,7 @@ async function claim(db, source, now) {
   const { results } = await db.prepare(
     `UPDATE scout_sources SET last_at = ?2, next_at = ?3, fails = fails + 1
      WHERE source = ?1 AND mode IN ('shadow', 'live') AND halted IS NULL AND next_at <= ?2 RETURNING fails`,
-  ).bind(source, iso(now), iso(now + INTERVAL_S * 1000 - SLACK_MS)).all();
+  ).bind(source, iso(now), iso(now + INTERVAL_S[source] * 1000 - SLACK_MS)).all();
   return results[0] ?? null;
 }
 
@@ -76,7 +77,7 @@ export async function runSource(env, source, { now = Date.now, fetchImpl = fetch
   let failed = !run.complete;
   try {
     // ingest läser läget på nytt: stängde du av under tiden sparas och skickas ingenting.
-    for (const b of toBatches({ ...run, interval_s: INTERVAL_S })) result = await ingest(env, b, now(), { fetched: true });
+    for (const b of toBatches({ ...run, interval_s: INTERVAL_S[source] })) result = await ingest(env, b, now(), { fetched: true });
   } catch (err) {
     if (err?.status === 409) return { skipped: "avstangd" };
     failed = true;
@@ -87,7 +88,7 @@ export async function runSource(env, source, { now = Date.now, fetchImpl = fetch
   } else if (failed) {
     // Allt längre väntan vid fel, med spridning. 429 väntar minst så länge sajten ber om.
     const { fails } = turn;
-    const wait = Math.max(run.pause_ms ?? 0, Math.min(INTERVAL_S * 1000 * 2 ** Math.min(fails, 10), MAX_WAIT_MS) * (0.8 + 0.4 * random()));
+    const wait = Math.max(run.pause_ms ?? 0, Math.min(INTERVAL_S[source] * 1000 * 2 ** Math.min(fails, 10), MAX_WAIT_MS) * (0.8 + 0.4 * random()));
     await db.prepare("UPDATE scout_sources SET fails = ?2, next_at = ?3 WHERE source = ?1").bind(source, fails, iso(start + wait)).run();
   } else {
     await setFails(0);
