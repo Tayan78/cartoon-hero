@@ -120,7 +120,9 @@ async function commit(env, run, { mode, alerts, fetched }, now) {
   const rows = await loadRows(db, source, run.cards.map((c) => c.external_id));
   const { results: recent } = await db.prepare("SELECT source, created_at FROM scout_outbox WHERE source = ?1 AND created_at > ?2").bind(source, new Date(now - 3600_000).toISOString()).all();
   const enabled = Boolean(alerts) && String(env.LOT_SCOUT ?? "") === "1";
-  const r = applyRun({ rows, searches, health, events: [], outbox: recent }, run, { mode, now, alerts: { enabled, ceilingKr: env.SCOUT_MAX_SEK ?? undefined } });
+  // SCOUT_MAX_SEK är Traderas och Vinteds tak. Blocket har ett eget, men 0 stänger av alla.
+  const ceilingKr = source === "blocket" && Number(env.SCOUT_MAX_SEK) !== 0 ? undefined : (env.SCOUT_MAX_SEK ?? undefined);
+  const r = applyRun({ rows, searches, health, events: [], outbox: recent }, run, { mode, now, alerts: { enabled, ceilingKr } });
   const clearParts = run.parts === undefined ? [db.prepare("DELETE FROM scout_parts WHERE source = ?1 AND run_id = ?2").bind(source, run.run_id)] : [];
   if (r.skipped === "repris" || r.skipped === "aldre") {
     if (clearParts.length) await db.batch(clearParts);

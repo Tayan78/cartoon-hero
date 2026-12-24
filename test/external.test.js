@@ -172,11 +172,11 @@ test("Bedömning: oklar prisgrund ger kontroll i stället för notis", () => {
   assert.deepEqual([a("Schleich 10 hästar, allt för", { price_ore: 5000 }).price_basis, a("Schleich 10 hästar, allt för", { price_ore: 5000 }).tier], ["lot", "granska_forst"]);
 });
 
-test("8 ryttare och 20 hästar för 800 kr: högt i kön, tumregeln visas efter märkning, ingen notis", () => {
+test("8 ryttare och 20 hästar för 800 kr: högt i kön, tumregeln visas efter märkning, och notis på Blocket", () => {
   let r = step(emptyState(), "blocket", bPage([base]), T0);
   r = step(r.state, "blocket", bPage([{ id: "81", title: "Schleich 8 ryttare och 20 hästar", price: "800 kr" }, base]), T0 + MIN);
   const row = r.state.rows["blocket:81"];
-  assert.deepEqual([row.tier, inQueue(row), r.blocked], ["granska_forst", true, { over_tak: 1 }]);
+  assert.deepEqual([row.tier, inQueue(row), r.blocked, r.outbox.length], ["granska_forst", true, {}, 1]);
   assert.equal(cardView(row).system, undefined);
   assert.match(cardView({ ...row, label: "rakna" }).system.quick_gross_text, /^800 kr brutto/);
 });
