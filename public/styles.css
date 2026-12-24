@@ -950,6 +950,9 @@ body[data-view="home"] > .top { display: none; }
 .sc-title.sc-ext-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .sc-open { margin: 0 0 6px; }
 .ext-ctl { margin-top: 8px; }
+.an-values { margin-top: 8px; }
+.an-values .primary { min-height: 44px; padding: 0 14px; }
+.an-values form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; padding-top: 10px; align-items: end; }
 #sc-source { margin: 6px 0 0; }
 #sc-add { display: grid; gap: 10px; padding: 8px 0; }
 .sc-control { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }

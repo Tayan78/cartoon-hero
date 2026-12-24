@@ -3,12 +3,14 @@ import { DurableObject } from "cloudflare:workers";
 import { searchAdvanced } from "../../lib/tradera.js";
 import { scoutAlert } from "../../lib/lotscout.js";
 import { addUsage } from "./monitor.js";
-import { scoutEnabled, scoutPoll } from "./scout.js";
+import { kickAnalyzer } from "./analysis.js";
+import { openState, packState, scoutEnabled, scoutPoll } from "./scout.js";
+import { SCOUT_DAILY_MAX } from "./limits.js";
 import { chatFromUpdates, pageOrder, pickOrderBy, searchBody, telegramMessage } from "./watch.js";
 
 const INTERVAL_MS = 30_000; // 50 nyaste per sökning räcker gott för 30 s
 const SEEN_MAX = 5000; // senast sedda annonser (räcker gott för 50 per sökning)
-const USAGE_FLUSH = 10; // anropen skrivs till databasen var 10:e sökning (~5 min)
+const USAGE_FLUSH_MS = 5 * 60_000; // så ofta skrivs anropen till databasen
 
 export class Watcher extends DurableObject {
   async fetch(request) {
@@ -48,12 +50,14 @@ export class Watcher extends DurableObject {
       this.count("fel_bevakning");
       await s.put("last_error", { at: new Date().toISOString(), message: String(err?.message ?? err) });
     } finally {
-      await this.flushUsage();
+      await this.flushUsage().catch(() => {}); // timern ska alltid sättas
       await s.setAlarm(Date.now() + INTERVAL_MS);
     }
   }
 
-  // Anrop räknas i minnet och skrivs samlat till databasen (översikten i appen).
+  // Anrop räknas i minnet, sparas i bevakningens lagring efter varje händelse och skrivs samlat
+  // till databasen (översikten i appen). Cloudflare tömmer minnet mellan sökningarna, så inget
+  // som ska räknas får ligga kvar enbart där.
   count(api, n = 1) {
     this.usage ??= {};
     this.usage[api] = (this.usage[api] ?? 0) + n;
@@ -61,12 +65,31 @@ export class Watcher extends DurableObject {
   counted(fn, api) {
     return (...args) => (this.count(api), fn(...args));
   }
-  async flushUsage(force = false) {
-    this.flushes = (this.flushes ?? 0) + 1;
-    if (!this.env.DB || !this.usage || (!force && this.flushes % USAGE_FLUSH !== 0)) return;
-    const counts = this.usage;
-    this.usage = {};
-    await addUsage(this.env.DB, counts).catch(() => {});
+  async saveUsage(now = Date.now()) {
+    if (!this.usage) return;
+    const add = this.usage;
+    this.usage = null;
+    const saved = (await this.ctx.storage.get("usage")) ?? { since: now, counts: {} };
+    for (const [api, n] of Object.entries(add)) saved.counts[api] = (saved.counts[api] ?? 0) + n;
+    await this.ctx.storage.put("usage", saved);
+  }
+  // Dras av först när databasen har svarat: ett fel ger ett nytt försök, inte tappade anrop.
+  async flushUsage(now = Date.now()) {
+    const s = this.ctx.storage;
+    await this.saveUsage(now);
+    const sent = structuredClone(await s.get("usage"));
+    const day = (t) => new Date(t).toISOString().slice(0, 10);
+    if (!this.env.DB || !sent || (now - sent.since < USAGE_FLUSH_MS && day(now) === day(sent.since))) return;
+    try {
+      await addUsage(this.env.DB, sent.counts, sent.since);
+    } catch {
+      return;
+    }
+    // En notis kan ha räknats medan databasen svarade.
+    const left = {};
+    for (const [api, n] of Object.entries((await s.get("usage"))?.counts ?? {})) if (n > (sent.counts[api] ?? 0)) left[api] = n - (sent.counts[api] ?? 0);
+    if (Object.keys(left).length) await s.put("usage", { since: now, counts: left });
+    else await s.delete("usage");
   }
 
   async poll() {
@@ -117,8 +140,11 @@ export class Watcher extends DurableObject {
     if (alerts.length) await s.put("stats", stats);
     // Kölagringen får inte fördröja Telegram eller blockera notiser vid D1-fel.
     if (enabled) {
-      this.scoutState ??= {};
+      this.scoutState ??= openState(await s.get("scout_state"));
       await scoutPoll(this.env, items, previous, this.scoutState, { initialized });
+      await s.put("scout_state", packState(this.scoutState));
+      // Säger bara till analyskön att titta efter nytt. Väntar aldrig på svaret.
+      if (initialized && items.some((it) => !previous.has(String(it.id ?? it.Id)))) this.ctx.waitUntil?.(kickAnalyzer(this.env));
     }
   }
 
@@ -127,6 +153,7 @@ export class Watcher extends DurableObject {
   async notify(message) {
     const via = (await this.telegram(message)) ? "Telegram" : (await this.ntfy(message)) ? "ntfy" : null;
     this.count(via ? `notis_${via.toLowerCase()}` : "fel_notis");
+    await this.saveUsage().catch(() => {}); // räkningen får aldrig ändra svaret om notisen
     return via;
   }
 
@@ -210,9 +237,9 @@ export class Watcher extends DurableObject {
 
   async status() {
     const s = this.ctx.storage;
-    const [stats, lastError, orderBy, paused, alarm, notifyError, tgChat, tgError] = await Promise.all([
+    const [stats, lastError, orderBy, paused, alarm, notifyError, tgChat, tgError, scoutState] = await Promise.all([
       s.get("stats"), s.get("last_error"), s.get("order_by"), s.get("paused"), s.getAlarm(), s.get("notify_error"),
-      s.get("telegram_chat"), s.get("telegram_error"),
+      s.get("telegram_chat"), s.get("telegram_error"), s.get("scout_state"),
     ]);
     return {
       // Medan en sökning pågår finns ingen timer; då avgör den senaste sökningen.
@@ -231,7 +258,7 @@ export class Watcher extends DurableObject {
       },
       ntfy: Boolean(this.env.NTFY_TOPIC),
       ntfy_error: notifyError ?? null,
-      ...(scoutEnabled(this.env) ? { scout: this.scoutState?.stats ?? null } : {}),
+      ...(scoutEnabled(this.env) ? { scout: scoutState?.stats ? { ...scoutState.stats, day: scoutState.day, written: scoutState.written, max: SCOUT_DAILY_MAX } : null } : {}),
     };
   }
 }

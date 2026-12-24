@@ -37,7 +37,7 @@ Bayala, Eldrador, Wizarding World/Harry Potter, Riddartiden, Vilda Västern, Pea
 Hem → **Drift** visar på ett ställe:
 - **Läget** – kontroller med ✓/!/✕: bevakningen söker (senast inom 3 min), Telegram kopplat, nattens säljarinsamling och Schleich-insamlingen har körts senaste 26 h utan fel, anrop under 80 % av gränsen.
 - **Körningar** – de 3 senaste per typ (tabellen `runs`, migration `0004_monitoring.sql`) och bevakningens status.
-- **Anrop i dag** – per tjänst och dygn (tabellen `usage`): Tradera per metod (gräns 10 000), D1 skrivna rader (gräns 100 000), Gemini, Google Lens, Vision, Claude, notiser och fel. Appservern räknar i minnet och skickar samlat (`lib/usage.js`); bevakningen skriver var 10:e sökning; workern räknar D1:s skrivna rader.
+- **Anrop i dag** – per tjänst och dygn (tabellen `usage`): Tradera per metod (gräns 10 000), D1 skrivna rader (gräns 100 000), Gemini, Google Lens, Vision, Claude, notiser och fel. Appservern räknar i minnet och skickar samlat (`lib/usage.js`); bevakningen sparar räknarna i sin egen lagring och skriver var femte minut; workern räknar D1:s skrivna rader.
 - **Databasen** – siffror, nya annonser per dag, sålda per månad och fördelning per nisch, serie och källa.
 
 Adresser: `GET /data/dashboard`, `POST /data/usage { counts }`, `POST /data/run { name, started_at }` → id, sedan `{ id, finished_at, status, summary }`.
@@ -155,3 +155,5 @@ Tabellen `vinted_queue` (operationer i `worker/src/vinted.js`, route `/data/vint
 Tabellen `scout_hits` (operationer i `worker/src/scout.js`, route `/data/scout`): en rad per sökträff som bevakningen sett medan försöket är på (`LOT_SCOUT = "1"`). Raden innehåller annonsform, pris/bud, utfall för dagens urval (A) och textklassningen (B) med orsakskoder, antal, kontrollurval och din blinda märkning. Ingen rubrik, text eller bild. Se [PARTIFORSOK.md](PARTIFORSOK.md). Återställning: `worker/rollback/0029_lot_scout.down.sql`.
 
 Tabellerna `scout_external`, `scout_search_state`, `scout_events` och `scout_parts` (`worker/src/external.js`): Blocket och Vinted i Inköparen. Se [EXTERNA-KALLOR.md](EXTERNA-KALLOR.md). Återställning: `worker/rollback/0030_scout_external.down.sql`.
+
+Tabellerna `analysis_jobs`, `analysis_settings` och `model_prices` (`worker/src/analysis.js`): analyskön och kalkylen till Inköparen. Se [ANALYSKO.md](ANALYSKO.md).

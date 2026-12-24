@@ -1,6 +1,7 @@
 // Ingång för Cloudflare: schemat (varje minut) ser till att bevakningens timer går,
 // /status, /test, /pause, /resume (med ?token=APP_TOKEN) går till bevakningen och
 // /data/... till databasen (D1). /go/<id> är Finlandssajtens köpknapp och /hit dess besöksräknare (öppna, se go.js och hit.js).
+import { kickAnalyzer } from "./analysis.js";
 import { handleData } from "./data.js";
 import { externalTick } from "./external-run.js";
 import { handleExternal } from "./external.js";
@@ -9,6 +10,7 @@ import { handleHit } from "./hit.js";
 import { serveImage } from "./market.js";
 import { handleCatalogImport } from "./market-import.js";
 
+export { Analyzer } from "./analyzer.js";
 export { Watcher } from "./watcher.js";
 
 const watcher = (env) => env.WATCHER.get(env.WATCHER.idFromName("main"));
@@ -17,7 +19,10 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(watcher(env).fetch("https://watcher/ensure"));
     // Vinted och Blocket (avstängda tills du slår på dem i Drift). Notiserna går samma väg som Traderas.
-    ctx.waitUntil(externalTick(env, { send: (message) => watcher(env).notify(message) }));
+    // Sedan väcks analyskön, så att nya fynd inte väntar till nästa minut.
+    ctx.waitUntil(externalTick(env, { send: (message) => watcher(env).notify(message) }).finally(() => kickAnalyzer(env)));
+    // Reserv: kön väcks varje minut även om läsningen ovan drar ut på tiden.
+    ctx.waitUntil(kickAnalyzer(env));
   },
   async fetch(request, env) {
     const url = new URL(request.url);

@@ -3128,6 +3128,63 @@ function externalCards(ext) {
   });
 }
 
+// Drift: analyskön och schablonerna till Inköparens kalkyl (docs/ANALYSKO.md).
+const AN_FIELDS = [["horse", "Häst, kr"], ["rider", "Ryttare, kr"], ["person", "Övrig människa, kr"], ["foal", "Föl, kr"], ["unknown", "Okänd figur, kr"], ["accessory", "Tillbehör, kr"], ["shipping", "Okänd frakt, kr"], ["sale_fee_percent", "Försäljningsavgift, %"], ["risk_percent", "Riskreserv, %"], ["buyer_fee_percent", "Okänt köparskydd, %"], ["model_min_sales", "Minst antal sålda för modellpris"]];
+function analysisCard(a) {
+  if (!a) return [];
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  const c = el("div", { className: "metric wide ops-run", id: "o-analysis" });
+  const note = el("span", { className: "metric-note" });
+  c.append(el("span", { className: "metric-label", textContent: "Inköparen · Analyskön" }), note);
+  if (a.error) {
+    note.textContent = `Kunde inte läsas: ${a.error}`;
+    return [c];
+  }
+  const j = a.jobs;
+  note.textContent = [
+    a.enabled ? "Igång (visas inte i Inköparen än)" : "Avstängd",
+    a.full ? "⚠️ Vilar: dygnets skrivtak är nått" : a.today.used >= a.today.max ? "⚠️ Vilar: dygnets tak är nått" : null,
+    `senaste två dygnen: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel`,
+    `${nf(a.calculated)} med kalkyl, ${nf(a.no_count)} utan antal i texten`,
+    `${nf(a.today.used)} av ${nf(a.today.max)} analyser i dag`,
+    `${nf(a.model_prices)} modeller med eget pris`,
+    a.last_at ? `senast ${ago(a.last_at)}` : null,
+  ].filter(Boolean).join(" · ");
+  const save = async (change, ctl) => {
+    ctl.disabled = true;
+    try {
+      const r = await marketApi({ action: "scout", op: "analysis_save", ...change });
+      const next = analysisCard(r.analysis)[0];
+      next.querySelector("details").open = Boolean(change.values);
+      c.replaceWith(next);
+    } catch (err) {
+      ctl.disabled = false;
+      note.textContent = `Ändringen sparades inte: ${err.message}`;
+    }
+  };
+  const row = el("div", { className: "chips ext-ctl" });
+  const onoff = el("button", { type: "button", className: `chip${a.enabled ? " on" : ""}`, textContent: a.enabled ? "Analys på" : "Analys av" });
+  onoff.setAttribute("aria-pressed", String(a.enabled));
+  onoff.addEventListener("click", () => save({ enabled: !a.enabled }, onoff));
+  row.append(onoff);
+  const box = el("details", { className: "an-values" });
+  const form = el("form");
+  for (const [key, label] of AN_FIELDS) {
+    const l = el("label", { className: "field" });
+    l.append(el("span", { textContent: label }), el("input", { type: "number", name: key, min: "0", step: "1", required: true, inputMode: "numeric", value: String(a.values[key]) }));
+    form.append(l);
+  }
+  const ok = el("button", { type: "submit", className: "primary", textContent: "Spara schabloner" });
+  form.append(ok);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    save({ values: Object.fromEntries(AN_FIELDS.map(([key]) => [key, Number(form.elements[key].value)])) }, ok);
+  });
+  box.append(el("summary", { textContent: "Schabloner" }), form);
+  c.append(row, box);
+  return [c];
+}
+
 function renderOps(d) {
   $("o-health").replaceChildren(
     ...opsHealth(d).map(([level, text]) => {
@@ -3168,7 +3225,7 @@ function renderOps(d) {
         : "Svarar inte.",
     }),
   );
-  $("o-runs").replaceChildren(...runCards, wc, ...externalCards(d.external));
+  $("o-runs").replaceChildren(...runCards, wc, ...externalCards(d.external), ...analysisCard(d.analysis));
 
   // Anrop i dag (mot gränsen) + summa senaste 7 dagarna.
   const today = new Date().toISOString().slice(0, 10);

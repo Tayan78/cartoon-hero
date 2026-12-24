@@ -20,6 +20,7 @@ import { purchases } from "../worker/src/purchases.js";
 import { books } from "../worker/src/books.js";
 import { pricestep } from "../worker/src/pricestep.js";
 import { vinted } from "../worker/src/vinted.js";
+import { analysisStatus, runQueue } from "../worker/src/analysis.js";
 import { recordPage, scout } from "../worker/src/scout.js";
 import { externalStatus, ingest } from "../worker/src/external.js";
 import { dashboard } from "../worker/src/monitor.js";
@@ -213,7 +214,7 @@ const handler = async (route) => {
       return route.fulfill({ json: { ok: true, ...(await books(lagerDb, rest, globalThis.HOME_NOW)) } });
     }
     if (body.action === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ json: { ok: true, own_auth: { connected: true, expires: "2026-01-01T00:00:00Z", synced_at: "2026-01-01T00:00:00Z" } } });
-    if (body.action === "dashboard" && globalThis.EXT_STATUS) return route.fulfill({ json: { ok: true, ...(await dashboard(SC_ENV.DB)), watcher: null, external: globalThis.EXT_STATUS } });
+    if (body.action === "dashboard" && globalThis.EXT_STATUS) return route.fulfill({ json: { ok: true, ...(await dashboard(SC_ENV.DB)), watcher: null, external: globalThis.EXT_STATUS, analysis: await analysisStatus(SC_ENV) } });
     if (body.action === "inventory" && body.op === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ status: 503, json: { ok: false, error: "D1 överbelastad" } });
     // Verksamheten: startlager och en kostnad med kvitto.
     if (body.action === "books" && body.op === "overview") {
@@ -1176,16 +1177,30 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.waitForSelector('.sc-row[data-key="blocket:11"]');
   if (scItemCalls !== extCalls) fail("externa kort gav anrop till Tradera");
   // Drift: ett kort per källa, med läge och orsak till uteblivna notiser.
+  await recordPage(SC_ENV.DB, [{ id: 768000001, shortDescription: "Schleich 10 hästar", itemType: "PureBuyItNow", buyItNowPrice: 200 }]);
+  SC_ENV.DB.sqlite.exec("UPDATE scout_hits SET first_seen = '2020-01-01' WHERE id <> 768000001; UPDATE scout_external SET first_seen = '2020-01-01'");
+  await runQueue(SC_ENV, { get: async () => ({ shortDescription: "Schleich 10 hästar", shippingOptions: [{ cost: 65 }] }) });
   globalThis.EXT_STATUS = await externalStatus(SC_ENV);
   await pg.evaluate(() => (location.hash = "#ops"));
   await pg.waitForFunction(() => /Inköparen · Vinted/.test(document.querySelector("#o-runs")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => fail("Drift visar inte de externa källorna"));
   const ops = await pg.textContent("#o-runs");
   if (!/Inköparen · Blocket[\s\S]*Igång[\s\S]*ingen notis:[\s\S]*Inköparen · Vinted[\s\S]*Avstängd[\s\S]*1 manuella/.test(ops)) fail(`Drift är fel: ${ops}`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Drift ger vågrät rullning");
+  // Analyskön: läget syns och schablonerna går att ändra.
+  if (!/Analyskön[\s\S]*Igång \(visas inte i Inköparen än\)[\s\S]*1 klara[\s\S]*1 med kalkyl/.test(ops)) fail(`Analyskön visas inte i Drift: ${ops}`);
+  await pg.click("#o-analysis summary");
+  if ((await pg.inputValue('#o-analysis input[name="horse"]')) !== "45") fail("fel startvärde för häst");
   if (process.env.SHOT_SC) await pg.locator("#o-runs").screenshot({ path: process.env.SHOT_SC.replace(".png", "-drift.png") });
   await pg.locator("#o-runs .ext-card").nth(1).getByRole("button", { name: "Prov" }).click();
   await pg.waitForFunction(() => /Inköparen · Vinted[\s\S]*Provläge/.test(document.querySelector("#o-runs").textContent));
   if (SC_ENV.DB.sqlite.prepare("SELECT mode FROM scout_sources WHERE source = 'vinted'").get().mode !== "shadow") fail("läget sparades inte");
+  await pg.fill('#o-analysis input[name="horse"]', "50");
+  await pg.click('#o-analysis button[type="submit"]');
+  await pg.waitForFunction(() => !document.querySelector('#o-analysis button[type="submit"]').disabled, null, { timeout: 5000 }).catch(() => fail("schablonerna gick inte att spara"));
+  if (JSON.parse(SC_ENV.DB.sqlite.prepare("SELECT data FROM analysis_settings").get().data).horse !== 50 || (await pg.inputValue('#o-analysis input[name="horse"]')) !== "50") fail("schablonen sparades inte");
+  await pg.click('#o-analysis button[aria-pressed]');
+  await pg.waitForFunction(() => /Analyskön[\s\S]*Avstängd/.test(document.querySelector("#o-analysis").textContent), null, { timeout: 5000 }).catch(() => fail("analyskön gick inte att stänga av"));
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("schablonerna ger vågrät rullning");
   await pg.close();
 }
 

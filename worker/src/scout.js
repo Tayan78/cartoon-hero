@@ -2,11 +2,12 @@ import { PRICE_MEANING, SCOUT_VERSION, classify, priceInfo } from "../../lib/lot
 import { externalAdd, externalLabel, externalPage, externalStatus, setSource } from "./external.js";
 import { SOURCES } from "../../lib/external/contract.js";
 import { SCOUT_DAILY_MAX } from "./limits.js";
+import { analysis } from "./analysis.js";
 
 
 export const scoutEnabled = (env) => String(env?.LOT_SCOUT ?? "") === "1";
 export const SCOUT_TIMEOUT_MS = 5000;
-const MEM_MAX = 5000;
+export const MEM_MAX = 500; // tio sidor; minnet sparas mellan sökningarna
 // Skrivspärrar: eget tak per dygn (skydd mot loopar) och samma dygnsbudget som data.js
 // (DAILY_WRITE_BUDGET, kontrolleras högst var 10:e minut). Når någon av dem pausas
 // skrivningen till nästa dygn (UTC); bevakningen påverkas aldrig.
@@ -59,7 +60,7 @@ const signature = (r) => [r.price, r.price_kind, r.buy_now, r.bids, r.format, r.
 
 // Skriver sidans träffar. mem = id → signatur (i minnet), så att oförändrade annonser
 // inte ens skickas till databasen.
-export async function recordPage(db, items, { now = Date.now(), mem = new Map(), overflow = false } = {}) {
+export async function recordPage(db, items, { now = Date.now(), mem = new Map(), overflow = false, onWrite = () => {} } = {}) {
   const iso = new Date(now).toISOString();
   const stmts = [];
   const pending = [];
@@ -80,6 +81,7 @@ export async function recordPage(db, items, { now = Date.now(), mem = new Map(),
     const counters = [];
     if (stmts.length) counters.push(db.prepare(usage).bind(day, "d1_rows", stmts.length), db.prepare(usage).bind(day, "d1_rows_scout", stmts.length));
     if (overflow) counters.push(db.prepare(usage).bind(day, "scout_overflow", 1));
+    onWrite(stmts.length); // räknas före skrivningen: ett svar som dröjer kan ändå ha sparats
     await db.batch([...stmts, ...counters]);
   }
   for (const [id, sig] of pending) {
@@ -95,8 +97,12 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`tidsgräns ${ms} ms`)), ms)))]).finally(() => clearTimeout(timer));
 }
 
+export const packState = (state) => ({ ...state, mem: [...(state.mem ?? [])] });
+export const openState = (saved) => ({ ...saved, mem: new Map(saved?.mem ?? []) });
+
 // Anropas av bevakningen med söksvaret, före urvalsfiltren. Läser items och seen men
-// ändrar dem aldrig. Kastar aldrig. state: { mem, stats } (i bevakningens minne).
+// ändrar dem aldrig. Kastar aldrig. state: { mem, stats, written … } sparas av bevakningen mellan
+// sökningarna (packState/openState), för Cloudflare tömmer minnet när timern vilar.
 export async function scoutPoll(env, items, seen, state, { now = Date.now(), initialized = true, timeoutMs = SCOUT_TIMEOUT_MS } = {}) {
   if (!scoutEnabled(env) || !env?.DB) return null;
   state.mem ??= new Map();
@@ -126,8 +132,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
         return stats;
       }
     }
-    const r = await withTimeout(recordPage(env.DB, list, { now, mem: state.mem, overflow }), timeoutMs);
-    state.written += r.sent;
+    const r = await withTimeout(recordPage(env.DB, list, { now, mem: state.mem, overflow, onWrite: (n) => (state.written += n) }), timeoutMs);
     stats.sent += r.sent;
     stats.last_poll = new Date(now).toISOString();
   } catch (err) {
@@ -138,7 +143,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 }
 
 // ---------- Data-API (/data/scout) ----------
-export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source"];
+export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save"];
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
 // de nya namnen tas emot som alias.
@@ -260,6 +265,7 @@ export async function scout(env, body = {}, now = Date.now()) {
   if (!SCOUT_OPS.includes(op)) throw new Error("Okänd åtgärd för försöket");
   const enabled = scoutEnabled(env);
 
+  if (op.startsWith("analysis_")) return analysis(env, body, now);
   if (body.v === 2) return scoutV2(env, body, op, now);
 
   if (op === "scout_status") {

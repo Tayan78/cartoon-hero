@@ -58,8 +58,7 @@ async function loadRows(db, source, ids) {
   return Object.fromEntries(results.map((r) => [`${r.source}:${r.external_id}`, toRow(r)]));
 }
 
-// Eget tak plus hela databasens. Traderas räknare (d1_rows_scout) ingår inte: den räknar skickade
-// satser, även de som inte ändrar något, och är tiotusentals per dygn.
+// Eget tak plus hela databasens.
 export async function budget(env, now) {
   const { results } = await env.DB.prepare("SELECT api, count FROM usage WHERE day = ?1 AND api IN ('d1_rows', 'd1_rows_external')").bind(new Date(now).toISOString().slice(0, 10)).all();
   const n = Object.fromEntries(results.map((r) => [r.api, Number(r.count) || 0]));

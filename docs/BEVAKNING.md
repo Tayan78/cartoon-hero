@@ -11,6 +11,8 @@ Med `LOT_SCOUT=1` används enbart den nya klassningen i `lib/lotscout.js`. Sökn
 - Notisen är ett tips för manuell granskning. Inget krav på antal, historiska styckpriser eller AI. Rena auktioner ger inga snabbnotiser.
 - Id lagras före utskicket. En misslyckad leverans räknas i stats.failed_alerts och försöks inte automatiskt igen. Vid fel på D1 kan en notis komma utan en sparad rad. Kontrollera /status och verifiera kanalen via /test efter aktivering.
 
+- Efter notiserna väcks analyskön ([ANALYSKO.md](ANALYSKO.md)). Bevakningen väntar aldrig på den.
+
 ## Styra bevakningen
 Adress: `https://loppis-bevakning.<din-subdomän>.workers.dev` – lägg till `?token=<APP_TOKEN>`:
 - `/status` – går den, senaste sökning, antal sedda, kandidater, notiser, senaste fel
