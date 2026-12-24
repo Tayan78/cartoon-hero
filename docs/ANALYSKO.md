@@ -46,7 +46,8 @@ ROI        = vinst / (pris + köparskydd + frakt)
 | Schablon | Startvärde |
 |---|---|
 | Häst | 45 kr |
-| Ryttare | 75 kr |
+| Ryttare (bara säkra) | 75 kr |
+| Övriga människor: bönder, skötare, stallpersonal, riddare | 0 kr |
 | Föl | 25 kr |
 | Okända figurer, andra djur, set och tillbehör | 0 kr |
 | Okänd frakt | 99 kr |
@@ -66,7 +67,8 @@ ROI        = vinst / (pris + köparskydd + frakt)
 
 Räknas om en gång per dygn ur `listings`: sålda annonser med en enda figur och ett känt modellnummer,
 senaste året, minst tre stycken. Lägre kvartilen används. Partier och andra märken räknas bort.
-Gruppen (häst, föl, ryttare) kommer ur katalogen, som bara läses.
+Gruppen (häst, föl, ryttare, övrig människa) kommer ur katalogen, som bara läses.
+Katalogens `People` är alla människor. Bara figurer som heter ryttare (rider, jockey) räknas som ryttare.
 
 ## API
 

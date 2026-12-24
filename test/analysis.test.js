@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { catalogD1, fakeD1 } from "./helpers/fake-d1.js";
 import { DEFAULT_VALUES, mergeValues, readLot, valuate } from "../lib/lotvalue.js";
-import { analysisStatus, daily, estimates, kickAnalyzer, runQueue } from "../worker/src/analysis.js";
+import { analysisStatus, daily, estimates, groupOfModel, kickAnalyzer, runQueue } from "../worker/src/analysis.js";
 import { ANALYSIS_DAILY_JOBS } from "../worker/src/limits.js";
 import { SCOUT_DAILY_MAX, recordPage, scout } from "../worker/src/scout.js";
 import { SCOUT_OPS as APP_OPS } from "../lib/purchases.js";
@@ -15,7 +15,7 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
 const T0 = Date.parse("2026-12-24T12:00:00Z");
 const MIN = 60_000;
 const kr = (n) => n * 100;
-const counts = (c) => ({ horses: null, foals: null, riders: null, accessories: null, unknown: null, ...c });
+const counts = (c) => ({ horses: null, foals: null, riders: null, people: null, accessories: null, unknown: null, ...c });
 
 // ---------- Texten ----------
 test("Antal ur texten: vuxna, föl och ryttare för sig, rubriken före beskrivningen", () => {
@@ -79,9 +79,44 @@ test("Modellpris bara med minst tre sålda, och aldrig fler figurer än texten s
 });
 
 test("Schablonerna: standardvärden enligt beslutet, ogiltiga ändringar stoppas", () => {
-  assert.deepEqual(DEFAULT_VALUES, { horse: 45, rider: 75, foal: 25, unknown: 0, accessory: 0, shipping: 99, sale_fee_percent: 10, risk_percent: 15, buyer_fee_percent: 7, model_min_sales: 3 });
+  assert.deepEqual(DEFAULT_VALUES, { horse: 45, rider: 75, person: 0, foal: 25, unknown: 0, accessory: 0, shipping: 99, sale_fee_percent: 10, risk_percent: 15, buyer_fee_percent: 7, model_min_sales: 3 });
   for (const bad of [{ horse: -1 }, { horse: "45" }, { risk_percent: 101 }, { model_min_sales: 2 }, { hast: 1 }, { rider: NaN }]) assert.throws(() => mergeValues({}, bad), JSON.stringify(bad));
   assert.equal(mergeValues({ horse: 50 }, { rider: 80 }).horse, 50);
+});
+
+test("Bara ryttare får ryttarpris: övriga människor räknas för sig, till 0 kr", async () => {
+  const p = (name_en, name_sv, x = {}) => groupOfModel({ item_type: "figure", animal_group: "People", animal: "Person", name_en, name_sv, ...x });
+  for (const [en, sv] of [["Girl Rider with Vest", "Ryttare med väst"], ["Girl rider with Jacket", null], [null, "Ryttare med sadel"], ["Jockey", null]]) assert.equal(p(en, sv), "rider", en ?? sv);
+  for (const [en, sv] of [["Farmer", "Bonde"], ["Zoo Keeper", "Djurskötare"], ["Stable Girl", "Stallflicka"], ["Riding Instructor", "Ridlärare"], ["Veterinarian", "Veterinär"], ["Knight with Lance on Horse", "Riddare med lans till häst"], [null, null]]) assert.equal(p(en, sv), "person", en);
+  assert.equal(p("Fighter Elephant with Rider", "Stridselefant med ryttare", { animal: "Elephant" }), "person");
+  assert.equal(p("Western Rider", "Westernryttare", { item_type: "accessory" }), "other");
+
+  // Texten.
+  const read = (title) => (({ horses, riders, people }) => [horses, riders, people])(readLot({ title }).counts);
+  assert.deepEqual(read("Schleich 3 hästar 2 ryttare och 4 personer"), [3, 2, 4]);
+  assert.deepEqual(read("Schleich 5 hästar 3 st bönder"), [5, null, 3]);
+  assert.deepEqual(read("Fint Schleich stall m 11 hästar 2 ryttare 1 skötare"), [11, 2, 1]);
+  for (const w of ["flickor", "pojkar", "dockor", "människor", "djurskötare", "stallflickor", "veterinärer", "riddare"]) assert.deepEqual(read(`Schleich 2 hästar 3 ${w}`), [2, null, 3], w);
+
+  // Kalkylen: även när en bonde har egna sålda priser.
+  const ad = { source: "tradera", price_ore: kr(100), price_kind: "fast", price_basis: "lot", shipping_ore: 0 };
+  const prices = { 13433: { n: 9, p25: 80 } };
+  const val = (c, models = [], o = {}) => valuate({ counts: counts(c), models }, ad, { prices, ...o });
+  assert.equal(val({ horses: 1, people: 4 }).revenue_ore, kr(45));
+  assert.equal(val({ horses: 1 }, [{ number: "13433", group: "person" }]).revenue_ore, kr(45));
+  assert.equal(val({ people: 4 }).status, "antal_saknas");
+  assert.equal(val({ people: 3 }, [{ number: "13455", group: "rider" }]).revenue_ore, kr(75));
+  assert.equal(val({ riders: 1, people: 2 }, [], { values: mergeValues({}, { person: 10 }) }).revenue_ore, kr(95));
+
+  // Hela vägen: annons med nummer på en bonde och en ryttare.
+  const w = world();
+  w.env.CATALOG.sqlite.exec(`INSERT INTO item (item_id, item_number, base_number, animal_group, animal, item_type, name_en, name_sv) VALUES
+    (1,'13433',13433,'People','Person','figure','Farmer','Bonde'), (2,'13455',13455,'People','Person','figure','Girl Rider with Vest','Ryttare med väst')`);
+  w.item = () => ({ shortDescription: "Schleich 13433 och 13455", imageLinks: [] });
+  await w.add(1, { shortDescription: "Schleich 13433 och 13455" });
+  await w.run();
+  const [r] = await estimates(w.env);
+  assert.deepEqual([r.result.models.map((m) => m.group), r.estimate.revenue_ore], [["person", "rider"], kr(75)]);
 });
 
 // ---------- Kön ----------
@@ -252,7 +287,8 @@ test("Pristabellen: bara enstaka sålda med rätt nummer, minst tre, uppdateras 
 test("Modellnumrets grupp kommer ur katalogen, och ett fel i pristabellen stoppar inte kön", async () => {
   const w = world();
   w.env.CATALOG.sqlite.exec(`INSERT INTO item (item_id, item_number, base_number, animal_group, item_type, sex_age) VALUES
-    (1,'13773',13773,'Horses','figure','mare'), (2,'13776',13776,'Horses','figure','foal'), (3,'42000',42000,'Horses','accessory',NULL), (4,'13999',13999,'People','figure',NULL)`);
+    (1,'13773',13773,'Horses','figure','mare'), (2,'13776',13776,'Horses','figure','foal'), (3,'42000',42000,'Horses','accessory',NULL), (4,'13999',13999,'People','figure',NULL);
+    UPDATE item SET animal = 'Person', name_en = 'Girl Rider with Vest', name_sv = 'Ryttare med väst' WHERE item_id = 4`);
   w.item = () => ({ shortDescription: "Schleich 13773 13776 42000 13999 99998", imageLinks: [] });
   await w.add(1, { shortDescription: "Schleich 13773 13776 42000 13999" });
   w.env.DB.sqlite.exec("DROP TABLE model_prices; CREATE TABLE model_prices (model_number TEXT)");

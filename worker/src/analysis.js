@@ -130,13 +130,20 @@ export async function gather(env, job, { get = traderaGet, now = Date.now() } = 
   return { title: r.title, description: "", images: r.image ? [r.image] : [], shipping_ore: null, pickup_only: false };
 }
 
-// Modellnumrens grupp ur din katalog. Set, tillbehör och djur får gruppen other (0 kr).
+// Modellnumrens grupp ur din katalog. Katalogens People är alla människor: bara de som heter
+// ryttare är ryttare, övriga är person. Set, tillbehör och djur får gruppen other (0 kr).
+export function groupOfModel({ item_type, animal_group, animal, sex_age, name_en, name_sv }) {
+  if (item_type !== "figure") return "other";
+  if (animal_group === "People") return animal === "Person" && /\b(rider|jockey)\b|ryttar/i.test(`${name_en ?? ""} ${name_sv ?? ""}`) ? "rider" : "person";
+  if (animal_group !== "Horses") return "other";
+  return ["foal", "filly", "yearling", "young"].includes(sex_age) ? "foal" : "horse";
+}
 async function modelGroups(env, numbers) {
   if (!numbers.length || !env.CATALOG) return [];
-  const rows = await all(env.CATALOG, "SELECT base_number, animal_group, item_type, sex_age FROM item WHERE base_number IN (SELECT CAST(value AS INTEGER) FROM json_each(?1))", JSON.stringify(numbers));
+  const rows = await all(env.CATALOG, "SELECT base_number, animal_group, animal, item_type, sex_age, name_en, name_sv FROM item WHERE base_number IN (SELECT CAST(value AS INTEGER) FROM json_each(?1))", JSON.stringify(numbers));
   const groups = new Map();
   for (const r of rows) {
-    const g = r.item_type !== "figure" ? "other" : r.animal_group === "People" ? "rider" : r.animal_group !== "Horses" ? "other" : ["foal", "filly", "yearling", "young"].includes(r.sex_age) ? "foal" : "horse";
+    const g = groupOfModel(r);
     const key = String(r.base_number);
     groups.set(key, groups.has(key) && groups.get(key) !== g ? "other" : g); // varianterna är oense
   }

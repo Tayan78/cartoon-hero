@@ -3129,7 +3129,7 @@ function externalCards(ext) {
 }
 
 // Drift: analyskön och schablonerna till Inköparens kalkyl (docs/ANALYSKO.md).
-const AN_FIELDS = [["horse", "Häst, kr"], ["rider", "Ryttare, kr"], ["foal", "Föl, kr"], ["unknown", "Okänd figur, kr"], ["accessory", "Tillbehör, kr"], ["shipping", "Okänd frakt, kr"], ["sale_fee_percent", "Försäljningsavgift, %"], ["risk_percent", "Riskreserv, %"], ["buyer_fee_percent", "Okänt köparskydd, %"], ["model_min_sales", "Minst antal sålda för modellpris"]];
+const AN_FIELDS = [["horse", "Häst, kr"], ["rider", "Ryttare, kr"], ["person", "Övrig människa, kr"], ["foal", "Föl, kr"], ["unknown", "Okänd figur, kr"], ["accessory", "Tillbehör, kr"], ["shipping", "Okänd frakt, kr"], ["sale_fee_percent", "Försäljningsavgift, %"], ["risk_percent", "Riskreserv, %"], ["buyer_fee_percent", "Okänt köparskydd, %"], ["model_min_sales", "Minst antal sålda för modellpris"]];
 function analysisCard(a) {
   if (!a) return [];
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
