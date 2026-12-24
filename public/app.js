@@ -7,6 +7,7 @@ import { setResume } from "./resume.js";
 import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
 import { openVinted, setupVinted, vintedCount } from "./vinted.js";
 import { openScout, setupScout } from "./scout.js";
+import { openProduct, setupProduct } from "./produkt.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -80,7 +81,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted", "scout"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted", "scout", "product"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -104,13 +105,14 @@ const TITLES = {
   lager: "Lager",
   vinted: "Vinted",
   scout: "Inköparen",
+  product: "Produktregister",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 // Menyn: Hem, Lager, Skapa (ark), Annonser, Analys. Drift och inställningar nås från
 // kugghjulet på Hem, Verksamheten och Inköp från Analys.
 const TAB_ROOTS = ["home", "lager", "groups", "hub"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", scout: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", scout: "analytics", seller: "analytics", models: "analytics", product: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 let scoutFrom = "hub";
 function markTab(name) {
   if (name === "scout" && scoutFrom === "home") name = "home";
@@ -2097,7 +2099,8 @@ function goBack() {
   if (currentView === "vinted") return openGroups();
   if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
   if (currentView === "scout" && scoutFrom === "home") return openHome();
-  if (["bi", "scout", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
+  if (currentView === "product" && productBack) return productBack();
+  if (["bi", "scout", "product", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
   if (currentView === "purchases" && purchasesFrom === "hub") return openHub();
   openHome();
 }
@@ -2142,7 +2145,7 @@ createSheet.addEventListener("click", (e) => {
 // Direktlänkar: #vy öppnar vyn med sin egen laddning.
 const OPEN_BY_HASH = {
   home: openHome, lager: () => openLager(), groups: () => openGroups(), review: () => openGroups("review"), hub: () => openHub(), analytics: () => openHub(),
-  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), scout: () => openScoutView(), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"),
+  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), scout: () => openScoutView(), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"), product: () => openProductView(),
   mydash: () => openMyDash(), site: () => openSite(), campaign: () => openCampaign("hub"), vinted: () => openVintedView(), books: () => openBooks(), purchases: () => openPurchases("hub"),
   ops: () => openOps(), settings: () => openSettings(), market: () => openMarket(), scan: () => resetScan(), result: () => resetScan(), history: () => openHistory(), capture: () => openCapture(null, "home"),
 };
@@ -2171,6 +2174,7 @@ function openAnalytics(sub = "bi") {
   if (sub === "lots" || sub === "scout") return openScoutView();
   if (sub === "seller") return openCompetitors();
   if (sub === "models") return openModels();
+  if (sub === "product") return openProductView();
   show("bi");
   loadBi();
   renderHomeWeek(); // marknadens vecka/månad, andel och topplista (flyttat från Hem)
@@ -3953,6 +3957,7 @@ const pendingAds = async () => (await allGroups().catch(() => [])).filter((g) =>
 setupLager({
   marketApi,
   show,
+  openProduct: (q) => openProductView({ q, back: () => openLager() }),
   // Lager → Skapa annons: Fota med exemplarets lager-ID och inköp.
   createAd: (item) => {
     captureFor = { item_id: item.id, purchase_id: item.purchase_id ?? null, box: item.box ?? null, vinted: Boolean(item.vinted) };
@@ -4085,8 +4090,26 @@ setupHome({
 });
 setupGoalsEditor();
 setupPriceStep({ api: (body) => campaignApi(body) });
-setupVinted({ api: (body) => marketApi({ action: "vinted", ...body }) });
-setupScout({ api: (body) => marketApi({ action: "scout", ...body }) });
+// Vinted-utkastet: titeln läggs i rubrikfältet. Inget publiceras, och bilder, skick och text rörs inte.
+setupVinted({
+  api: (body) => marketApi({ action: "vinted", ...body }),
+  openProduct: (q, setTitle) => openProductView({ q, back: () => show("vinted"), use: { label: "Använd i Vinted-utkastet", run: (t) => (show("vinted"), setTitle(t)) } }),
+});
+setupScout({ api: (body) => marketApi({ action: "scout", ...body }), openProduct: (q) => openProductView({ q, back: () => openScoutView(scoutFrom) }) });
+let productBack = null;
+function openProductView({ q = "", back = null, use = null } = {}) {
+  productBack = back;
+  show("product");
+  openProduct({ q, use });
+}
+setupProduct({
+  api: (body) => catalogApi({ action: "registry", ...body }),
+  image: async (sha) => {
+    const res = await fetch(`/api/catalog?image=${sha}`, { headers: { "x-app-token": getToken() } });
+    if (!res.ok) throw new Error(`Fel ${res.status}`);
+    return res.blob();
+  },
+});
 $("h-scout").addEventListener("click", () => openScoutView("home"));
 function openScoutView(from = "hub") {
   scoutFrom = from;
@@ -4595,6 +4618,10 @@ function modelRow(m) {
       const a = Object.assign(document.createElement("a"), { href: `https://www.tradera.com/search?q=schleich+${m.model}`, target: "_blank", rel: "noopener", textContent: "Sök på Tradera ↗" });
       details.append(Object.assign(document.createElement("dt"), { textContent: "Tradera" }), Object.assign(document.createElement("dd"), {}));
       details.lastChild.append(a);
+      const card = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: "Öppna produktkortet" });
+      card.addEventListener("click", () => openProductView({ q: m.model, back: () => openAnalytics("models") }));
+      details.append(Object.assign(document.createElement("dt"), { textContent: "Register" }), Object.assign(document.createElement("dd"), {}));
+      details.lastChild.append(card);
     }
     details.hidden = !details.hidden;
   });

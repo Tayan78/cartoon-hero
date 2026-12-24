@@ -1,6 +1,7 @@
 // Modellkatalogen: din Schleich-databas (D1 "schleich", bara läsning) som grund,
 // med försäljningsdata från marknadsdatabasen (loppis) per modellnummer.
 // Varianter (16302-a, 16302-b) räknas ihop under grundnumret (16302).
+import { isMarketOp, market } from "./market.js";
 import { OTHER_BRAND, SCHLEICH, summarizeModel } from "./model.js";
 export { OTHER_BRAND, SCHLEICH };
 
@@ -193,5 +194,6 @@ export async function catalog(env, body = {}) {
   if (!env.CATALOG) throw new Error("Katalogen (D1 schleich) är inte kopplad");
   if (body.op === "lookup") return catalogLookup(env.CATALOG, body.numbers);
   if (body.op === "models") return catalogModels(env, { fresh: Boolean(body.fresh) });
+  if (isMarketOp(body.op)) return market(env, body); // produktregistret
   throw new Error("Okänd op");
 }

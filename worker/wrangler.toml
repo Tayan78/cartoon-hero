@@ -9,6 +9,8 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [vars]
+# "0" stänger av produktregistret i appen utan att något raderas.
+PRODUCT_REGISTER = "1"
 APP_URL = "https://cartoon-hero-theta.vercel.app"
 IMAGE_BASE = "https://pub-d66eac2fc4f24009a9f776d9e035776b.r2.dev"
 

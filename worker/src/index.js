@@ -6,6 +6,7 @@ import { externalTick } from "./external-run.js";
 import { handleExternal } from "./external.js";
 import { handleGo } from "./go.js";
 import { handleHit } from "./hit.js";
+import { serveImage } from "./market.js";
 import { handleCatalogImport } from "./market-import.js";
 
 export { Watcher } from "./watcher.js";
@@ -42,6 +43,7 @@ export default {
       const status = () => watcher(env).fetch("https://watcher/status").then((r) => r.json()).catch(() => null);
       return handleData(request, env, url.pathname, { status });
     }
+    if (url.pathname.startsWith("/data/catalog-image/")) return serveImage(env, url.pathname.slice("/data/catalog-image/".length));
     if (url.pathname.startsWith("/data/")) return handleData(request, env, url.pathname);
     return watcher(env).fetch(`https://watcher${url.pathname}${url.search}`);
   },

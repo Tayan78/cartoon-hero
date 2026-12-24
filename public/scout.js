@@ -1,4 +1,5 @@
 // Inköparen – bedöm innehållet innan klassningen visas.
+import { lookup, modelLines, numbersIn } from "./produkt.js";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -43,7 +44,16 @@ function previewHtml(r) {
   const big = large.has(r.id);
   const src = big ? p.image_large : p.image;
   return `${src ? `<button type="button" class="sc-img${big ? " big" : ""}" data-zoom aria-expanded="${big}" aria-label="${big ? "Förminska bilden" : "Förstora bilden"}"><img src="${esc(src)}" alt="" referrerpolicy="no-referrer"></button>` : `<p class="muted">Ingen bild.</p>`}
-    <p class="sc-title">${esc(p.title ?? "Rubrik saknas")}${p.ended ? ` <span class="sc-control">Avslutad</span>` : ""}</p>`;
+    <p class="sc-title">${esc(p.title ?? "Rubrik saknas")}${p.ended ? ` <span class="sc-control">Avslutad</span>` : ""}</p>${modelBox(p.title)}`;
+}
+
+// Modellerna i rubriken, uppslagna i produktregistret. Fylls i efteråt och stoppar aldrig listan.
+const modelBox = (title) => (numbersIn(title).length ? `<div class="sc-models" data-title="${esc(title)}">${modelLines(title)}</div>` : "");
+async function showModels() {
+  const boxes = [...document.querySelectorAll("#sc-list .sc-models:empty")];
+  if (!boxes.length) return;
+  await lookup(boxes.flatMap((b) => numbersIn(b.dataset.title)));
+  for (const b of boxes) b.innerHTML = modelLines(b.dataset.title);
 }
 
 function paint(id) {
@@ -77,6 +87,7 @@ async function fetchPreviews() {
   }
   if (capped) rows.filter(isTradera).forEach((r) => paint(r.id));
   else ids.forEach(paint);
+  showModels();
 }
 
 function observe() {
@@ -142,6 +153,7 @@ function externalHtml(r) {
       <p class="sc-title sc-ext-title">${r.title ? esc(r.title_sv ?? r.title) : `<span class="muted">Rubriken är borttagen efter lång tid.</span>`}${originalText(r)}</p>
     </div>
     <p class="sc-price"><b>${esc(r.price_text)}</b>${r.cost_text ? ` <span class="muted">${esc(r.cost_text)}</span>` : ""}</p>
+    ${modelBox(r.title)}
     <p class="sc-open"><a href="${esc(r.url)}" target="_blank" rel="noopener">Öppna på ${esc(r.source_name)}</a></p>
     ${r.label ? "" : labelButtons(EXTERNAL_LABELS)}
     ${s ? `<div class="sc-verdict">
@@ -179,6 +191,7 @@ function render() {
   const list = $("sc-list");
   list.innerHTML = rows.map(rowHtml).join("");
   observe();
+  showModels();
   $("sc-empty").hidden = rows.length > 0;
   $("sc-more").hidden = !next;
   $("sc-count").textContent = total ? `Visar ${rows.length} av ${total}` : "";
@@ -318,7 +331,7 @@ export function openScout() {
   if ($("sc-follow-fold").open) loadFollowup();
 }
 
-export function setupScout({ api }) {
+export function setupScout({ api, openProduct }) {
   d = { api };
   $("sc-filter").addEventListener("click", (e) => {
     const b = e.target.closest("[data-filter]");
@@ -347,6 +360,8 @@ export function setupScout({ api }) {
     const li = e.target.closest(".sc-row");
     if (!li) return;
     const { key } = li.dataset;
+    const model = e.target.closest("[data-product]");
+    if (model) return openProduct(model.dataset.product);
     const lb = e.target.closest("[data-label]");
     if (lb) return setLabel(key, lb.dataset.label);
     if (e.target.closest("[data-zoom]")) {
