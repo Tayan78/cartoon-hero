@@ -1005,3 +1005,4 @@ body[data-view="home"] > .top { display: none; }
 .pr-img.big { width: 100%; height: auto; }
 .pr-line { display: block; text-align: left; padding: 4px 0; overflow-wrap: anywhere; }
 .sc-models:empty { display: none; }
+.b-land { margin-top: 8px; width: auto; max-width: 100%; min-height: 40px; font-size: 16px; }

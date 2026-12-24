@@ -409,6 +409,9 @@ await page.click('#view-hub [data-go="books"]').catch((e) => fail(`Verksamheten 
 await page.waitForTimeout(500);
 if (!/sålt för 120 kr/.test(await page.textContent("#b-summary"))) fail("försäljningen summeras inte i Verksamheten");
 if ((await page.locator("#b-list .pc.private").count()) !== 1) fail("privat försäljning markeras inte");
+await page.selectOption("#b-list .b-land >> nth=0", "FI");
+await page.waitForFunction(() => /Landet är sparat/.test(document.querySelector("#b-status").textContent), null, { timeout: 4000 }).catch(() => fail("köparens land sparas inte"));
+if (process.env.SHOT_PR) await page.screenshot({ path: process.env.SHOT_PR.replace(".png", "-land.png"), fullPage: true, style: SHOT_STYLE });
 if (!/kr/.test(await page.textContent("#o-result"))) fail("resultatet syns inte i översikten");
 if ((await page.locator("#o-tax tr").count()) < 5) fail("skattejämförelsen syns inte");
 if (process.env.SHOT2) await page.screenshot({ path: process.env.SHOT2, fullPage: true, style: SHOT_STYLE });

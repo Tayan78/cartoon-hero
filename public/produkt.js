@@ -4,6 +4,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 const LANG = { sv: "Svenska", fi: "Finska", nl: "Nederländska" };
 const COUNTRY = { FI: "Finland", SE: "Sverige", NL: "Nederländerna" };
+export const countryName = (c) => { try { return new Intl.DisplayNames(["sv"], { type: "region" }).of(c); } catch { return c; } };
 const LINK = { candidate: "Numret stämmer", verified: "Bekräftad", ambiguous: "Flera modeller", unmatched: "Saknas i katalogen", review: "Osäker", rejected: "Avvisad" };
 const COND = { ny: "ny", begagnad: "begagnad", okant: "skick ej angivet" };
 const GROUP = { ny: "Nya varor", paket: "Paket och delar ur set", ledtrad: "Osäkra träffar, ingår inte i priset", utanfor: "Övrigt, ingår inte i priset" };
@@ -132,8 +133,9 @@ function marketHtml(code, m) {
 function ownHtml(o) {
   if (!o.sales.length) return `<div class="home-card"><b>Dina försäljningar</b><p class="muted">Inga som är kopplade till modellen.</p></div>`;
   return `<div class="home-card pr-own"><div class="hc-head"><b>Dina försäljningar</b><strong>${o.medianMinor != null ? `median ${money(o.medianMinor, "SEK")}` : ""}</strong></div>
-      <p class="muted small">${o.completed} slutförda, ${o.pending} på väg. Köparens land är okänt${o.medianMinor == null ? ` · median visas från ${o.medianNeeds} slutförda` : ""}.</p>
-      <ul class="pr-list">${o.sales.map((s) => `<li class="pr-post"><span class="pr-post-main">${esc(s.channel)} · ${money(s.priceMinor, "SEK")}<small class="muted">${esc(s.soldAt ?? "datum saknas")} · ${SALE[s.state]}</small></span></li>`).join("")}</ul></div>`;
+      <p class="muted small">${o.completed} slutförda, ${o.pending} på väg${o.medianMinor == null ? ` · median visas från ${o.medianNeeds} slutförda` : ""}.</p>
+      ${o.byCountry.length ? `<p class="small">${o.byCountry.map((c) => `${c.country ? esc(countryName(c.country)) : "Okänt land"}: ${c.completed} slutförda${c.medianMinor != null ? `, median ${money(c.medianMinor, "SEK")}` : ""}`).join(" · ")}</p>` : ""}
+      <ul class="pr-list">${o.sales.map((s) => `<li class="pr-post"><span class="pr-post-main">${esc(s.channel)} · ${money(s.priceMinor, "SEK")}<small class="muted">${esc(s.soldAt ?? "datum saknas")} · ${SALE[s.state]}${s.country ? ` · ${esc(countryName(s.country))}` : ""}</small></span></li>`).join("")}</ul></div>`;
 }
 
 function renderCard() {

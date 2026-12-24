@@ -69,15 +69,19 @@ test("Priser: underlag, nytt, paket och ledtråd hålls isär och är aldrig slu
   assert.equal((await ask("item", { item_id: 1 })).recommendedMarket, null);
 });
 
-test("Egna försäljningar: bara slutförda räknas, landet är okänt och median kräver tre", async () => {
-  const { ask, sql } = await setup();
+test("Egna försäljningar: bara slutförda räknas, landet visas per köp och median kräver tre", async () => {
+  const { ask, sql, env } = await setup();
   sql(`INSERT INTO sales_order (order_id, channel, status, buyer_ref) VALUES (1,'Vinted','Slutförd','HEMLIG KÖPARE'),(2,'Vinted','Såld – ej skickad',NULL),(3,'Vinted','Slutförd',NULL),(4,'Vinted','Slutförd',NULL),(5,'Vinted',NULL,NULL);
     INSERT INTO sale (order_id, item_id, channel, sold_at, price_sek, price_type, quantity) VALUES (1,1,'Vinted','2026-08-14',400,NULL,1),(2,1,'Vinted','2026-11-29',400,NULL,1),(3,1,'Vinted','2026-07-01',900,'Bundle',1),(4,1,'Vinted','2026-07-02',50,NULL,3),(5,1,'Vinted','2026-06-01',10,NULL,1),(1,1,'Tradera','2026-06-01',10,NULL,1)`);
   const { own } = await ask("item", { item_id: 1 });
-  assert.deepEqual([own.completed, own.pending, own.medianMinor, own.country, own.sales.length], [1, 1, null, null, 5]);
+  assert.deepEqual([own.completed, own.pending, own.medianMinor, own.byCountry, own.sales.length], [1, 1, null, [{ country: null, completed: 1, medianMinor: null }], 5]);
   assert.equal(JSON.stringify(own).includes("HEMLIG"), false);
   sql("INSERT INTO sale (order_id, item_id, channel, sold_at, price_sek) VALUES (1,1,'Vinted','2026-05-01',300),(1,1,'Vinted','2026-05-02',200)");
   assert.equal((await ask("item", { item_id: 1 })).own.medianMinor, 30000);
+  // Landet kommer ur appens försäljning när mejlets id är exakt samma.
+  sql("UPDATE sales_order SET source_mail = 'abc123' WHERE order_id = 1");
+  env.DB.sqlite.exec("INSERT INTO sales (created_at, sold_at, platform, price, ref, buyer_country) VALUES ('x', '2026-08-14', 'vinted', 400, 'vinted:abc123', 'FI'), ('x', '2026-08-14', 'vinted', 400, 'vinted:abc', 'NL')");
+  assert.deepEqual((await ask("item", { item_id: 1 })).own.byCountry, [{ country: "FI", completed: 3, medianMinor: 30000 }]);
 });
 
 test("Uppslag i omgång: ordningen behålls och antalet frågor är fast", async () => {

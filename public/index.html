@@ -758,13 +758,14 @@
           <label class="field"><span>Pris (kr)</span><input id="b-price" type="number" inputmode="numeric" min="0"></label>
           <label class="field"><span>Datum</span><input id="b-date" type="date"></label>
           <label class="field"><span>Antal figurer</span><input id="b-count" type="number" inputmode="numeric" min="1" value="1"></label>
+          <label class="field"><span>Köparens land</span><select id="b-country"></select></label>
         </div>
         <label class="field"><span>Vad (valfritt)</span><input id="b-title" type="text" maxlength="200" placeholder="t.ex. Schleich föl 13811"></label>
         <button id="b-save" type="button" class="primary">Spara försäljning</button>
       </details>
       <details class="fold">
         <summary>Importera (t.ex. Vinted-mejlen från Claude)</summary>
-        <p class="hint">En rad per försäljning: <code>datum; plattform; pris; rubrik; ref; antal</code>, eller en JSON-lista. Samma ref läggs aldrig in två gånger.</p>
+        <p class="hint">En rad per försäljning: <code>datum; plattform; pris; rubrik; ref; antal; land</code>, eller en JSON-lista. Samma ref läggs aldrig in två gånger.</p>
         <textarea id="b-import" rows="6" placeholder="2027-01-10; vinted; 95; Schleich sto 13811; gmail:…"></textarea>
         <button id="b-import-go" type="button" class="secondary">Importera</button>
       </details>

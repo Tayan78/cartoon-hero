@@ -7,7 +7,7 @@ import { setResume } from "./resume.js";
 import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
 import { openVinted, setupVinted, vintedCount } from "./vinted.js";
 import { openScout, setupScout } from "./scout.js";
-import { openProduct, setupProduct } from "./produkt.js";
+import { countryName, openProduct, setupProduct } from "./produkt.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -3724,6 +3724,15 @@ async function editOpening(o) {
 // Tradera kommer automatiskt ur dina ordrar; Vinted, Blocket, Marketplace och loppis
 // läggs in här eller importeras (Claude läser Vinted-mejlen och ger dig raderna).
 const PLATFORM_LABEL = { tradera: "Tradera", vinted: "Vinted", blocket: "Blocket", marketplace: "Marketplace", loppis: "Loppis", annat: "Annat" };
+// Köparens land: bara landskoden sparas. Tomt = okänt.
+const BUYER_COUNTRIES = ["SE", "FI", "DK", "NL", "DE", "PL", "LT", "LV", "EE", "FR", "BE", "AT", "IT", "ES", "PT", "CZ", "SK", "HU", "RO", "HR", "SI", "GR", "IE", "LU", "NO", "GB"];
+function countrySelect(sel, value, empty) {
+  const codes = value && !BUYER_COUNTRIES.includes(value) ? [value, ...BUYER_COUNTRIES] : BUYER_COUNTRIES;
+  sel.replaceChildren(new Option(empty, ""), ...codes.map((c) => new Option(countryName(c), c)));
+  sel.value = value ?? "";
+  return sel;
+}
+countrySelect($("b-country"), "", "Okänt");
 let sales = null;
 let salesAll = false;
 
@@ -3753,10 +3762,26 @@ function renderSales() {
       if (x.kind === "manual") acts.append(smallBtn("✕", "chip", () => deleteSale(x)));
       head.append(acts);
       const sub = [x.sold_at, x.title, x.item_count > 1 ? `${x.item_count} st` : "", x.fee ? `avgift ${kr(x.fee)}` : ""].filter(Boolean).join(" · ");
-      li.append(head, Object.assign(document.createElement("small"), { className: "pc-sub", textContent: sub }));
+      const land = countrySelect(Object.assign(document.createElement("select"), { className: "b-land", ariaLabel: "Köparens land" }), x.buyer_country, "Land okänt");
+      land.addEventListener("change", () => setSaleCountry(x, land.value));
+      li.append(head, Object.assign(document.createElement("small"), { className: "pc-sub", textContent: sub }), land);
       return li;
     }),
   );
+}
+
+async function setSaleCountry(x, country) {
+  const was = x.buyer_country;
+  x.buyer_country = country || null;
+  try {
+    await marketApi({ action: "books", op: "sale_country", kind: x.kind, key: x.key, country });
+    store.set(`sales_cache_${sales.year}`, sales);
+    $("b-status").textContent = "✓ Landet är sparat.";
+  } catch (err) {
+    x.buyer_country = was;
+    renderSales();
+    $("b-status").textContent = `⚠️ Landet sparades inte: ${err.message}`;
+  }
 }
 
 async function loadSales() {
@@ -3798,8 +3823,9 @@ $("b-save").addEventListener("click", async () => {
     await marketApi({
       action: "books",
       op: "sale_save",
-      sale: { platform: $("b-platform").value, price: $("b-price").value, sold_at: $("b-date").value || today(), item_count: $("b-count").value || 1, title: $("b-title").value.trim() },
+      sale: { platform: $("b-platform").value, price: $("b-price").value, sold_at: $("b-date").value || today(), item_count: $("b-count").value || 1, title: $("b-title").value.trim(), buyer_country: $("b-country").value },
     });
+    $("b-country").value = "";
     for (const id of ["b-price", "b-title"]) $(id).value = "";
     $("b-count").value = "1";
     $("b-status").textContent = "✓ Sparat.";

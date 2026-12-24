@@ -13,7 +13,8 @@ Ett gemensamt register över Schleichmodeller för Inköparen, lagret och annons
   ledtrådar och saknade nummer granskas för hand och påverkar inga priser.
 - Nya varor, paket, delar ur set och osäkra träffar visas var för sig, utanför prisintervallet.
 - Ingen valuta räknas om. Belopp sparas i minsta valutaenhet.
-- Egna försäljningar: bara slutförda styckförsäljningar ger median, och först från tre. Köparens land är okänt.
+- Egna försäljningar: bara slutförda styckförsäljningar ger median, och först från tre. Köparens land
+  registreras under Verksamheten → Försäljning (bara landskoden, tomt = okänt). Okänt land redovisas för sig.
 - Butikernas bilder är referens. De läggs aldrig i en annons.
 - Importen skapar aldrig modeller och ändrar aldrig `item`, lager, annonser eller `figure_refs`.
 
@@ -30,6 +31,9 @@ Ett gemensamt register över Schleichmodeller för Inköparen, lagret och annons
 
 Bindningar: `CATALOG` (D1 `schleich`), `DB` (D1 `loppis`) och `REFS` (R2 `schleich-referens`, **privat**).
 Databaserna läses var för sig; inga frågor går över båda.
+
+Köparens land ligger i `sales.buyer_country` och `own_sales.buyer_country` (migrering `0032_buyer_country.sql`). Vinted-köp
+i katalogen paras ihop med appens försäljning på mejlets id. Hittas inget exakt id är landet okänt.
 
 ## Införande
 
@@ -96,8 +100,6 @@ Referensbilderna får ta högst 2,6 GB (`MAX_TOTAL_BYTES`) och annonsbilderna 7 
 
 ## Nästa steg
 
-- **Köparens land:** föreslaget fält `buyer_country` (två bokstäver, tomt = okänt) på försäljningen, ifyllt när ordern
-  registreras. Aldrig namn eller adress. Behövs för att jämföra dina egna priser mellan länder.
 - **Bildlikhet (fas 3):** `reference_images` ger ett referensurval per modell. Befintliga `figure_refs` är gjorda med
   DINOv2-small (int8, ONNX, samma modellfil och beskärning som `lib/partmatch.js`): 768 tal per bild som float16 i base64.
   Nya vektorer måste göras på samma sätt, annars går de inte att jämföra.

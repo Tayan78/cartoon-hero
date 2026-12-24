@@ -164,29 +164,33 @@ export function markets(rows, item) {
 const POSTS_FOR = `${POST} WHERE l.version = ?1 AND (k.item_id = ?2 AND k.item_number = ?3 OR (k.item_id IS NULL AND k.status <> 'rejected' AND instr('|' || COALESCE(l.number_hints, l.model_candidate, '') || '|', '|' || ?3 || '|') > 0)) AND COALESCE(k.status, '') <> 'rejected' ORDER BY p.low_minor, l.pid`;
 
 const LOT = /\b(parti|paket|samling|lot|bundle|mix|set)\b/i;
-const sale = (r) => ({ state: r.state, channel: r.channel, soldAt: r.sold_at, priceMinor: r.price, currency: "SEK", country: null });
+const sale = (r) => ({ state: r.state, channel: r.channel, soldAt: r.sold_at, priceMinor: r.price, currency: "SEK", country: r.country ?? null });
 // Dina försäljningar. Tradera kommer ur own_sales (Traderas ordrar), Vinted ur katalogens sale; samma
-// försäljning kan ligga på båda ställena och räknas därför aldrig från båda. Köparens land sparas inte
-// i dag och är därför okänt. Köparen och ordernumret läses aldrig.
+// försäljning kan ligga på båda ställena och räknas därför aldrig från båda. Köparens land
+// registreras i appen; Vinted paras ihop på mejlets id, annars är landet okänt. Köparen och ordernumret läses aldrig.
 async function ownSales(env, item, unique) {
   const [vinted, tradera] = await Promise.all([
-    all(env.CATALOG, `SELECT s.channel, s.sold_at, s.price_sek, s.quantity, s.price_type, o.status FROM sale s LEFT JOIN sales_order o ON o.order_id = s.order_id
+    all(env.CATALOG, `SELECT s.channel, s.sold_at, s.price_sek, s.quantity, s.price_type, o.status, o.source_mail FROM sale s LEFT JOIN sales_order o ON o.order_id = s.order_id
       WHERE s.item_id = ?1 AND COALESCE(s.channel, '') <> 'Tradera' ORDER BY s.sold_at DESC`, item.item_id),
     unique && /^\d{5}$/.test(item.item_number)
-      ? all(env.DB, `SELECT o.title, o.quantity, o.unit_price, o.paid_at, o.created_at FROM own_sales o JOIN listing_products lp ON lp.listing_id = o.item_id
+      ? all(env.DB, `SELECT o.title, o.quantity, o.unit_price, o.paid_at, o.created_at, o.buyer_country FROM own_sales o JOIN listing_products lp ON lp.listing_id = o.item_id
           WHERE lp.product_key = ?1 AND o.private = 0 AND (SELECT COUNT(*) FROM listing_products x WHERE x.listing_id = o.item_id) = 1 ORDER BY o.created_at DESC LIMIT 200`, `SCHLEICH-${item.item_number}`)
       : [],
   ]);
+  const refs = vinted.filter((r) => r.source_mail).map((r) => `vinted:${r.source_mail}`);
+  const known = new Map(refs.length ? (await all(env.DB, "SELECT ref, buyer_country FROM sales WHERE ref IN (SELECT value FROM json_each(?1))", JSON.stringify(refs))).map((r) => [r.ref, r.buyer_country]) : []);
   const state = (done, pack) => (pack ? "paket" : done === true ? "slutford" : done === false ? "pa_vag" : "okand");
   const rows = [
-    ...vinted.map((r) => ({ channel: r.channel, sold_at: r.sold_at, price: r.price_sek == null ? null : Math.round(r.price_sek * 100), state: state(r.status === "Slutförd" ? true : /ej skickad|betald|skickad/i.test(r.status ?? "") ? false : null, r.price_type === "Bundle" || (r.quantity ?? 1) !== 1) })),
-    ...tradera.map((r) => ({ channel: "Tradera", sold_at: String(r.created_at ?? r.paid_at ?? "").slice(0, 10), price: r.unit_price == null ? null : r.unit_price * 100, state: state(Boolean(r.paid_at), (r.quantity ?? 1) !== 1 || LOT.test(r.title ?? "") || Boolean(countFigures(r.title))) })),
+    ...vinted.map((r) => ({ channel: r.channel, country: known.get(`vinted:${r.source_mail}`), sold_at: r.sold_at, price: r.price_sek == null ? null : Math.round(r.price_sek * 100), state: state(r.status === "Slutförd" ? true : /ej skickad|betald|skickad/i.test(r.status ?? "") ? false : null, r.price_type === "Bundle" || (r.quantity ?? 1) !== 1) })),
+    ...tradera.map((r) => ({ channel: "Tradera", country: r.buyer_country, sold_at: String(r.created_at ?? r.paid_at ?? "").slice(0, 10), price: r.unit_price == null ? null : r.unit_price * 100, state: state(Boolean(r.paid_at), (r.quantity ?? 1) !== 1 || LOT.test(r.title ?? "") || Boolean(countFigures(r.title))) })),
   ].sort((a, b) => String(b.sold_at).localeCompare(String(a.sold_at)));
   const done = rows.filter((r) => r.state === "slutford" && r.price > 0);
+  const stats = (list) => ({ completed: list.length, medianMinor: list.length >= MIN_MEDIAN ? median(list.map((r) => r.price)) : null });
+  // Okänt land (null) visas för sig och räknas aldrig till något land.
+  const byCountry = [...new Set(done.map((r) => r.country ?? null))].sort((a, b) => (a === null) - (b === null) || String(a).localeCompare(String(b))).map((c) => ({ country: c, ...stats(done.filter((r) => (r.country ?? null) === c)) }));
   return {
-    completed: done.length, pending: rows.filter((r) => r.state === "pa_vag").length, currency: "SEK",
-    medianMinor: done.length >= MIN_MEDIAN ? median(done.map((r) => r.price)) : null, medianNeeds: MIN_MEDIAN,
-    country: null, countryNote: "Köparens land är inte registrerat", sales: rows.slice(0, 20).map(sale),
+    ...stats(done), pending: rows.filter((r) => r.state === "pa_vag").length, currency: "SEK",
+    medianNeeds: MIN_MEDIAN, byCountry, sales: rows.slice(0, 20).map(sale),
   };
 }
 
