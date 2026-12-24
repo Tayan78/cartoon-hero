@@ -282,7 +282,7 @@ async function openItem(id) {
     <details class="fold"><summary class="small">Fotolänk</summary><label class="field"><span>Egen bildadress (ersätts av fotot ovan)</span><input data-f="image" type="url" value="${esc(i.image ?? "")}"></label></details>
     <p class="muted small">Kostnad ${kr(i.cost_ore)}${i.cost_source === "preliminär" ? " (preliminär)" : i.cost_source === "okänd" ? " (ingående lager)" : ""} · status ${STATUS[i.status] ?? i.status}</p>
     ${["stall", "fordon"].includes(i.grp) ? `<p class="small">${i.grp === "stall" ? "Stall och byggnader" : "Fordon"} · genomgång under <b>Stall</b></p>` : ""}<div class="l-row" ${["stall", "fordon"].includes(i.grp) ? "hidden" : ""}><label class="field"><span>Grupp</span><select data-setgrp="${esc(id)}">${["", "premium", "standard", "tillbehor"].map((g) => `<option value="${g}" ${(i.grp ?? "") === g ? "selected" : ""} ${g ? "" : "disabled"}>${g ? GROUP_LABEL[g] : "Ingen grupp (äldre)"}</option>`).join("")}</select></label></div>
-    <div class="l-row"><button type="button" class="primary" data-save="${esc(id)}">Spara</button><button type="button" class="secondary" data-hist="${esc(id)}">Historik</button>${i.status === "i_lager" && !i.active_listings ? `<button type="button" class="secondary" data-createad="${esc(id)}" data-pid="${i.purchase_id ?? ""}">Skapa annons</button>` : ""}</div>
+    <div class="l-row"><button type="button" class="primary" data-save="${esc(id)}">Spara</button><button type="button" class="secondary" data-hist="${esc(id)}">Historik</button>${i.status === "i_lager" && !i.active_listings ? `<button type="button" class="secondary" data-createad="${esc(id)}" data-pid="${i.purchase_id ?? ""}">Skapa annons</button>` : ""}${i.model_number ? `<button type="button" class="secondary" data-product="${esc(i.model_number)}">Produktkort</button>` : ""}</div>
     ${
       i.status === "retur"
         ? `<div class="l-row"><input data-retloc placeholder="Plats efter kontroll" autocapitalize="characters"><button type="button" class="primary" data-retok="${esc(id)}">Godkänn retur</button><button type="button" class="secondary" data-retno="${esc(id)}">Underkänn</button></div>`
@@ -1062,7 +1062,8 @@ export function setupLager(deps) {
     renderSelection();
   });
   $("l-items").addEventListener("click", (e) => {
-    const t = e.target.closest("[data-open],[data-save],[data-hist],[data-retok],[data-retno],[data-createad]");
+    const t = e.target.closest("[data-open],[data-save],[data-hist],[data-retok],[data-retno],[data-createad],[data-product]");
+    if (t?.dataset.product) return deps.openProduct?.(t.dataset.product);
     if (!t) return;
     if (t.dataset.createad) return deps.createAd?.({ id: t.dataset.createad, purchase_id: Number(t.dataset.pid) || null });
     if (t.dataset.open) openItem(t.dataset.open);

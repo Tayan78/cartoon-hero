@@ -7,7 +7,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { bookYear, taxCompare } from "../lib/books.js";
-import { fakeD1 } from "../test/helpers/fake-d1.js";
+import { catalogD1, fakeD1 } from "../test/helpers/fake-d1.js";
+import { memoryBucket, seedItems, sourcePackage } from "../test/helpers/catalog-source.js";
+import { readSource } from "./catalog/source.mjs";
+import { httpTransport, importRows } from "./catalog/run.mjs";
+import { createImportKey, handleCatalogImport } from "../worker/src/market-import.js";
+import { market } from "../worker/src/market.js";
 import { inventory } from "../worker/src/inventory.js";
 import { IMPORT_OPS } from "../worker/src/inventory-import.js";
 import { APP_ADS_OPS } from "../worker/src/inventory-ads.js";
@@ -46,6 +51,19 @@ await recordPage(SC_ENV.DB, [
   { id: 900000002, shortDescription: "Schleich parti 10 st djur", itemType: "PureBuyItNow", buyItNowPrice: 450, endDate: "2026-12-30T20:00:00+01:00" },
   { id: 900000003, shortDescription: "Schleich häst 13773", itemType: "PureBuyItNow", buyItNowPrice: 99, endDate: "2026-12-30T20:00:00+01:00" },
 ]);
+
+// Produktregistret: påhittade butiksposter importerade med den riktiga koden. Bilderna är appens ikon.
+const PR_ENV = { CATALOG: catalogD1(), DB: fakeD1(), REFS: memoryBucket() };
+{
+  seedItems(PR_ENV.CATALOG.sqlite);
+  const { key } = await createImportKey(PR_ENV.CATALOG);
+  const t = httpTransport({ url: "http://x", key, fetchImpl: (u, init) => handleCatalogImport(new Request(u, init), PR_ENV, new URL(u)) });
+  await importRows(t, await readSource(sourcePackage().dir));
+  await t.send("activate", { version: 1 });
+  PR_ENV.CATALOG.sqlite.exec("UPDATE reference_images SET status = 'redo', mime = 'image/png'; UPDATE market_listings SET title = title || ' <i>x</i>' WHERE pid = 'BB-2'");
+}
+let prDown = false; // registret svarar inte
+let prImages = 0;
 
 // Rubrik och bild i granskningen: låtsad annonsdetalj, en av annonserna är borttagen.
 const SC_IMG = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='800' height='600'><rect width='800' height='600' fill='%23b08050'/></svg>";
@@ -205,6 +223,20 @@ const handler = async (route) => {
     }
     if (body.action === "books" && (body.op ?? "list") === "list") {
       return route.fulfill({ json: { ok: true, year: 2027, expenses: [{ id: 1, spent_at: "2027-01-05", amount: 149, category: "förpackning", note: "Bubbelplast", receipt_id: 3 }], expenses_total: 149, by_category: { förpackning: 149 }, opening: [{ year: 2027, value: 11870, item_count: 357 }] } });
+    }
+    if (url.pathname === "/api/catalog" && url.searchParams.has("image")) {
+      prImages++;
+      if (route.request().headers()["x-app-token"] !== "test") return route.fulfill({ status: 401, json: { error: "nej" } });
+      return route.fulfill({ contentType: "image/png", body: ICON });
+    }
+    if (body.action === "registry") {
+      if (prDown) return; // hänger, som en långsam server
+      try {
+        const { action: _, ...rest } = body;
+        return route.fulfill({ json: { ok: true, ...(await market(PR_ENV, rest)) } });
+      } catch (err) {
+        return route.fulfill({ status: 500, json: { ok: false, error: err.message } });
+      }
     }
     if (body.action === "scout") {
       try {
@@ -377,6 +409,9 @@ await page.click('#view-hub [data-go="books"]').catch((e) => fail(`Verksamheten 
 await page.waitForTimeout(500);
 if (!/sålt för 120 kr/.test(await page.textContent("#b-summary"))) fail("försäljningen summeras inte i Verksamheten");
 if ((await page.locator("#b-list .pc.private").count()) !== 1) fail("privat försäljning markeras inte");
+await page.selectOption("#b-list .b-land >> nth=0", "FI");
+await page.waitForFunction(() => /Landet är sparat/.test(document.querySelector("#b-status").textContent), null, { timeout: 4000 }).catch(() => fail("köparens land sparas inte"));
+if (process.env.SHOT_PR) await page.screenshot({ path: process.env.SHOT_PR.replace(".png", "-land.png"), fullPage: true, style: SHOT_STYLE });
 if (!/kr/.test(await page.textContent("#o-result"))) fail("resultatet syns inte i översikten");
 if ((await page.locator("#o-tax tr").count()) < 5) fail("skattejämförelsen syns inte");
 if (process.env.SHOT2) await page.screenshot({ path: process.env.SHOT2, fullPage: true, style: SHOT_STYLE });
@@ -922,6 +957,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   const setText = lagerDb.sqlite.prepare("UPDATE ads SET status = 'Klar', title = ?2, description = ?3, price = ?4, brand = 'Schleich' WHERE id = ?1");
   setText.run(vq[0]?.ad_id, "Schleich Horse Club Hannah", "Fin häst i gott skick.\nHyvä kunto – äöå ÄÖÅ.", 129);
   setText.run(vq[1]?.ad_id, "Schleich Horse Club Hannah och Cayenne med sadel, träns och schabrak i fint skick", "Andra hästen. Hevonen.", 119);
+  lagerDb.sqlite.prepare("UPDATE ads SET model_number = '13001' WHERE id = ?").run(vq[0]?.ad_id);
   const fakeFs = () => {
     // Låtsad rotmapp (C:\Vinted) med en annan fil som aldrig får röras.
     const files = new Map([["Vinted/annat.txt", new Blob(["behåll"])], ["Vinted/__ID__/05.jpg", new Blob(["gammal"])]]);
@@ -953,6 +989,15 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await vw("#vt-title-preview", new RegExp(`Schleich Horse Club Hannah – ${vq[0]?.item_id}`), "rubriken får inte lager-ID");
   if ((await vt.$$("#vt-thumbs .vt-thumb")).length !== 1) fail("miniatyrerna visas inte numrerade");
   if (!(await vt.isVisible("#vt-main img"))) fail("huvudbilden visas inte");
+  // Titel ur produktregistret: hamnar i rubrikfältet och rör inget annat i utkastet.
+  const vtBefore = await vt.evaluate(() => [document.querySelector("#vt-desc").value, document.querySelector("#vt-price").value, document.querySelectorAll("#vt-thumbs .vt-thumb").length]);
+  await vt.click("#vt-product");
+  await vt.waitForSelector("#pr-card [data-use]");
+  await vt.click('#pr-card [data-lang="fi"]');
+  await vt.click("#pr-card [data-use]");
+  await vw("#vt-title", /^Schleich Testihevonen Felix 13001$/, "titeln ur registret hamnar inte i utkastet");
+  const vtAfter = await vt.evaluate(() => [document.querySelector("#vt-desc").value, document.querySelector("#vt-price").value, document.querySelectorAll("#vt-thumbs .vt-thumb").length]);
+  if (JSON.stringify(vtBefore) !== JSON.stringify(vtAfter)) fail("titelvalet ändrade annat i utkastet");
   // Spara bilder: riktig JPEG i S000xx\01.jpg, gamla 05.jpg bort, andra filer orörda.
   await vt.click("#vt-save-imgs");
   await vw("#vt-img-msg", /1 av 1 sparade/, "bilderna sparas inte");
@@ -1137,6 +1182,74 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.waitForFunction(() => /Inköparen · Vinted[\s\S]*Provläge/.test(document.querySelector("#o-runs").textContent));
   if (SC_ENV.DB.sqlite.prepare("SELECT mode FROM scout_sources WHERE source = 'vinted'").get().mode !== "shadow") fail("läget sparades inte");
   await pg.close();
+}
+
+// Produktregistret: sök numret, jämför, välj språk, granska. Och Inköparen när registret inte svarar.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  const pg = await ctx.newPage();
+  pg.on("pageerror", (e) => errors.push(e.message));
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://app.local" });
+  await pg.route("**/*", handler);
+  await pg.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+  const shot = async (name) => process.env.SHOT_PR && (await pg.waitForTimeout(300), await pg.screenshot({ path: process.env.SHOT_PR.replace(".png", `-${name}.png`), fullPage: true, style: SHOT_STYLE }));
+  const wide = async (what) => (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) && fail(`${what} ger vågrät rullning`);
+  await pg.goto("https://app.local/#hub");
+  await pg.click('#view-hub [data-go="product"]');
+  await pg.fill("#pr-q", "13001");
+  await pg.waitForSelector("#pr-card .pr-headline").catch(() => fail("numret öppnar inte modellen"));
+  const card = await pg.textContent("#pr-card");
+  if (!/13001 · Testhäst hingst/.test(card)) fail(`fel modell: ${card}`);
+  const fi = (await pg.textContent('.pr-market[data-country="FI"]')).replace(/\s+/g, " ");
+  if (!/64,99–89,90 €/.test(fi) || !/2 butiksposter/.test(fi) || !/Slutpris saknas/.test(fi) || !/2026-12-01/.test(fi)) fail(`finska priser är fel: ${fi}`);
+  if (!/Osäkra träffar, ingår inte i priset.*ori Felix <i>x<\/i>/.test(fi)) fail(`ledtråden saknas eller är inte skyddad: ${fi}`);
+  await pg.waitForSelector("#pr-card .pr-images img[src^='blob:']").catch(() => fail("referensbilderna visas inte"));
+  if (!prImages) fail("bilderna hämtas inte genom servern");
+  await pg.click('#pr-card [data-lang="fi"]');
+  if ((await pg.inputValue("#pr-title")) !== "Schleich Testihevonen Felix 13001") fail("den finska titeln är fel");
+  await pg.click("#pr-card [data-copy]");
+  if ((await pg.evaluate(() => navigator.clipboard.readText())) !== "Schleich Testihevonen Felix 13001") fail("titeln kopieras inte");
+  await wide("produktkortet");
+  await shot("kort");
+  // Flera modeller med samma nummer: inget väljs åt dig.
+  await pg.fill("#pr-q", "13002");
+  await pg.waitForFunction(() => document.querySelectorAll("#pr-results .pr-hit").length === 2).catch(() => fail("båda modellerna med samma nummer visas inte"));
+  if (await pg.isVisible("#pr-card")) fail("ett tvetydigt nummer öppnade ett kort");
+  await shot("flera");
+  // Granska ledtråden och bekräfta.
+  await pg.click("#pr-go-review");
+  await pg.waitForSelector('.pr-rev[data-pid="BB-2"] [data-decide="verify"]');
+  await wide("granskningen");
+  await shot("granska");
+  await pg.click('.pr-rev[data-pid="BB-2"] [data-decide="verify"]');
+  await pg.waitForSelector('.pr-rev[data-pid="BB-2"] [data-decide="reset"]').catch(() => fail("beslutet sparades inte"));
+  if (PR_ENV.CATALOG.sqlite.prepare("SELECT status, item_id FROM market_item_links WHERE pid = 'BB-2'").get().item_id !== 1) fail("fel modell sparades");
+  // Inköparen: modellen slås upp efteråt, och listan fungerar när registret hänger.
+  const live = Date.now();
+  const card2 = (id, title) => ({ id, title, price: "90 kr" });
+  await ingest(SC_ENV, toBatches(readPage("blocket", { url: BLOCKET_URL, html: blocketPage([card2("31", "Schleich parti 13001 3 hästar"), card2("12", "Schleich 8 ryttare")]) }, { run_id: `smoke-pr-${live}`, observed_at: new Date(live).toISOString() }))[0], live);
+  const lots = async () => {
+    await pg.goto("https://app.local/#lots");
+    await pg.reload();
+    await pg.waitForSelector("#sc-list .sc-row");
+    await pg.click('#sc-source [data-source="blocket"]');
+    await pg.click('#sc-filter [data-filter="open"]');
+    await pg.waitForSelector('.sc-row[data-key="blocket:31"]', { timeout: 5000 }).catch(() => fail("Inköparen visar inte kortet"));
+  };
+  prDown = true;
+  await lots();
+  if (await pg.locator('.sc-row[data-key="blocket:31"] [data-product]').count()) fail("modellrad utan svar");
+  if (!(await pg.isVisible('.sc-row[data-key="blocket:31"] [data-label]'))) fail("Inköparen stannar när registret inte svarar");
+  prDown = false;
+  await lots();
+  await pg.waitForSelector('.sc-row[data-key="blocket:31"] [data-product]', { timeout: 6000 }).catch(() => fail("Inköparen visar inte modellen"));
+  if (!/13001 Testhäst hingst · butikspris FI/.test(await pg.textContent('.sc-row[data-key="blocket:31"]'))) fail("fel modellrad i Inköparen");
+  await shot("inkoparen");
+  await pg.click('.sc-row[data-key="blocket:31"] [data-product]');
+  await pg.waitForSelector("#pr-card .pr-headline");
+  await pg.click("#btn-back");
+  if (!(await pg.isVisible("#view-scout"))) fail("Tillbaka leder inte till Inköparen");
+  await ctx.close();
 }
 
 // Fel i appens egen kod räknas; låtsade API-svar kan ge följdfel i enskilda vyer

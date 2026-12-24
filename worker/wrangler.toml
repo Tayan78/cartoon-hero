@@ -9,6 +9,8 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [vars]
+# "0" stänger av produktregistret i appen utan att något raderas.
+PRODUCT_REGISTER = "1"
 APP_URL = "https://cartoon-hero-theta.vercel.app"
 IMAGE_BASE = "https://pub-d66eac2fc4f24009a9f776d9e035776b.r2.dev"
 
@@ -23,17 +25,24 @@ database_name = "loppis"
 database_id = "bbdd6616-66f0-47cf-920c-95137463d082"
 migrations_dir = "migrations"
 
-# Din Schleich-katalog (alla artiklar som tillverkats). Appen läser den bara –
-# du underhåller den själv. Inga migrations körs mot den.
+# Din Schleich-katalog (alla artiklar som tillverkats). Tabellerna item, set, part och sale
+# underhåller du själv; appen läser dem bara. Produktregistrets egna tabeller (market_*,
+# reference_images, item_localizations) skapas av migrations-catalog/.
 [[d1_databases]]
 binding = "CATALOG"
 database_name = "schleich"
 database_id = "116f0e51-0ab5-4047-9a34-5a8948093393"
+migrations_dir = "migrations-catalog"
 
 # Bilderna till dina annonser (publika länkar via r2.dev, för ProLister).
 [[r2_buckets]]
 binding = "IMAGES"
 bucket_name = "loppis-bilder"
+
+# Butikernas referensbilder till produktregistret. PRIVAT: slå aldrig på r2.dev eller en egen domän.
+[[r2_buckets]]
+binding = "REFS"
+bucket_name = "schleich-referens"
 
 [[migrations]]
 tag = "v1"

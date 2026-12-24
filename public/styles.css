@@ -978,3 +978,31 @@ body[data-view="home"] > .top { display: none; }
 .sc-table th, .sc-table td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); }
 .sc-table th:first-child, .sc-table td:first-child { text-align: left; }
 #sc-follow p { overflow-wrap: anywhere; }
+
+/* Produktregistret */
+.pr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pr-hit { width: 100%; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.pr-hit small, .pr-post small { display: block; }
+.pr-post { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.pr-post-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-post a { color: var(--accent); }
+.pr-headline h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.pr-headline p, .pr-title p, .pr-market p, .pr-own p { margin: 4px 0 8px; }
+.pr-group { margin-top: 12px !important; }
+.pr-title .chips { margin-bottom: 10px; }
+.pr-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pr-acts > button { flex: 1 1 auto; }
+.pr-acts .pr-number { flex: 1 1 100%; }
+.pr-rev { display: flex; flex-direction: column; gap: 10px; }
+.pr-rev p { margin: 0; }
+.pr-rev .pr-post { border: 0; padding: 0; }
+.pr-pick { overflow-wrap: anywhere; }
+.pr-pick, .pr-acts > .primary { min-height: 48px; padding: 10px 16px; border-radius: 14px; }
+.pr-warn { color: var(--yellow); margin: 0; }
+.pr-images { display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-img { padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; width: 96px; height: 96px; background: var(--surface-2); color: var(--muted); }
+.pr-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pr-img.big { width: 100%; height: auto; }
+.pr-line { display: block; text-align: left; padding: 4px 0; overflow-wrap: anywhere; }
+.sc-models:empty { display: none; }
+.b-land { margin-top: 8px; width: auto; max-width: 100%; min-height: 40px; font-size: 16px; }

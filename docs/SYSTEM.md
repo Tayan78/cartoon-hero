@@ -46,6 +46,7 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
 | `api/marketdata.js` | Marknadsdata: nattjobb, säljarinsamling, Schleich-svep, detaljer, topplista, eget konto |
 | `api/home.js` | Hem-skärmens siffror (SerpAPI-saldo, försäljning, topplista) |
 | `api/catalog.js` | Modellkatalogen: din Schleich-katalog med försäljningsdata, CSV och Sheets-länk |
+| `api/catalog.js` `registry` | Produktregistret: sök, produktkort, priser per land, titlar, granskning (se PRODUKTREGISTER.md) |
 | `api/campaign.js` | Kampanjverktyget: dina aktiva Tradera-annonser, prissänkning i klump, logg och Ångra |
 | `api/seller.js` | Säljaranalys via Tradera |
 | `api/save.js` | Spara skanning/lager till Google Sheet |
@@ -85,7 +86,7 @@ Worker `loppis-bevakning` (`worker/`, konfig i `worker/wrangler.toml`).
 
 **Kostnadsspärrar** (så att det aldrig blir överdebitering):
 - `DAILY_WRITE_BUDGET` – max 1 000 000 radskrivningar/dygn i D1
-- `R2_MAX_BYTES` – max 8 GB i R2 (gratisnivån är 10 GB)
+- `R2_MAX_BYTES` – max 7 GB annonsbilder i R2 (gratisnivån är 10 GB)
 - `R2_DAILY_PUTS` – max 3 000 uppladdningar/dygn
 
 **Hemligheter i workern** (sätts av GitHub vid deploy): `APP_TOKEN`, `TRADERA_APP_ID`, `TRADERA_APP_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `NTFY_TOPIC`, `NTFY_TOKEN`. Vars: `APP_URL`, `IMAGE_BASE`.

@@ -23,8 +23,8 @@ export async function saveReceipt(db, dataUrl, now = new Date().toISOString()) {
 }
 
 // Importtext → försäljningar. Antingen en JSON-lista [{ sold_at, platform, title, price, fee,
-// item_count, private, ref }] eller en rad per försäljning: datum; plattform; pris; rubrik; ref; antal
-// (ref och antal valfria). Rader som inte går att läsa returneras som fel, resten sparas.
+// item_count, private, ref, buyer_country }] eller en rad per försäljning:
+// datum; plattform; pris; rubrik; ref; antal; land (ref, antal och land valfria). Rader som inte går att läsa returneras som fel, resten sparas.
 export function parseSales(text) {
   const src = String(text ?? "").trim();
   if (!src) return { rows: [], errors: [] };
@@ -37,8 +37,8 @@ export function parseSales(text) {
     }
   } else {
     items = src.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith("#")).map((l) => {
-      const [sold_at, platform, price, title, ref, item_count] = l.split(";").map((x) => x.trim());
-      return { sold_at, platform, price, title, ref, item_count, line: l.trim() };
+      const [sold_at, platform, price, title, ref, item_count, buyer_country] = l.split(";").map((x) => x.trim());
+      return { sold_at, platform, price, title, ref, item_count, buyer_country, line: l.trim() };
     });
   }
   const rows = [];
@@ -52,6 +52,9 @@ export function parseSales(text) {
   }
   return { rows, errors };
 }
+
+// Bara landskoden sparas. Allt annat än två bokstäver blir okänt.
+const country = (v) => (/^[A-Z]{2}$/.test(String(v ?? "").trim().toUpperCase()) ? String(v).trim().toUpperCase() : null);
 
 function cleanSale(s = {}) {
   const price = int(String(s.price ?? "").replace(/\s|kr/gi, "").replace(",", "."));
@@ -69,9 +72,10 @@ function cleanSale(s = {}) {
     private: s.private ? 1 : 0,
     ref: s.ref ? String(s.ref).slice(0, 120) : null,
     note: s.note == null ? null : String(s.note).slice(0, 300),
+    buyer_country: country(s.buyer_country),
   };
 }
-const SALE_FIELDS = ["sold_at", "platform", "title", "price", "fee", "item_count", "private", "ref", "note"];
+const SALE_FIELDS = ["sold_at", "platform", "title", "price", "fee", "item_count", "private", "ref", "note", "buyer_country"];
 
 // Årets försäljning: Tradera (own_sales, avgiften beräknad med fee_percent/fee_fixed)
 // och övriga (sales). Privata räknas inte i summorna.
@@ -83,7 +87,7 @@ async function salesList(db, year, fee = {}) {
   const [tradera, other] = await db.batch([
     db
       .prepare(
-        `SELECT order_id, item_id, title, COALESCE(quantity, 1) AS item_count, unit_price * COALESCE(quantity, 1) AS price, private,
+        `SELECT order_id, item_id, title, COALESCE(quantity, 1) AS item_count, unit_price * COALESCE(quantity, 1) AS price, private, buyer_country,
                 substr(COALESCE(paid_at, created_at), 1, 10) AS sold_at
          FROM own_sales WHERE COALESCE(paid_at, created_at) >= ?1 AND COALESCE(paid_at, created_at) < ?2 ORDER BY sold_at DESC LIMIT 3000`,
       )
@@ -101,8 +105,9 @@ async function salesList(db, year, fee = {}) {
       fee: Math.round(((Number(r.price) || 0) * pct) / 100 + fixed),
       item_count: Number(r.item_count) || 1,
       private: Number(r.private) || 0,
+      buyer_country: r.buyer_country ?? null,
     })),
-    ...other.results.map((r) => ({ kind: "manual", key: String(r.id), id: r.id, sold_at: r.sold_at, platform: r.platform, title: r.title, price: r.price, fee: r.fee, item_count: r.item_count, private: r.private, note: r.note })),
+    ...other.results.map((r) => ({ kind: "manual", key: String(r.id), id: r.id, sold_at: r.sold_at, platform: r.platform, title: r.title, price: r.price, fee: r.fee, item_count: r.item_count, private: r.private, note: r.note, buyer_country: r.buyer_country ?? null })),
   ].sort((a, b) => (a.sold_at < b.sold_at ? 1 : a.sold_at > b.sold_at ? -1 : 0));
   const totals = { price: 0, fee: 0, item_count: 0, count: 0, private_price: 0, by_platform: {} };
   for (const s of list) {
@@ -289,6 +294,16 @@ export async function books(db, body = {}, now = new Date().toISOString()) {
       await db.prepare("UPDATE own_sales SET private = ?3 WHERE order_id = ?1 AND item_id = ?2").bind(Number(order_id), String(item_id), flag).run();
     } else await db.prepare("UPDATE sales SET private = ?2 WHERE id = ?1").bind(Number(body.key), flag).run();
     return { private: flag };
+  }
+  if (op === "sale_country") {
+    // Tom kod = okänt land. key som i sale_private.
+    const code = country(body.country);
+    if (body.country && !code) throw new Error("Okänt land");
+    if (body.kind === "tradera") {
+      const [order_id, item_id] = String(body.key ?? "").split(":");
+      await db.prepare("UPDATE own_sales SET buyer_country = ?3 WHERE order_id = ?1 AND item_id = ?2").bind(Number(order_id), String(item_id), code).run();
+    } else await db.prepare("UPDATE sales SET buyer_country = ?2 WHERE id = ?1").bind(Number(body.key), code).run();
+    return { buyer_country: code };
   }
   if (op === "expense_save") {
     const e = body.expense ?? {};

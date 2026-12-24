@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fakeD1 } from "./helpers/fake-d1.js";
 import { books } from "../worker/src/books.js";
 import { purchases } from "../worker/src/purchases.js";
-import { booksCall } from "../lib/purchases.js";
+import { BOOK_OPS, booksCall } from "../lib/purchases.js";
 
 const NOW = "2027-03-10T12:00:00Z";
 const JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
@@ -101,4 +101,21 @@ test("Import av försäljning: rader eller JSON, samma ref läggs bara in en gå
   assert.equal(d.sales.find((s) => s.price === 219).item_count, 3);
   await books(db, { op: "sale_delete", id: d.sales.find((s) => s.price === 219).id });
   assert.equal((await books(db, { op: "sales", year: 2027 }, NOW)).sales.length, 2);
+});
+
+test("Köparens land: bara landskod, går att ändra och överlever Traderas hämtning", async () => {
+  const { own } = await import("../worker/src/own.js");
+  assert.ok(BOOK_OPS.includes("sale_country")); // annars stoppar appens server anropet
+  const db = fakeD1();
+  const order = { order_id: 9, item_id: "901", title: "Schleich", quantity: 1, unit_price: 100, paid_at: "2027-03-01", created_at: "2027-03-01", updated_at: "a" };
+  await own(db, { op: "sales_upsert", rows: [order] }, NOW);
+  const { id } = await books(db, { op: "sale_save", sale: { sold_at: "2027-03-02", platform: "vinted", price: 90, buyer_country: "fi" } }, NOW);
+  await books(db, { op: "sales_import", text: "2027-03-03; vinted; 80; Schleich; vinted:x; 1; NL\n2027-03-04; vinted; 70; Schleich; vinted:y; 1; Storgatan 1" }, NOW);
+  await books(db, { op: "sale_country", kind: "tradera", key: "9:901", country: "SE" }, NOW);
+  await own(db, { op: "sales_upsert", rows: [{ ...order, updated_at: "b" }] }, NOW);
+  const land = async () => (await books(db, { op: "sales", year: 2027 }, NOW)).sales.map((s) => s.buyer_country);
+  assert.deepEqual(await land(), [null, "NL", "FI", "SE"]);
+  await books(db, { op: "sale_country", kind: "manual", key: String(id), country: "" }, NOW);
+  assert.deepEqual(await land(), [null, "NL", null, "SE"]);
+  await assert.rejects(books(db, { op: "sale_country", kind: "manual", key: String(id), country: "Finland, Åbo" }, NOW), /Okänt land/);
 });

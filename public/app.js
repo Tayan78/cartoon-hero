@@ -7,6 +7,7 @@ import { setResume } from "./resume.js";
 import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
 import { openVinted, setupVinted, vintedCount } from "./vinted.js";
 import { openScout, setupScout } from "./scout.js";
+import { countryName, openProduct, setupProduct } from "./produkt.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -80,7 +81,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted", "scout"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted", "scout", "product"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -104,13 +105,14 @@ const TITLES = {
   lager: "Lager",
   vinted: "Vinted",
   scout: "Inköparen",
+  product: "Produktregister",
 };
 let currentView = "home";
 // Flikraden: vilken flik som lyser för varje vy.
 // Menyn: Hem, Lager, Skapa (ark), Annonser, Analys. Drift och inställningar nås från
 // kugghjulet på Hem, Verksamheten och Inköp från Analys.
 const TAB_ROOTS = ["home", "lager", "groups", "hub"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", scout: "analytics", seller: "analytics", models: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", scout: "analytics", seller: "analytics", models: "analytics", product: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 let scoutFrom = "hub";
 function markTab(name) {
   if (name === "scout" && scoutFrom === "home") name = "home";
@@ -2097,7 +2099,8 @@ function goBack() {
   if (currentView === "vinted") return openGroups();
   if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
   if (currentView === "scout" && scoutFrom === "home") return openHome();
-  if (["bi", "scout", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
+  if (currentView === "product" && productBack) return productBack();
+  if (["bi", "scout", "product", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
   if (currentView === "purchases" && purchasesFrom === "hub") return openHub();
   openHome();
 }
@@ -2142,7 +2145,7 @@ createSheet.addEventListener("click", (e) => {
 // Direktlänkar: #vy öppnar vyn med sin egen laddning.
 const OPEN_BY_HASH = {
   home: openHome, lager: () => openLager(), groups: () => openGroups(), review: () => openGroups("review"), hub: () => openHub(), analytics: () => openHub(),
-  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), scout: () => openScoutView(), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"),
+  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), scout: () => openScoutView(), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"), product: () => openProductView(),
   mydash: () => openMyDash(), site: () => openSite(), campaign: () => openCampaign("hub"), vinted: () => openVintedView(), books: () => openBooks(), purchases: () => openPurchases("hub"),
   ops: () => openOps(), settings: () => openSettings(), market: () => openMarket(), scan: () => resetScan(), result: () => resetScan(), history: () => openHistory(), capture: () => openCapture(null, "home"),
 };
@@ -2171,6 +2174,7 @@ function openAnalytics(sub = "bi") {
   if (sub === "lots" || sub === "scout") return openScoutView();
   if (sub === "seller") return openCompetitors();
   if (sub === "models") return openModels();
+  if (sub === "product") return openProductView();
   show("bi");
   loadBi();
   renderHomeWeek(); // marknadens vecka/månad, andel och topplista (flyttat från Hem)
@@ -3720,6 +3724,15 @@ async function editOpening(o) {
 // Tradera kommer automatiskt ur dina ordrar; Vinted, Blocket, Marketplace och loppis
 // läggs in här eller importeras (Claude läser Vinted-mejlen och ger dig raderna).
 const PLATFORM_LABEL = { tradera: "Tradera", vinted: "Vinted", blocket: "Blocket", marketplace: "Marketplace", loppis: "Loppis", annat: "Annat" };
+// Köparens land: bara landskoden sparas. Tomt = okänt.
+const BUYER_COUNTRIES = ["SE", "FI", "DK", "NL", "DE", "PL", "LT", "LV", "EE", "FR", "BE", "AT", "IT", "ES", "PT", "CZ", "SK", "HU", "RO", "HR", "SI", "GR", "IE", "LU", "NO", "GB"];
+function countrySelect(sel, value, empty) {
+  const codes = value && !BUYER_COUNTRIES.includes(value) ? [value, ...BUYER_COUNTRIES] : BUYER_COUNTRIES;
+  sel.replaceChildren(new Option(empty, ""), ...codes.map((c) => new Option(countryName(c), c)));
+  sel.value = value ?? "";
+  return sel;
+}
+countrySelect($("b-country"), "", "Okänt");
 let sales = null;
 let salesAll = false;
 
@@ -3749,10 +3762,26 @@ function renderSales() {
       if (x.kind === "manual") acts.append(smallBtn("✕", "chip", () => deleteSale(x)));
       head.append(acts);
       const sub = [x.sold_at, x.title, x.item_count > 1 ? `${x.item_count} st` : "", x.fee ? `avgift ${kr(x.fee)}` : ""].filter(Boolean).join(" · ");
-      li.append(head, Object.assign(document.createElement("small"), { className: "pc-sub", textContent: sub }));
+      const land = countrySelect(Object.assign(document.createElement("select"), { className: "b-land", ariaLabel: "Köparens land" }), x.buyer_country, "Land okänt");
+      land.addEventListener("change", () => setSaleCountry(x, land.value));
+      li.append(head, Object.assign(document.createElement("small"), { className: "pc-sub", textContent: sub }), land);
       return li;
     }),
   );
+}
+
+async function setSaleCountry(x, country) {
+  const was = x.buyer_country;
+  x.buyer_country = country || null;
+  try {
+    await marketApi({ action: "books", op: "sale_country", kind: x.kind, key: x.key, country });
+    store.set(`sales_cache_${sales.year}`, sales);
+    $("b-status").textContent = "✓ Landet är sparat.";
+  } catch (err) {
+    x.buyer_country = was;
+    renderSales();
+    $("b-status").textContent = `⚠️ Landet sparades inte: ${err.message}`;
+  }
 }
 
 async function loadSales() {
@@ -3794,8 +3823,9 @@ $("b-save").addEventListener("click", async () => {
     await marketApi({
       action: "books",
       op: "sale_save",
-      sale: { platform: $("b-platform").value, price: $("b-price").value, sold_at: $("b-date").value || today(), item_count: $("b-count").value || 1, title: $("b-title").value.trim() },
+      sale: { platform: $("b-platform").value, price: $("b-price").value, sold_at: $("b-date").value || today(), item_count: $("b-count").value || 1, title: $("b-title").value.trim(), buyer_country: $("b-country").value },
     });
+    $("b-country").value = "";
     for (const id of ["b-price", "b-title"]) $(id).value = "";
     $("b-count").value = "1";
     $("b-status").textContent = "✓ Sparat.";
@@ -3953,6 +3983,7 @@ const pendingAds = async () => (await allGroups().catch(() => [])).filter((g) =>
 setupLager({
   marketApi,
   show,
+  openProduct: (q) => openProductView({ q, back: () => openLager() }),
   // Lager → Skapa annons: Fota med exemplarets lager-ID och inköp.
   createAd: (item) => {
     captureFor = { item_id: item.id, purchase_id: item.purchase_id ?? null, box: item.box ?? null, vinted: Boolean(item.vinted) };
@@ -4085,8 +4116,26 @@ setupHome({
 });
 setupGoalsEditor();
 setupPriceStep({ api: (body) => campaignApi(body) });
-setupVinted({ api: (body) => marketApi({ action: "vinted", ...body }) });
-setupScout({ api: (body) => marketApi({ action: "scout", ...body }) });
+// Vinted-utkastet: titeln läggs i rubrikfältet. Inget publiceras, och bilder, skick och text rörs inte.
+setupVinted({
+  api: (body) => marketApi({ action: "vinted", ...body }),
+  openProduct: (q, setTitle) => openProductView({ q, back: () => show("vinted"), use: { label: "Använd i Vinted-utkastet", run: (t) => (show("vinted"), setTitle(t)) } }),
+});
+setupScout({ api: (body) => marketApi({ action: "scout", ...body }), openProduct: (q) => openProductView({ q, back: () => openScoutView(scoutFrom) }) });
+let productBack = null;
+function openProductView({ q = "", back = null, use = null } = {}) {
+  productBack = back;
+  show("product");
+  openProduct({ q, use });
+}
+setupProduct({
+  api: (body) => catalogApi({ action: "registry", ...body }),
+  image: async (sha) => {
+    const res = await fetch(`/api/catalog?image=${sha}`, { headers: { "x-app-token": getToken() } });
+    if (!res.ok) throw new Error(`Fel ${res.status}`);
+    return res.blob();
+  },
+});
 $("h-scout").addEventListener("click", () => openScoutView("home"));
 function openScoutView(from = "hub") {
   scoutFrom = from;
@@ -4595,6 +4644,10 @@ function modelRow(m) {
       const a = Object.assign(document.createElement("a"), { href: `https://www.tradera.com/search?q=schleich+${m.model}`, target: "_blank", rel: "noopener", textContent: "Sök på Tradera ↗" });
       details.append(Object.assign(document.createElement("dt"), { textContent: "Tradera" }), Object.assign(document.createElement("dd"), {}));
       details.lastChild.append(a);
+      const card = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: "Öppna produktkortet" });
+      card.addEventListener("click", () => openProductView({ q: m.model, back: () => openAnalytics("models") }));
+      details.append(Object.assign(document.createElement("dt"), { textContent: "Register" }), Object.assign(document.createElement("dd"), {}));
+      details.lastChild.append(card);
     }
     details.hidden = !details.hidden;
   });

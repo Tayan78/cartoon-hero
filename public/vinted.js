@@ -409,6 +409,7 @@ function renderItem() {
   $("vt-img-msg").textContent = "";
   $("vt-singles").innerHTML = it.images.length ? `<p class="small">Enskilda bilder: ${it.images.map((img) => `<button type="button" class="link" data-single="${img.n}">${fileName(img.n)}</button>`).join(" ")}</p>` : "";
   $("vt-title").value = it.title;
+  $("vt-product").hidden = !modelOf(it);
   $("vt-desc").value = it.description;
   $("vt-price").value = it.price ?? "";
   $("vt-saved").textContent = "";
@@ -529,8 +530,19 @@ async function skipCurrent() {
   }
 }
 
+// Modellnumret ur annonsen, annars ur rubriken.
+const modelOf = (it) => it?.suggest?.model || String(it?.title ?? "").match(/(?<!\d)\d{5}(?!\d)/)?.[0] || null;
+
 export function setupVinted(deps) {
   d = deps;
+  $("vt-product").addEventListener("click", () => {
+    const it = cur;
+    d.openProduct(String(modelOf(it)), (title) => {
+      if (cur?.ad_id !== it.ad_id) return;
+      $("vt-title").value = title;
+      $("vt-title").dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
   for (const id of ["vt-title", "vt-desc", "vt-price"]) $(id).addEventListener("input", scheduleSave);
   $("vt-save-imgs").addEventListener("click", saveImages);
   $("vt-zip").addEventListener("click", () => saveZip());

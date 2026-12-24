@@ -5,10 +5,23 @@ import { DatabaseSync } from "node:sqlite";
 const DIR = new URL("../../worker/migrations/", import.meta.url);
 const MIGRATIONS = readdirSync(DIR).filter((f) => f.endsWith(".sql")).sort();
 
-// Minimal D1: prepare().bind().all()/run() och batch() i en transaktion.
 export function fakeD1() {
   const sqlite = new DatabaseSync(":memory:");
   for (const f of MIGRATIONS) sqlite.exec(readFileSync(new URL(f, DIR), "utf8"));
+  return wrap(sqlite);
+}
+
+// Katalogdatabasen "schleich": tabellerna som finns sedan tidigare plus appens migreringar.
+export function catalogD1(file = ":memory:") {
+  const sqlite = new DatabaseSync(file);
+  sqlite.exec(readFileSync(new URL("./catalog-base.sql", import.meta.url), "utf8"));
+  const dir = new URL("../../worker/migrations-catalog/", import.meta.url);
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) sqlite.exec(readFileSync(new URL(f, dir), "utf8"));
+  return wrap(sqlite);
+}
+
+// Minimal D1: prepare().bind().all()/run() och batch() i en transaktion.
+function wrap(sqlite) {
   const prepare = (sql) => {
     let params = [];
     const s = {

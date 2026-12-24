@@ -1,0 +1,105 @@
+# Produktregistret
+
+Ett gemensamt register över Schleichmodeller för Inköparen, lagret och annonserna. Modellen är alltid
+`item` i databasen `schleich`. Butikernas poster, priser, namn och bilder ligger i egna tabeller bredvid.
+
+**I appen:** Analys → Produktregister. Knappar finns också i lagrets exemplar, i Vinted-utkastet
+("Titel ur produktregistret"), i Modeller och som en rad på korten i Inköparen.
+
+## Regler
+
+- Butikernas pris är ett **utropspris**. Det blir aldrig ett slutpris, inte heller när varan är slutsåld.
+- Ett nummer kopplas bara när det är **exakt lika** med `item.item_number` och finns en gång. Flera träffar,
+  ledtrådar och saknade nummer granskas för hand och påverkar inga priser.
+- Nya varor, paket, delar ur set och osäkra träffar visas var för sig, utanför prisintervallet.
+- Ingen valuta räknas om. Belopp sparas i minsta valutaenhet.
+- Egna försäljningar: bara slutförda styckförsäljningar ger median, och först från tre. Köparens land
+  registreras under Verksamheten → Försäljning (bara landskoden, tomt = okänt). Okänt land redovisas för sig.
+- Butikernas bilder är referens. De läggs aldrig i en annons.
+- Importen skapar aldrig modeller och ändrar aldrig `item`, lager, annonser eller `figure_refs`.
+
+## Delar
+
+| Del | Fil |
+|---|---|
+| Tabeller | `worker/migrations-catalog/0001_market.sql` |
+| Mottagning av import | `worker/src/market-import.js` (`/catalog-import`, egen nyckel) |
+| Import från datorn | `scripts/catalog-import.mjs`, `scripts/catalog/` |
+| Uppslag och granskning | `worker/src/market.js` (via `/data/catalog`) |
+| Regler för matchning, språk, skick | `lib/catalog/` |
+| Appen | `public/produkt.js`, `api/catalog.js` |
+
+Bindningar: `CATALOG` (D1 `schleich`), `DB` (D1 `loppis`) och `REFS` (R2 `schleich-referens`, **privat**).
+Databaserna läses var för sig; inga frågor går över båda.
+
+Köparens land ligger i `sales.buyer_country` och `own_sales.buyer_country` (migrering `0032_buyer_country.sql`). Vinted-köp
+i katalogen paras ihop med appens försäljning på mejlets id. Hittas inget exakt id är landet okänt.
+
+## Införande
+
+1. Skapa den privata R2-ytan `schleich-referens`. Utan den stoppar driftsättningen.
+2. Merga. Flödet kör `npm test`, migreringarna för `loppis`, migreringarna för `schleich` och lägger ut workern.
+   Innan importen är gjord svarar registret "inte importerat än" och resten av appen fungerar som vanligt.
+3. Appen → Produktregister → Import → **Skapa importnyckel**. Gäller sju dagar och ger bara rätt att importera.
+4. Kör importen med nyckeln i `CATALOG_IMPORT_KEY`:
+
+```
+node scripts/catalog-import.mjs dry-run  --env prod --data <startpaketet>
+node scripts/catalog-import.mjs metadata --env prod --data <startpaketet>
+node scripts/catalog-import.mjs activate --env prod
+node scripts/catalog-import.mjs images   --env prod --data <startpaketet> --archives <mapp med zip-filerna>
+node scripts/catalog-import.mjs status   --env prod
+```
+
+Prova först lokalt med `--env local --db <fil.sqlite>`: samma kod mot en egen fil och en mapp i stället för R2.
+
+- `metadata` laddar en ny version vid sidan av. `activate` byter först när alla antal stämmer.
+- Avbryts något: kör samma kommando igen. Färdiga rader och bilder hoppas över. Samma dataset ger aldrig en ny version.
+- En bild blir `redo` först när storlek, SHA-256 och filtyp stämmer och filen har lästs tillbaka. Fel loggas
+  med arkiv och filnamn (`status`) och kommandot slutar med felkod 1.
+- Dina bekräftade och avvisade kopplingar och egna titlar skrivs aldrig över.
+- Bilder som använts för olika modeller spärras som referens men finns kvar i granskningen.
+
+## Återställning
+
+- Stäng av i appen: `PRODUCT_REGISTER = "0"` i `worker/wrangler.toml`. Inget raderas.
+- Förra versionen: `node scripts/catalog-import.mjs rollback --env prod`. Finns ingen tidigare blir registret tomt i appen.
+- Ta bort tabellerna: `worker/rollback/catalog-0001_market.down.sql`. Granskningar och egna titlar försvinner då.
+- D1 Time Travel kan återställa hela databasen 30 dagar bakåt.
+
+## API
+
+`POST /api/catalog` med appens lösenord och `{ action: "registry", op, … }`:
+
+| Arbetsordern | `op` | Fält |
+|---|---|---|
+| Sök | `search` | `q`, `lang`, `store`, `country`, `in_stock`, `link_status`, `kind`, `limit` (högst 50), `offset` |
+| Produkt | `item` | `item_id`, `lang` |
+| Priser | `prices` | `item_id` |
+| Titel | `title`, `title_save` | `item_id`, `lang`, `text` |
+| Uppslag i omgång | `resolve` | `numbers` (högst 200), `lang` |
+| Referensbilder | `reference_images` | `item_id` |
+| Granskning | `review`, `review_save` | `status`, `pid`, `decision` (`verify`, `reject`, `reset`), `item_id`, `revision` |
+
+Bilder: `GET /api/catalog?image=<sha256>`, samma lösenord. Bara färdiga bilder ur registret, aldrig en fri sökväg.
+
+`resolve` svarar i samma ordning som frågan med `found`, `ambiguous`, `unknown` eller `invalid`, och ställer lika många
+databasfrågor för 1 som för 200 nummer. Inköparen gör uppslaget efter att listan har ritats och väntar högst fyra
+sekunder. Notiserna använder inte registret.
+
+## Index
+
+- `item` slås upp med `ix_item_number`, prishistoriken med `ix_mp_history` och bilderna med primärnyckeln.
+- Sök i butiksposter läser alla poster i den aktiva versionen (`ix_ml_model`), eftersom ord får stå mitt i ett annat ord
+  ("hevonen" i "Vuonohevonen"). Med några tusen poster behövs inget sökindex.
+- Modellerna söks i workerns minne (läses om varje minut), eftersom SQLite inte jämför å, ä och ö utan accenter.
+
+## Kostnadstak
+
+Referensbilderna får ta högst 2,6 GB (`MAX_TOTAL_BYTES`) och annonsbilderna 7 GB (`R2_MAX_BYTES`), av 10 GB som ingår.
+
+## Nästa steg
+
+- **Bildlikhet (fas 3):** `reference_images` ger ett referensurval per modell. Befintliga `figure_refs` är gjorda med
+  DINOv2-small (int8, ONNX, samma modellfil och beskärning som `lib/partmatch.js`): 768 tal per bild som float16 i base64.
+  Nya vektorer måste göras på samma sätt, annars går de inte att jämföra.

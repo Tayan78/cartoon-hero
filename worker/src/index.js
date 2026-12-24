@@ -6,6 +6,8 @@ import { externalTick } from "./external-run.js";
 import { handleExternal } from "./external.js";
 import { handleGo } from "./go.js";
 import { handleHit } from "./hit.js";
+import { serveImage } from "./market.js";
+import { handleCatalogImport } from "./market-import.js";
 
 export { Watcher } from "./watcher.js";
 
@@ -27,6 +29,8 @@ export default {
     if (url.pathname === "/hit") return handleHit(request, env, url);
     // Insamlaren för Blocket och Vinted: egen nyckel per källa, bara rätt att lämna kort.
     if (url.pathname.startsWith("/external/")) return handleExternal(request, env, url);
+    // Importen till produktregistret: egen tidsbegränsad nyckel, bara rätt att lämna in material.
+    if (url.pathname === "/catalog-import" || url.pathname.startsWith("/catalog-import/")) return handleCatalogImport(request, env, url);
     const token = url.searchParams.get("token") ?? request.headers.get("x-app-token");
     if (!env.APP_TOKEN || token !== env.APP_TOKEN) return new Response("Fel token", { status: 401 });
     if (url.pathname === "/data/dashboard") {
@@ -39,6 +43,7 @@ export default {
       const status = () => watcher(env).fetch("https://watcher/status").then((r) => r.json()).catch(() => null);
       return handleData(request, env, url.pathname, { status });
     }
+    if (url.pathname.startsWith("/data/catalog-image/")) return serveImage(env, url.pathname.slice("/data/catalog-image/".length));
     if (url.pathname.startsWith("/data/")) return handleData(request, env, url.pathname);
     return watcher(env).fetch(`https://watcher${url.pathname}${url.search}`);
   },

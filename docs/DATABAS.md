@@ -130,7 +130,7 @@ Cloudflare har inget tak som stänger av vid en summa, så appen stoppar själv 
 | Tjänst | Ingår per månad | Appens spärr |
 |---|---|---|
 | D1 skrivna rader | 50 miljoner | 1 miljon per dygn (`DAILY_WRITE_BUDGET`) |
-| R2 lagring | 10 GB | stopp vid 8 GB (`R2_MAX_BYTES`) |
+| R2 lagring | 10 GB | stopp vid 7 GB (`R2_MAX_BYTES`), referensbilder 2,6 GB (`MAX_TOTAL_BYTES`) |
 | R2 skrivningar | 1 miljon | 3 000 bilder per dygn (`R2_DAILY_PUTS`) |
 | R2 läsningar / nedladdning | 10 miljoner / gratis | – |
 
