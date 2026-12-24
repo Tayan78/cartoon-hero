@@ -60,6 +60,11 @@ const PR_ENV = { CATALOG: catalogD1(), DB: fakeD1(), REFS: memoryBucket() };
   const t = httpTransport({ url: "http://x", key, fetchImpl: (u, init) => handleCatalogImport(new Request(u, init), PR_ENV, new URL(u)) });
   await importRows(t, await readSource(sourcePackage().dir));
   await t.send("activate", { version: 1 });
+  const { run } = await t.send("suggest_begin", { encoder: "test", expected: 3 });
+  const sug = (pid, rank, item_number, item_id, score, level, source, reasons, ref_sha = null) => ({ pid, rank, item_number, item_id, score, level, grp: "hastar", source, reasons: JSON.stringify(reasons), ref_sha, ref_url: null });
+  const { sha256: ref } = PR_ENV.CATALOG.sqlite.prepare("SELECT sha256 FROM market_listing_images WHERE pid = 'AA-1'").get();
+  await t.send("suggest_put", { run, rows: [sug("BB-2", 1, "13003", 4, 0.93, "hog", "bild", ["Bildlikhet 91 %"], ref), sug("BB-2", 2, "13001", 1, 0.71, "medel", "bild", ["Bildlikhet 88 %", "Samma kön"], ref), sug("AA-4", 1, "19999", null, 0.7, "medel", "nummer", ["Numret står i rubriken"])] });
+  await t.send("suggest_done", { run });
   PR_ENV.CATALOG.sqlite.exec("UPDATE reference_images SET status = 'redo', mime = 'image/png'; UPDATE market_listings SET title = title || ' <i>x</i>' WHERE pid = 'BB-2'");
 }
 let prDown = false; // registret svarar inte
@@ -1216,6 +1221,33 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.waitForFunction(() => document.querySelectorAll("#pr-results .pr-hit").length === 2).catch(() => fail("båda modellerna med samma nummer visas inte"));
   if (await pg.isVisible("#pr-card")) fail("ett tvetydigt nummer öppnade ett kort");
   await shot("flera");
+  // Modellförslag: avvisa, ångra, avvisa, godkänn nästa, ångra, hoppa över och spara ett nummer utanför katalogen.
+  await pg.click("#pr-go-suggest");
+  const fs = async (re, what) => pg.waitForFunction((r) => new RegExp(r).test(document.querySelector("#pr-suggest").textContent.replace(/\s+/g, " ")), re, { timeout: 4000 }).catch(async () => fail(`${what}: ${(await pg.textContent("#pr-suggest")).replace(/\s+/g, " ").slice(0, 300)}`));
+  await fs("Säkert · 93 %.*13003 · Föl", "modellförslaget visas inte");
+  await pg.waitForFunction(() => document.querySelectorAll("#pr-suggest .fs-pair img[src^='blob:']").length === 2).catch(() => fail("bilderna i förslaget visas inte"));
+  if (await pg.locator("#pr-suggest i").count()) fail("rubriken i förslaget är inte skyddad");
+  await wide("förslagen");
+  await shot("forslag");
+  await pg.click('#pr-suggest [data-fs="wrong"]');
+  await fs("13003 är avvisad.*71 %.*13001 · Testhäst hingst", "nästa förslag visas inte");
+  await pg.click('#pr-suggest [data-fs="undo"]');
+  await fs("93 %.*13003 · Föl.*Andra förslag", "avvisningen ångras inte");
+  await pg.click('#pr-suggest [data-fs="wrong"]');
+  await fs("71 %.*13001", "förslaget avvisas inte");
+  await pg.click('#pr-suggest [data-fs="ok"]');
+  await fs("Sparad som 13001.*19999", "godkännandet sparas inte");
+  if (PR_ENV.CATALOG.sqlite.prepare("SELECT status, item_id FROM market_item_links WHERE pid = 'BB-2'").get().item_id !== 1) fail("förslaget sparade fel modell");
+  await pg.click('#pr-suggest [data-fs="undo"]');
+  await fs("71 %.*13001", "godkännandet ångras inte");
+  await pg.click('#pr-suggest [data-fs="skip"]');
+  await fs("Finns inte i katalogen", "hoppa över fungerar inte");
+  await shot("forslag-saknas");
+  await pg.click('#pr-suggest [data-fs="ok"]');
+  await fs("Bara överhoppade poster är kvar", "kön tar inte slut");
+  if (PR_ENV.CATALOG.sqlite.prepare("SELECT status, item_number FROM market_item_links WHERE pid = 'AA-4'").get().item_number !== "19999") fail("numret utanför katalogen sparas inte");
+  await pg.click('#pr-suggest [data-fs="again"]');
+  await fs("71 %.*13001", "överhoppade poster kommer inte tillbaka");
   // Granska ledtråden och bekräfta.
   await pg.click("#pr-go-review");
   await pg.waitForSelector('.pr-rev[data-pid="BB-2"] [data-decide="verify"]');

@@ -46,7 +46,7 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
 | `api/marketdata.js` | Marknadsdata: nattjobb, säljarinsamling, Schleich-svep, detaljer, topplista, eget konto |
 | `api/home.js` | Hem-skärmens siffror (SerpAPI-saldo, försäljning, topplista) |
 | `api/catalog.js` | Modellkatalogen: din Schleich-katalog med försäljningsdata, CSV och Sheets-länk |
-| `api/catalog.js` `registry` | Produktregistret: sök, produktkort, priser per land, titlar, granskning (se PRODUKTREGISTER.md) |
+| `api/catalog.js` `registry` | Produktregistret: sök, produktkort, priser per land, titlar, granskning och modellförslag (se PRODUKTREGISTER.md) |
 | `api/campaign.js` | Kampanjverktyget: dina aktiva Tradera-annonser, prissänkning i klump, logg och Ångra |
 | `api/seller.js` | Säljaranalys via Tradera |
 | `api/save.js` | Spara skanning/lager till Google Sheet |

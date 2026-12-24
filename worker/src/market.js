@@ -352,8 +352,65 @@ async function rename(env, ids, now) {
   await env.CATALOG.batch((await planNames(env.CATALOG, v, new Map(links.map((l) => [l.pid, l])), now, only)).stmts);
 }
 
-// decision: verify (kräver item_id), reject eller reset. revision skyddar mot att två skärmar skriver över varandra.
-export async function saveReview(env, { pid, decision, item_id, revision, note } = {}, now = new Date().toISOString()) {
+// ---------- Modellförslag ----------
+// Kön: poster utan säker modell med ett färdigt förslag, säkrast först. Hästar och ryttare är egna grupper.
+const GRP = ["hastar", "ryttare", "djur", "tillbehor"];
+const OPEN = "('review', 'unmatched', 'ambiguous')";
+export async function suggestions(env, { group, level, offset, limit } = {}) {
+  const v = await version(env);
+  const db = env.CATALOG;
+  const g = GRP.includes(group) ? group : null;
+  const lv = ["hog", "medel", "lag"].includes(level) ? level : null;
+  const n = page(limit, 10);
+  const from = Math.max(Math.trunc(Number(offset)) || 0, 0);
+  const [state] = await all(db, "SELECT value FROM market_state WHERE key = 'suggestions'");
+  if (!state) return { run: null, counts: [], rows: [], next: null };
+  const run = Number(state.value);
+  // Första förslaget som du inte har avvisat gäller för posten.
+  const FIRST = `SELECT s.pid, s.grp, s.level, s.score, s.source FROM market_suggestions s JOIN market_item_links k ON k.pid = s.pid AND k.status IN ${OPEN} JOIN market_listings l ON l.version = ?2 AND l.pid = s.pid
+    WHERE s.run = ?1 AND s.rank = (SELECT MIN(x.rank) FROM market_suggestions x WHERE x.run = s.run AND x.pid = s.pid AND NOT EXISTS (SELECT 1 FROM market_rejected_models r WHERE r.pid = x.pid AND r.item_number = x.item_number))`;
+  const [counts, queue] = await Promise.all([
+    all(db, `SELECT grp, level, COUNT(*) AS n FROM (${FIRST}) GROUP BY grp, level`, run, v),
+    all(db, `SELECT * FROM (${FIRST}) WHERE (?3 IS NULL OR grp = ?3) AND (?4 IS NULL OR level = ?4) ORDER BY CASE level WHEN 'hog' THEN 0 WHEN 'medel' THEN 1 ELSE 2 END, score DESC, pid LIMIT ${n + 1} OFFSET ${from}`, run, v, g, lv),
+  ]);
+  const pids = JSON.stringify(queue.slice(0, n).map((q) => q.pid));
+  const [posts, found, images] = await Promise.all([
+    all(db, `${POST} WHERE l.version = ?1 AND l.pid IN (SELECT value FROM json_each(?2))`, v, pids),
+    all(db, `SELECT s.* FROM market_suggestions s WHERE s.run = ?1 AND s.pid IN (SELECT value FROM json_each(?2)) AND NOT EXISTS (SELECT 1 FROM market_rejected_models r WHERE r.pid = s.pid AND r.item_number = s.item_number) ORDER BY s.pid, s.rank`, run, pids),
+    all(db, "SELECT x.pid, x.sha256 FROM market_listing_images x JOIN reference_images i ON i.sha256 = x.sha256 AND i.status = 'redo' WHERE x.version = ?1 AND x.pid IN (SELECT value FROM json_each(?2)) ORDER BY x.pid, x.position", v, pids),
+  ]);
+  const ids = found.map((s) => s.item_id).filter(Boolean);
+  const [items, locs] = await Promise.all([itemsById(db, ids), locsById(db, ids)]);
+  const titles = await all(db, "SELECT k.item_number, MIN(l.title) AS title FROM market_item_links k JOIN market_listings l ON l.version = ?1 AND l.pid = k.pid WHERE k.item_number IN (SELECT value FROM json_each(?2)) GROUP BY k.item_number", v, JSON.stringify(found.filter((s) => !s.item_id).map((s) => s.item_number)));
+  return {
+    run, counts, next: queue.length > n ? from + n : null,
+    rows: queue.slice(0, n).map((q) => {
+      const p = posts.find((x) => x.pid === q.pid);
+      return {
+        ...post(p), description: p.description, group: q.grp, level: q.level, images: images.filter((i) => i.pid === q.pid).map((i) => i.sha256),
+        suggestions: found.filter((s) => s.pid === q.pid).map((s) => {
+          const it = items.find((i) => i.item_id === s.item_id);
+          return {
+            itemNumber: s.item_number, itemId: s.item_id, inCatalog: Boolean(it), score: s.score, level: s.level, source: s.source, reasons: list(s.reasons), refSha: s.ref_sha, refUrl: /^https:\/\//.test(s.ref_url ?? "") ? s.ref_url : null,
+            name: it ? brief(it, locs, "sv").name : titles.find((t) => t.item_number === s.item_number)?.title ?? null, years: it?.years_text ?? null,
+          };
+        }),
+      };
+    }),
+  };
+}
+
+// "Fel modell": förslaget tas bort för posten och nästa visas. undo återställer.
+export async function rejectSuggestion(env, { pid, item_number, undo } = {}, now = new Date().toISOString()) {
+  await version(env);
+  const db = env.CATALOG;
+  if (!/^\d{4,6}(-[a-z0-9]+)?$/i.test(String(item_number ?? "")) || !(await all(db, "SELECT 1 FROM market_item_links WHERE pid = ?1", String(pid ?? ""))).length) throw new Error("Okänd post eller modell");
+  await (undo ? db.prepare("DELETE FROM market_rejected_models WHERE pid = ?1 AND item_number = ?2").bind(pid, item_number) : db.prepare("INSERT OR IGNORE INTO market_rejected_models (pid, item_number, at) VALUES (?1, ?2, ?3)").bind(pid, item_number, now)).run();
+  return { rejected: !undo };
+}
+
+// decision: verify (kräver item_id), number (ett nummer som saknas i katalogen), reject eller reset. revision skyddar mot att två skärmar skriver över varandra.
+export async function saveReview(env, { pid, decision, item_id, item_number, revision, note } = {}, now = new Date().toISOString()) {
   await version(env);
   const db = env.CATALOG;
   const [old] = await all(db, "SELECT * FROM market_item_links WHERE pid = ?1", String(pid ?? ""));
@@ -363,6 +420,12 @@ export async function saveReview(env, { pid, decision, item_id, revision, note }
   if (decision === "verify") {
     const { it } = await theItem(env, item_id);
     next = { status: "verified", item_id: it.item_id, item_number: it.item_number, reason: "Bekräftad av dig" };
+  } else if (decision === "number") {
+    // Rätt modell, men katalogen har den inte än. Posten kopplas till numret och räknas inte till någon katalogmodell.
+    const number = String(item_number ?? "").trim();
+    if (!/^\d{4,6}$/.test(number)) throw new Error("Skriv ett modellnummer med 4–6 siffror");
+    if ((await all(db, "SELECT 1 FROM item WHERE item_number = ?1 LIMIT 1", number)).length) throw new Error("Numret finns i katalogen. Välj modellen i stället.");
+    next = { status: "verified", item_id: null, item_number: number, reason: "Bekräftad av dig, saknas i katalogen" };
   } else if (decision === "reject") {
     next = { status: "rejected", item_id: null, item_number: old.item_number, reason: "Avvisad av dig" };
   } else if (decision === "reset") {
@@ -382,6 +445,6 @@ export async function saveReview(env, { pid, decision, item_id, revision, note }
   return { row: (await review(env, { pid: old.pid })).rows[0] ?? null };
 }
 
-const OPS = { status: marketStatus, search, item, prices, title, title_save: saveTitle, resolve, reference_images: referenceImages, review, review_save: saveReview, import_key: (env) => createImportKey(env.CATALOG) };
+const OPS = { status: marketStatus, search, item, prices, title, title_save: saveTitle, resolve, reference_images: referenceImages, review, review_save: saveReview, suggestions, suggestion_reject: rejectSuggestion, import_key: (env) => createImportKey(env.CATALOG) };
 export const isMarketOp = (op) => Object.hasOwn(OPS, String(op));
 export const market = (env, { op, ...body }) => OPS[op](env, body);

@@ -98,8 +98,54 @@ sekunder. Notiserna använder inte registret.
 
 Referensbilderna får ta högst 2,6 GB (`MAX_TOTAL_BYTES`) och annonsbilderna 7 GB (`R2_MAX_BYTES`), av 10 GB som ingår.
 
+## Bildlikhet och modellförslag (fas 3)
+
+Poster utan säker modell får förslag genom bildlikhet, rubrik, kön, årtal och nummerledtrådar. **Ett förslag är aldrig
+en koppling.** Det påverkar varken priser, uppslag eller Inköparen förrän du har godkänt det.
+
+| Del | Fil |
+|---|---|
+| Tabeller | `worker/migrations-catalog/0002_image_match.sql` |
+| Vektorer ur bildarkiven | `scripts/catalog/vectors.mjs` |
+| Regler och beräkning | `lib/catalog/suggest.js`, vikter i `suggest-weights.js` |
+| Mätning och inlärning | `scripts/catalog/suggest-eval.mjs` |
+| Lämna in till registret | `scripts/catalog/suggest.mjs`, `worker/src/image-match.js` |
+| Granskning i appen | `public/forslag.js` |
+
+**Vektorerna** görs med samma modellfil, beskärning och kodning som `figure_refs` (DINOv2-small, int8, ONNX, 768 tal som
+float16 i base64). De ligger i `image_vectors` i databasen `schleich`. `figure_refs` läses men ändras aldrig, och appens
+bildsökning använder fortfarande bara den. Vyn `image_references` håller isär säkerheten:
+
+- `verifierad`: du har godkänt posten.
+- `kandidat`: butikens nummer i rubriken stämmer med katalogen.
+- `okand`: ingen modell än, eller en del ur ett set. Bilden är sökbar men bevisar ingen modell.
+
+**Nivåer:** säkert från 90 %, troligt från 60 %, annars osäkert. "Säkert" kräver dessutom en bildlikhet på minst 0,8, och
+djur blir högst "troligt", eftersom de inte nådde 90 % rätt i mätningen. Sannolikheten är inlärd på poster med känt nummer: numret
+döljs, bilder och rubriker från samma butik räknas inte, och en tredjedel av posterna får sin rätta modell borttagen.
+
+Så här kör du, när migreringen är ute och importnyckeln gäller. Inget räknas ut i molnet och ingen bild lämnar datorn:
+
+```
+npm install --no-save sharp
+node scripts/catalog/vectors.mjs --data <startpaketet> --archives <mapp> --out v0.jsonl --shard 0/4   (även 1/4, 2/4, 3/4)
+node scripts/catalog/suggest.mjs vectors --env prod --vectors v0.jsonl,v1.jsonl,v2.jsonl,v3.jsonl
+node scripts/catalog/suggest.mjs run     --env prod --data <startpaketet> --vectors … [--dry]
+node scripts/catalog/suggest.mjs status  --env prod
+```
+
+En ny körning gäller först när alla rader är inne. Kör `run` igen när du har granskat en omgång: det du godkänt blir
+referens och det du avvisat föreslås inte igen. `state` sparar underlaget för mätningen, som inte får läggas i Git.
+
+| `op` | Fält |
+|---|---|
+| `suggestions` | `group` (`hastar`, `ryttare`, `djur`, `tillbehor`), `level`, `limit`, `offset` |
+| `suggestion_reject` | `pid`, `item_number`, `undo` |
+| `review_save` med `decision: "number"` | `item_number` för en modell som saknas i katalogen |
+
+**Återställning:** `worker/rollback/catalog-0002_image_match.down.sql` tar bort vektorer och förslag. Dina godkända
+kopplingar ligger kvar i `market_item_links`.
+
 ## Nästa steg
 
-- **Bildlikhet (fas 3):** `reference_images` ger ett referensurval per modell. Befintliga `figure_refs` är gjorda med
-  DINOv2-small (int8, ONNX, samma modellfil och beskärning som `lib/partmatch.js`): 768 tal per bild som float16 i base64.
-  Nya vektorer måste göras på samma sätt, annars går de inte att jämföra.
+- Låta verifierade butiksbilder ingå i appens bildsökning, när tillräckligt många är granskade för att mäta om den blir bättre.
