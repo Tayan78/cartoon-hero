@@ -1078,8 +1078,9 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   const at = (min) => Date.now() - min * 60000;
   const deliver = (cards, t) => ingest(SC_ENV, toBatches(readPage("blocket", { url: BLOCKET_URL, html: blocketPage(cards) }, { run_id: `smoke-${t}`, observed_at: new Date(t).toISOString() }))[0], t);
   SC_ENV.DB.sqlite.exec("UPDATE scout_sources SET mode = 'live' WHERE source = 'blocket'");
+  await pg.route("https://images.blocketcdn.se/**", (route) => route.fulfill({ contentType: "image/png", path: "public/icons/icon-192.png" }));
   await deliver([{ id: "11", title: "Schleich samling hästar", price: "400 kr" }], at(3));
-  await deliver([{ id: "12", title: "Schleich 8 ryttare & <i>20 hästar</i>", price: "800 kr" }, { id: "11", title: "Schleich samling hästar", price: "400 kr" }], at(2));
+  await deliver([{ id: "12", title: "Schleich 8 ryttare & <i>20 hästar</i>", price: "800 kr", img: "https://images.blocketcdn.se/dynamic/default/item/12/24c146cf-51c8-4ff6-bc1a-8bf6c4b37c51" }, { id: "11", title: "Schleich samling hästar", price: "400 kr" }], at(2));
   await pg.click('#sc-filter [data-filter="open"]');
   await pg.click("#sc-add-fold summary");
   await pg.fill("#sc-add-url", "https://www.vinted.se/items/77-x");
@@ -1090,6 +1091,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   const bl = await pg.textContent('.sc-row[data-key="blocket:12"]');
   if (!bl.includes("Schleich 8 ryttare & <i>20 hästar</i>") || !/800 kr/.test(bl) || /Inköparen:|brutto/.test(bl)) fail(`Blocketkortet är fel: ${bl}`);
   if ((await pg.getAttribute('.sc-row[data-key="blocket:12"] a', "href")) !== "https://www.blocket.se/recommerce/forsale/item/12") fail("fel länk till Blocket");
+  if (!/kan skickas/.test(bl) || !/Testby/.test(bl) || !(await pg.getAttribute('.sc-row[data-key="blocket:12"] img', "src")).includes("/dynamic/480w/item/12/")) fail(`Blocketkortet saknar frakt, ort eller bild: ${bl}`);
   if (!/Manuell/.test(await pg.textContent('.sc-row[data-key="vinted:77"]'))) fail("manuellt kort märks inte ut");
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("externa kort ger vågrät rullning");
   await pg.click("#sc-add-fold summary");

@@ -521,3 +521,14 @@ test("Rubriker översätts till svenska, och svenska rubriker lämnas i fred", (
   ]) assert.equal(sv(from), to);
   for (const t of ["Schleich hästar", "Sto med föl i hage", "Schleich föl", "Set från Schleich", "Schleich Horse Club 42112", "Rambo ja erika", "6 st hästar!", "", "Schleich höns, får och getter"]) assert.equal(sv(t), null, t);
 });
+
+test("Blocket: bild i telefonstorlek, och 'Kan skickas' bredvid en ikon men aldrig ur rubriken", () => {
+  const at = (size) => `https://images.blocketcdn.se/dynamic/${size}/item/95/24c146cf-51c8-4ff6-bc1a-8bf6c4b37c51`;
+  const one = (o) => parseBlocket(blocketPage([{ id: "95", title: "Schleich", ...o }])).cards[0];
+  assert.deepEqual([one({ img: at("default") }).image_url, one({ img: at("480w") }).image_url], [at("480w"), at("480w")]);
+  for (const img of ["https://example.invalid/a.jpg", at("default").replace(".se/", ".se.ond.example/"), `${at("default")}"x`]) assert.equal(one({ img }).image_url, null);
+  assert.equal(one({}).shipping_available, true);
+  assert.equal(one({ ship: false, title: "Kan skickas" }).shipping_available, null);
+  const v = cardView(compareCard(null, card({ external_id: "95", image_url: at("480w"), area: "Testby", shipping_available: true }), { origin: "shadow", now: T0 }).row);
+  assert.deepEqual([v.image, v.area, v.cost_text], [at("480w"), "Testby", "kan skickas, okänd frakt"]);
+});

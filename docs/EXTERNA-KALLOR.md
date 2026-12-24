@@ -117,8 +117,8 @@ Ingången behövs bara för en insamlare utanför Cloudflare och är stängd til
   ingen betald placering och högst 5 per timme och källa. Alla skäl till utebliven notis räknas.
 - **Leverans:** läget sparas före och efter varje utskick. Avbryts det däremellan blir statusen
   `osaker` och notisen skickas inte om. Exakt en leverans kan inte garanteras.
-- **Bilder (Vinted):** adressen till kortets egen bild sparas en gång per annons, bara från
-  `images*.vinted.net`. Inga bilder hämtas av servern eller lagras; webbläsaren laddar bilden från
+- **Bilder:** adressen till kortets egen bild sparas en gång per annons, bara från
+  `images*.vinted.net` och `images.blocketcdn.se` (480 px bred). Inga bilder hämtas av servern eller lagras; webbläsaren laddar bilden från
   källan när kortet syns. Saknas bilden är kortet ändå giltigt. Adressen gallras med rubriken.
 - **Svensk rubrik:** `lib/external/swedish.js` översätter finska, polska och danska ord med en egen
   ordlista, bara för visning och notistext. Originalet visas alltid. Okända ord lämnas som de är.

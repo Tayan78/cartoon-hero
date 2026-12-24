@@ -122,7 +122,7 @@ function clockText(iso) {
 // Kort från Blocket och Vinted. Rubrik, svensk översättning och bildadress följer med i svaret.
 // Bilden laddas direkt från källan när kortet syns.
 function externalImage(r) {
-  if (!r.image) return r.source === "vinted" ? `<p class="sc-noimg muted">Ingen bild</p>` : "";
+  if (!r.image) return `<p class="sc-noimg muted">Ingen bild</p>`;
   if (broken.has(r.key)) return `<p class="sc-noimg muted">Bilden finns inte kvar</p>`;
   const big = large.has(r.key);
   return `<button type="button" class="sc-img sc-ext-img${big ? " big" : ""}" data-zoom aria-expanded="${big}" aria-label="${big ? "Förminska bilden" : "Förstora bilden"}"><img src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`;
@@ -135,7 +135,7 @@ function externalHtml(r) {
   return `<li class="sc-row" data-key="${esc(r.key)}">
     <div class="sc-top">
       <span class="sc-source">${esc(r.source_name)}</span>
-      <span class="sc-format">${r.manual ? "Manuell" : `Upptäckt ${esc(clockText(r.first_seen))}`}${r.promoted ? " · Betald placering" : ""}</span>
+      <span class="sc-format">${r.manual ? "Manuell" : `Upptäckt ${esc(clockText(r.first_seen))}`}${r.area ? ` · ${esc(r.area)}` : ""}${r.promoted ? " · Betald placering" : ""}</span>
     </div>
     <div class="sc-preview sc-ext">
       ${externalImage(r)}
