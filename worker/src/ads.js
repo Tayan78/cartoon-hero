@@ -3,7 +3,7 @@
 import { addOwnRefs } from "./figrefs.js";
 import { addUsage } from "./monitor.js";
 
-export const R2_MAX_BYTES = 8 * 1024 ** 3; // stoppa vid 8 GB (10 GB ingår)
+export const R2_MAX_BYTES = 7e9; // stoppa vid 7 GB: 10 GB ingår för alla ytor, referensbilderna får ta 2,6 GB
 export const R2_DAILY_PUTS = 3000; // ~90 000 per månad (1 miljon ingår)
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGES = 8;
@@ -42,7 +42,7 @@ export async function putImage(env, key, bytes) {
   if (bytes.byteLength > MAX_IMAGE_BYTES) throw new Error("Bilden är för stor (max 2 MB)");
   const [stats, puts] = await Promise.all([r2Stats(env.DB), putsToday(env.DB)]);
   if (puts >= (Number(env.R2_DAILY_PUTS) || R2_DAILY_PUTS)) throw new Error(`Dygnets gräns för bilduppladdning är nådd (${puts}) – fortsätter i morgon`);
-  if (stats.bytes + bytes.byteLength > (Number(env.R2_MAX_BYTES) || R2_MAX_BYTES)) throw new Error("Bildlagringen är nästan full (8 GB) – ta bort gamla annonser först");
+  if (stats.bytes + bytes.byteLength > (Number(env.R2_MAX_BYTES) || R2_MAX_BYTES)) throw new Error("Bildlagringen är nästan full (7 GB) – ta bort gamla annonser först");
   const old = await env.IMAGES.head(key);
   await env.IMAGES.put(key, bytes, { httpMetadata: { contentType: "image/jpeg", cacheControl: "public, max-age=31536000, immutable" } });
   await setR2Stats(env.DB, { bytes: stats.bytes + bytes.byteLength - (old?.size ?? 0), objects: stats.objects + (old ? 0 : 1) });

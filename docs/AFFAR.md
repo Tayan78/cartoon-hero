@@ -53,7 +53,7 @@ Typiska priser: små figurer runt 60–100 kr, ovanligare och utgångna modeller
 - **Vinted och Blocket** läses bara av Inköparen: den öppna söksidan, sällan och utan inloggning ([EXTERNA-KALLOR.md](EXTERNA-KALLOR.md)). Ingen skrapning av Facebook eller Tori.
 - **Inga automatiska bud.**
 - **Köparnas personuppgifter sparas aldrig.**
-- **Cloudflare får aldrig kosta pengar för överförbrukning.** Allt ligger inom gratisnivåerna med egna tak (till exempel 8 GB bilder).
+- **Cloudflare får aldrig kosta pengar för överförbrukning.** Allt ligger inom gratisnivåerna med egna tak (till exempel 7 GB annonsbilder).
 - **Ahrefs:** kontot tillhör arbetsgivaren. Inget byggs automatiskt mot det.
 - **Bilder på sajten:** bara egna foton.
 - **Sajten:** inga tankestreck i texterna, vit bakgrund med pastellfärger.
