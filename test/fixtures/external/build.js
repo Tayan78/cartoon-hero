@@ -5,11 +5,11 @@ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export const BLOCKET_URL = "https://www.blocket.se/recommerce/forsale/search?q=schleich&sort=PUBLISHED_DESC";
 export const VINTED_URL = "https://www.vinted.se/catalog?catalog%5B%5D=1499&currency=SEK&brand_ids%5B%5D=291122&order=newest_first";
 
-export function blocketCard({ id, title, price = "150&nbsp;kr", brand = "Schleich", area = "Testby", age = "4 min", ship = true, paid = false, owns = `search-ad-${id}` }) {
+export function blocketCard({ id, title, price = "150&nbsp;kr", brand = "Schleich", area = "Testby", age = "4 min", ship = true, paid = false, img = "https://example.invalid/bild.jpg", owns = `search-ad-${id}` }) {
   return `<article class="card"><a class="sf-search-ad-link absolute" id="${id}" href="/recommerce/forsale/item/${id}" aria-owns="${owns}"></a>
-  <div><a href="/recommerce/forsale/item/${id}"><img src="https://example.invalid/bild.jpg" alt=""></a></div>
+  <div><a href="/recommerce/forsale/item/${id}"><img src="${esc(img)}" alt="Product image 1 of 2"></a></div>
   <div><div><div><span>${price}</span></div><h2 id="search-ad-${id}">${esc(title)}</h2><div><span> ${esc(brand)}</span></div></div>
-  <div><div><span>${area}</span><span>${age}</span></div><div>${ship ? "<span>Kan skickas</span>" : ""}${paid ? "<w-badge>Betald placering</w-badge>" : ""}</div></div></div></article>`;
+  <div><div><span>${area}</span><span>${age}</span></div><div>${ship ? '<div><span class="flex"><w-icon name="Shipping" size="16px"></w-icon>Kan skickas</span></div>' : ""}${paid ? "<w-badge>Betald placering</w-badge>" : ""}</div></div></div></article>`;
 }
 export const blocketPage = (cards, { sort = "PUBLISHED_DESC" } = {}) =>
   `<!doctype html><html lang="sv"><body><select aria-label="Sortering"><option value="RELEVANCE"${sort === "RELEVANCE" ? " selected" : ""}>Relevans</option><option value="PUBLISHED_DESC"${sort === "PUBLISHED_DESC" ? " selected" : ""}>Senaste</option></select>

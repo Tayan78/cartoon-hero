@@ -1,6 +1,6 @@
 // Blockets sökresultat (sparad, renderad HTML) → kort. Osäkra fält blir null, aldrig gissningar.
-import { SOURCES } from "../lib/external/contract.js";
-import { attr, closest, elements, find, findAll, hasClass, parseHtml, textOf } from "./html.js";
+import { SOURCES, imageUrl } from "../lib/external/contract.js";
+import { attr, closest, elements, find, findAll, hasClass, parseHtml, textOf, walk } from "./html.js";
 
 export const SEARCH = { search_id: "schleich", filter_version: "published-desc-1", sort: "PUBLISHED_DESC" };
 const BASE = "https://www.blocket.se";
@@ -30,8 +30,10 @@ function readCard(article, link) {
   const brand = textOf(sib[at + 1]) || null;
   const outer = elements(box.parentNode);
   const spans = findAll(outer[outer.indexOf(box) + 1], (n) => n.tagName === "span").map(textOf).filter(Boolean);
-  // Etiketterna läses som egna element, så att en rubrik med samma ord inte räknas.
-  const labels = new Set(findAll(article, (n) => !elements(n).length && !closest(n, (p) => p === h2)).map(textOf));
+  // Etiketterna läses som egna texter (de kan stå bredvid en ikon), men aldrig ur rubriken.
+  const labels = new Set([...walk(article)].filter((n) => n.nodeName === "#text" && !closest(n, (p) => p === h2)).map((n) => n.value.replace(/\s+/gu, " ").trim()));
+  // Första bilden i telefonstorlek. Saknas den är kortet ändå giltigt.
+  const image_url = findAll(article, (n) => n.tagName === "img").map((n) => imageUrl("blocket", (attr(n, "src") ?? "").replace("/dynamic/default/", "/dynamic/480w/"))).find(Boolean) ?? null;
   const isAge = AGE.test(spans[1] ?? "");
   return {
     source: "blocket",
@@ -42,6 +44,7 @@ function readCard(article, link) {
     area: spans[0] && isAge ? spans[0] : null,
     age_text: isAge ? spans[1] : null,
     shipping_available: labels.has("Kan skickas") ? true : null,
+    image_url,
     promoted: labels.has("Betald placering"),
   };
 }
