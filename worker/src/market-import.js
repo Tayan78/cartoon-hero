@@ -3,6 +3,7 @@
 // börjar gälla först när antalen stämmer. En påbörjad import kan alltid fortsätta.
 import { autoLink, byNumber, matchNumber } from "../../lib/catalog/match.js";
 import { LANG_OF, makeTitle, suggestName } from "../../lib/catalog/text.js";
+import { MATCH_OPS } from "./image-match.js";
 
 export const TABLES = {
   sources: ["market_sources", ["store", "name", "country", "origin"]],
@@ -267,6 +268,7 @@ export async function handleCatalogImport(request, env, url, now = Date.now()) {
     const text = await request.text();
     if (text.length > 2 * MAX_ROWS_BYTES) return Response.json({ ok: false, error: "För stort anrop" }, { status: 413 });
     const body = JSON.parse(text);
+    if (Object.hasOwn(MATCH_OPS, String(body.op))) return Response.json({ ok: true, ...(await MATCH_OPS[body.op](env, body, iso)) });
     if (!Object.hasOwn(OPS, String(body.op))) return Response.json({ ok: false, error: "Okänd op" }, { status: 400 });
     return Response.json({ ok: true, ...(await OPS[body.op](env.CATALOG, body, iso)) });
   } catch (err) {

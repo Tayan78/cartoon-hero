@@ -1,4 +1,6 @@
 // Produktregistret: sök en modell, jämför priser per land, välj annonstitel och granska osäkra poster.
+import { openSuggestions, setupSuggestions } from "./forslag.js";
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -79,6 +81,7 @@ async function search(more = false) {
     current = null;
     $("pr-card").hidden = true;
     $("pr-review").hidden = true;
+    $("pr-suggest").hidden = true;
     $("pr-results").hidden = false;
   }
   if (q.length < 2) {
@@ -160,6 +163,7 @@ async function openCard(id, mine = ++turn) {
     msg("");
     $("pr-results").hidden = true;
     $("pr-review").hidden = true;
+    $("pr-suggest").hidden = true;
     $("pr-card").hidden = false;
     renderCard();
   } catch (err) {
@@ -214,6 +218,7 @@ async function openReview({ pid = null, more = false } = {}) {
     msg("");
     $("pr-results").hidden = true;
     $("pr-card").hidden = true;
+    $("pr-suggest").hidden = true;
     $("pr-review").hidden = false;
     renderReview();
   } catch (err) {
@@ -313,6 +318,14 @@ export function setupProduct(deps) {
     timer = setTimeout(search, 350);
   });
   $("pr-go-review").addEventListener("click", () => openReview());
+  setupSuggestions({ api: d.api, loadImages, range });
+  $("pr-go-suggest").addEventListener("click", () => {
+    turn++; // ett pågående svar får inte byta vy
+    for (const id of ["pr-results", "pr-card", "pr-review"]) $(id).hidden = true;
+    $("pr-suggest").hidden = false;
+    openSuggestions();
+    window.scrollTo(0, 0);
+  });
   $("pr-new-key").addEventListener("click", async () => {
     try {
       const r = await d.api({ op: "import_key" });
