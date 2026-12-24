@@ -18,6 +18,10 @@ IMAGE_BASE = "https://pub-d66eac2fc4f24009a9f776d9e035776b.r2.dev"
 name = "WATCHER"
 class_name = "Watcher"
 
+[[durable_objects.bindings]]
+name = "ANALYZER"
+class_name = "Analyzer"
+
 # Marknadsdatabasen. Tabellerna skapas av migrations/ (deploy-flödet kör dem).
 [[d1_databases]]
 binding = "DB"
@@ -47,6 +51,10 @@ bucket_name = "schleich-referens"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Watcher"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Analyzer"]
 
 # Varje minut: starta timern om den har stannat.
 [triggers]
