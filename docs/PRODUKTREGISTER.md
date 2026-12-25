@@ -149,3 +149,16 @@ kopplingar ligger kvar i `market_item_links`.
 ## Nästa steg
 
 - Låta verifierade butiksbilder ingå i appens bildsökning, när tillräckligt många är granskade för att mäta om den blir bättre.
+
+## Vilka bilder blir referenser i bildanalysen?
+
+`loadReferences` i `worker-bild/src/run.js` använder en bild bara när den säkert visar en enda känd figur:
+
+- Appens egna bilder (`figure_refs`): modellnumret måste finnas i katalogen, vara en figur och ha samma grupp i alla varianter.
+- Katalogens bilder: annonsposten måste vara kopplad till en artikel (`candidate` eller `verified`), bilden får inte höra
+  till flera artiklar eller vara spärrad, och posten får inte vara en del av ett set, merch eller presentkort.
+- Artikeln måste vara en figur. Set och tillbehör ger ingen grupp.
+
+En människa räknas som ryttare bara när artikelnamnet säger ryttare. Ryttare som sålts i set saknar egen artikel, så deras
+bilder går inte att koppla. Fler ryttarreferenser kräver därför egna artiklar eller en separat, granskad lista över
+bilder som visar en ensam ryttare.

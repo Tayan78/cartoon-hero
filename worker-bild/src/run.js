@@ -3,16 +3,13 @@
 import { combineImages } from "../../lib/lotvision.js";
 import { groupOfModel } from "../../worker/src/analysis.js";
 import { addUsage } from "../../worker/src/monitor.js";
-import { ANALYSIS_DAILY_ROWS, DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_SESSION_SECONDS } from "../../worker/src/limits.js";
+import { ANALYSIS_DAILY_ROWS, DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_MIN_SECONDS, IMAGE_SESSION_SECONDS } from "../../worker/src/limits.js";
 
 const HOUR = 3600_000;
 const WINDOW_MS = 48 * HOUR;
 const MAX_ATTEMPTS = 3;
 const RETRY_MS = [5 * 60_000, 30 * 60_000];
 const LEASE_MS = (IMAGE_SESSION_SECONDS + 60) * 1000;
-const BATCH = 5; // så många annonser startar en omgång direkt ...
-const BATCH_WAIT_MS = 20 * 60_000; // ... annars väntar den äldsta så här länge
-const MIN_SECONDS = 90; // kortare omgång än så hinner inte bli klar
 const JOB_SECONDS = 100; // det längsta en annons med tio bilder brukar ta
 const MANUAL_SECONDS = 25; // så mycket tid måste finnas kvar för en uppladdad bild
 const ROWS_PER_JOB = 7;
@@ -28,17 +25,14 @@ const all = async (db, sql, ...p) => (await db.prepare(sql).bind(...p).all()).re
 const one = async (db, sql, ...p) => (await all(db, sql, ...p))[0] ?? null;
 const DUE = "status IN ('vantar', 'pagar') AND next_at <= ?1";
 
-// Finns det något att göra, och är analysen på?
+// En annons som inte provats än får följa med innan dess egen väntan är slut, när containern ändå är igång.
+const TAKE = `(${DUE} OR (status = 'vantar' AND attempts = 0))`;
+
+// Har någon annons väntat så länge den får, och är analysen på? Då startar containern.
+// Hur länge avgörs när annonsen läggs i kön (imageClass i worker/src/analysis.js).
 export async function pending(env, now = Date.now()) {
   const on = await one(env.DB, "SELECT 1 AS x FROM analysis_settings WHERE id = 1 AND enabled = 1 AND vision = 1");
   return Boolean(on && (await one(env.DB, `SELECT 1 AS x FROM image_jobs WHERE ${DUE} LIMIT 1`, iso(now))));
-}
-
-// Varje start av containern kostar tid ur dygnstaket. Därför samlas annonserna i omgångar.
-export async function ready(env, now = Date.now()) {
-  if (!(await pending(env, now))) return false;
-  const r = await one(env.DB, `SELECT COUNT(*) AS n, MIN(updated_at) AS oldest FROM image_jobs WHERE ${DUE}`, iso(now));
-  return r.n >= BATCH || r.oldest <= iso(now - BATCH_WAIT_MS);
 }
 
 // ---------- Containertiden ----------
@@ -49,7 +43,7 @@ async function book(db, now, max) {
   const day = iso(now).slice(0, 10);
   const used = Number((await one(db, "SELECT count FROM usage WHERE day = ?1 AND api = 'bild_sek'", day))?.count ?? 0);
   const seconds = Math.min(IMAGE_SESSION_SECONDS, max - used);
-  if (seconds < MIN_SECONDS) return null;
+  if (seconds < IMAGE_MIN_SECONDS) return null;
   const r = await one(db, `INSERT INTO usage (day, api, count) VALUES (?1, 'bild_sek', ?2)
     ON CONFLICT(day, api) DO UPDATE SET count = usage.count + ?2 WHERE usage.count + ?2 <= ?3 RETURNING count`, day, seconds, max);
   return r && { day, seconds, used };
@@ -148,9 +142,10 @@ async function look(job, machine, { getImage, timeLeft, first }) {
 }
 
 // ---------- Kön ----------
+// Den som fick kortast väntan först (hela minuter mellan köad och senaste start), sedan nyast.
 const claim = (db, now) =>
   one(db, `UPDATE image_jobs SET status = 'pagar', attempts = attempts + 1, next_at = ?2, updated_at = ?1
-      WHERE (source, external_id) = (SELECT source, external_id FROM image_jobs WHERE ${DUE} AND attempts < ${MAX_ATTEMPTS} ORDER BY first_seen DESC LIMIT 1) RETURNING *`, iso(now), iso(now + LEASE_MS));
+      WHERE (source, external_id) = (SELECT source, external_id FROM image_jobs WHERE ${TAKE} AND attempts < ${MAX_ATTEMPTS} ORDER BY ROUND((julianday(next_at) - julianday(updated_at)) * 1440), first_seen DESC LIMIT 1) RETURNING *`, iso(now), iso(now + LEASE_MS));
 // Bildlänkarna töms när annonsen är färdig. Ändrades bilderna under tiden görs den om.
 const finish = (db, job, now, { status, next_at = job.next_at, error = null, result = null }) =>
   db.prepare("UPDATE image_jobs SET status = ?3, next_at = ?4, updated_at = ?5, error = ?6, result = ?7, urls = CASE WHEN ?3 = 'vantar' THEN urls END WHERE source = ?1 AND external_id = ?2 AND status = 'pagar' AND attempts = ?8 AND input_key = ?9")
@@ -201,6 +196,8 @@ export async function runImages(env, machine, { now = Date.now, getImage = fetch
       if (!references.length) throw new Error("Referenser saknas");
     } else await machine.start(booking.seconds);
     for (const rows of references) await machine.call("/refs", rows, 20_000);
+    // Kallstarten: tiden från bokning till att containern kan läsa en bild.
+    await addUsage(db, { bild_starter: 1, bild_start_sek: Math.ceil((now() - t0) / 1000) }, t0);
     manual?.setReady(true);
     for (;;) {
       await first();
@@ -218,7 +215,10 @@ export async function runImages(env, machine, { now = Date.now, getImage = fetch
       if (!job) return out;
       await addUsage(db, { bilder: 1, d1_rows: ROWS_PER_JOB, d1_rows_analys: ROWS_PER_JOB }, now());
       try {
-        await finish(db, job, now(), await look(job, machine, { getImage, timeLeft, first }));
+        const t = now();
+        const seen = await look(job, machine, { getImage, timeLeft, first });
+        if (seen.result) seen.result.seconds = Math.round((now() - t) / 1000);
+        await finish(db, job, now(), seen);
         out.done++;
       } catch (err) {
         out.failed++;

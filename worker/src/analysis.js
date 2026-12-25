@@ -6,8 +6,11 @@ import { percentile, shippingOf } from "../../lib/lots.js";
 import { classifyText } from "../../lib/lotscout.js";
 import { ANALYSIS_VERSION, evaluate, mayNotify, mergeValues, readCorrection, readLot, valuate } from "../../lib/lotvalue.js";
 import { VISION_VERSION, mergeVision } from "../../lib/lotvision.js";
+import { itemUrl } from "../../lib/external/contract.js";
+import { cardState } from "../../lib/cardstate.js";
+import { DEFAULT_RULES, interestEval, matchRules, readRules, realizedEval } from "../../lib/notifyrules.js";
 import { addUsage } from "./monitor.js";
-import { ANALYSIS_DAILY_JOBS, ANALYSIS_DAILY_ROWS, DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS } from "./limits.js";
+import { ANALYSIS_DAILY_JOBS, ANALYSIS_DAILY_ROWS, DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_MIN_SECONDS, IMAGE_WAIT_MS } from "./limits.js";
 import { soldAt } from "./soldat.js";
 
 const HOUR = 3600_000;
@@ -36,15 +39,27 @@ export async function kickAnalyzer(env) {
   }
 }
 
+// Säger till bildtjänsten att en brådskande annons väntar, i stället för att vänta på dess schema.
+async function wakeImages(env) {
+  let timer;
+  try {
+    if (env.VISION) await Promise.race([env.VISION.get(env.VISION.idFromName("main")).kick(), new Promise((ok) => (timer = setTimeout(ok, 3000)))]);
+  } catch {
+    // Bildtjänstens eget schema tar den inom en minut.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function settingsOf(db) {
   const r = await one(db, "SELECT * FROM analysis_settings WHERE id = 1");
-  return { enabled: Boolean(r?.enabled), vision: Boolean(r?.vision), values: mergeValues(JSON.parse(r?.data ?? "{}")), prices_day: r?.prices_day ?? null };
+  return { enabled: Boolean(r?.enabled), vision: Boolean(r?.vision), values: mergeValues(JSON.parse(r?.data ?? "{}")), rules: r?.rules ? JSON.parse(r.rules) : DEFAULT_RULES, prices_day: r?.prices_day ?? null };
 }
 
 async function usageToday(db, now) {
-  const rows = await all(db, "SELECT api, count FROM usage WHERE day = ?1 AND api IN ('d1_rows', 'd1_rows_analys', 'analys', 'bild_sek')", iso(now).slice(0, 10));
+  const rows = await all(db, "SELECT api, count FROM usage WHERE day = ?1 AND api IN ('d1_rows', 'd1_rows_analys', 'analys', 'bild_sek', 'bild_starter', 'bild_start_sek')", iso(now).slice(0, 10));
   const n = Object.fromEntries(rows.map((r) => [r.api, Number(r.count) || 0]));
-  return { jobs: n.analys ?? 0, image_seconds: n.bild_sek ?? 0, rows: n.d1_rows_analys ?? 0, total: n.d1_rows ?? 0 };
+  return { jobs: n.analys ?? 0, image_seconds: n.bild_sek ?? 0, image_starts: n.bild_starter ?? 0, image_start_seconds: n.bild_start_sek ?? 0, rows: n.d1_rows_analys ?? 0, total: n.d1_rows ?? 0 };
 }
 const rowsLeft = (env, u) => Math.min(ANALYSIS_DAILY_ROWS - u.rows, (Number(env.DAILY_WRITE_BUDGET) || DAILY_WRITE_BUDGET) - u.total);
 const countRows = (db, n, now) => addUsage(db, { d1_rows: n, d1_rows_analys: n }, now);
@@ -156,18 +171,35 @@ async function analyse(env, job, opts) {
   const ad = await gather(env, job, opts);
   if (!ad) return null;
   const { model_numbers, ...lot } = readLot(ad);
-  if (opts.vision) await queueImages(env.DB, job, ad.images, opts.now);
-  return { version: ANALYSIS_VERSION, ...lot, models: await modelGroups(env, model_numbers), shipping_ore: ad.shipping_ore, pickup_only: ad.pickup_only, images: ad.images.length };
+  const urgent = opts.vision && (await queueImages(env.DB, job, ad.images, lot.counts, opts.now));
+  const result = { version: ANALYSIS_VERSION, ...lot, models: await modelGroups(env, model_numbers), shipping_ore: ad.shipping_ore, pickup_only: ad.pickup_only, images: ad.images.length };
+  return { result, urgent };
 }
 
+// Hur bråttom är det med bilderna? Fast pris och ett tydligt parti kan säljas när som helst: direkt.
+// En ren auktion med mer än ett dygn kvar hinner vänta. Resten börjar inom tre minuter.
+export function imageClass({ source, tier, origin, b_group, buy_now, end_at, counts }, now) {
+  const several = ["horses", "foals", "riders"].reduce((s, k) => s + (counts?.[k] ?? 0), 0) >= 3;
+  if (source !== "tradera") return tier === "granska_forst" || origin === "manual" || several ? "direkt" : "normal";
+  if (buy_now > 0) return b_group === "parti" || several ? "direkt" : "normal";
+  return Date.parse(end_at) - now > 24 * HOUR ? "lag" : "normal";
+}
+const CLASS_COLS = "e.tier, e.origin, h.b_group, h.buy_now, h.end_at";
+const classJoin = (j) => `LEFT JOIN scout_hits h ON ${j}.source = 'tradera' AND h.id = CAST(${j}.external_id AS INTEGER)
+      LEFT JOIN scout_external e ON ${j}.source = e.source AND ${j}.external_id = e.external_id`;
+
 // Lämnar bilderna till bildtjänsten (worker-bild/). Samma bilder analyseras aldrig två gånger.
-async function queueImages(db, job, images, now) {
-  if (!images.length) return;
+// next_at är senaste start: då väcks containern. Är den redan igång tas annonsen tidigare. Svarar om det är bråttom.
+async function queueImages(db, job, images, counts, now) {
+  if (!images.length) return false;
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(images.join("\n")));
   const key = `${VISION_VERSION}|${[...new Uint8Array(hash)].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("")}`;
-  await db.prepare(`INSERT INTO image_jobs (source, external_id, first_seen, status, input_key, urls, next_at, updated_at) VALUES (?1, ?2, ?3, 'vantar', ?4, ?5, ?6, ?6)
+  const ad = await one(db, `SELECT ${CLASS_COLS} FROM analysis_jobs j ${classJoin("j")} WHERE j.source = ?1 AND j.external_id = ?2`, job.source, job.external_id);
+  const kind = imageClass({ ...ad, source: job.source, counts }, now);
+  const added = await one(db, `INSERT INTO image_jobs (source, external_id, first_seen, status, input_key, urls, updated_at, next_at) VALUES (?1, ?2, ?3, 'vantar', ?4, ?5, ?6, ?7)
     ON CONFLICT(source, external_id) DO UPDATE SET status = 'vantar', input_key = excluded.input_key, urls = excluded.urls, attempts = 0, next_at = excluded.next_at, updated_at = excluded.updated_at, error = NULL, result = NULL
-    WHERE image_jobs.input_key <> excluded.input_key`).bind(job.source, job.external_id, job.first_seen, key, JSON.stringify(images), iso(now)).run();
+    WHERE image_jobs.input_key <> excluded.input_key RETURNING 1 AS x`, job.source, job.external_id, job.first_seen, key, JSON.stringify(images), iso(now), iso(now + IMAGE_WAIT_MS[kind]));
+  return Boolean(added) && kind === "direkt";
 }
 
 // ---------- En omgång ----------
@@ -206,8 +238,9 @@ export async function runQueue(env, { now = Date.now, get, maxMs = 25_000 } = {}
       continue;
     }
     try {
-      const result = await analyse(env, job, { get, now: t, vision: set.vision });
-      await finish(db, job, now(), result ? { status: "klar", result, run: 1 } : { status: "borta" });
+      const seen = await analyse(env, job, { get, now: t, vision: set.vision });
+      await finish(db, job, now(), seen ? { status: "klar", result: seen.result, run: 1 } : { status: "borta" });
+      if (seen?.urgent) await wakeImages(env);
       out.done++;
     } catch (err) {
       out.failed++;
@@ -281,7 +314,7 @@ const adOf = (j) => {
 // Räknar kalkylen för utvalda jobb: texten, bilden, annonsens pris, schabloner och modellpriser.
 // Systemets egen bedömning. Din rättelse följer med bredvid (mine) och ändrar den aldrig.
 async function valued(db, values, where, ...p) {
-  const rows = await all(db, `SELECT j.*, i.status AS image_status, i.result AS image_result, h.price, h.price_kind, h.buy_now, e.data, c.counts AS my_counts, c.created_at AS my_at
+  const rows = await all(db, `SELECT j.*, i.status AS image_status, i.next_at AS image_next, i.result AS image_result, h.price, h.price_kind, h.buy_now, e.data, c.counts AS my_counts, c.created_at AS my_at
       FROM (SELECT j.* FROM analysis_jobs j ${where}) j
       LEFT JOIN image_jobs i ON i.source = j.source AND i.external_id = j.external_id
       LEFT JOIN scout_hits h ON j.source = 'tradera' AND h.id = CAST(j.external_id AS INTEGER)
@@ -316,23 +349,54 @@ const keyParts = (key) => {
   if (!source) throw new Error("Annonsen saknas");
   return { source, id };
 };
-export async function calcFor(env, keys) {
+// Är dygnets tak nått? Medan en annons läses är en hel omgång bokad, så då syns inte taket säkert.
+async function cappedNow(env, now) {
+  const [u, busy] = await Promise.all([usageToday(env.DB, now), one(env.DB, "SELECT 1 AS x FROM image_jobs WHERE status = 'pagar' AND next_at > ?1 LIMIT 1", iso(now))]);
+  const rows = rowsLeft(env, u) <= ROWS_PER_JOB;
+  return { text: rows || u.jobs >= ANALYSIS_DAILY_JOBS, image: rows || (!busy && IMAGE_DAILY_SECONDS - IMAGE_MANUAL_RESERVE - u.image_seconds < IMAGE_MIN_SECONDS) };
+}
+
+export async function calcFor(env, keys, now = Date.now()) {
   const db = env.DB;
-  const { values } = await settingsOf(db);
+  const [{ values, vision, rules }, capped] = await Promise.all([settingsOf(db), cappedNow(env, now)]);
   const list = JSON.stringify(keys.map(keyParts));
   const scope = "JOIN json_each(?1) k ON j.source = json_extract(k.value, '$.source') AND j.external_id = json_extract(k.value, '$.id')";
   const waiting = await all(db, `SELECT j.source, j.external_id, j.status FROM analysis_jobs j ${scope} WHERE j.result IS NULL`, list);
-  const out = Object.fromEntries(waiting.map((j) => [`${j.source}:${j.external_id}`, { waiting: ["vantar", "pagar"].includes(j.status), estimate: null }]));
+  const out = Object.fromEntries(waiting.map((j) => [`${j.source}:${j.external_id}`, { waiting: ["vantar", "pagar"].includes(j.status), estimate: null, ...cardState({ text: j.status, capped }) }]));
+  const of = (rows, f) => Object.fromEntries(rows.map((r) => [`${r.source}:${r.external_id}`, f(r)]));
+  const trial = of(await all(db, `SELECT j.source, j.external_id, j.data FROM analysis_forecasts j ${scope}`, list), (r) => matchRules(JSON.parse(r.data), rules).hits);
+  const wish = of(await all(db, `SELECT j.source, j.external_id, j.interest FROM analysis_interest j ${scope} WHERE j.id = (SELECT MAX(x.id) FROM analysis_interest x WHERE x.source = j.source AND x.external_id = j.external_id)`, list), (r) => r.interest);
   for (const { job: j, estimate, mine } of await valued(db, values, `${scope} WHERE j.result IS NOT NULL`, list)) {
     const shown = mine?.estimate ?? estimate;
     const level = mine ? "manuell" : j.result.level;
     out[`${j.source}:${j.external_id}`] = {
+      ...stateOf(j, { estimate: shown, level, corrected: Boolean(mine), vision, capped }, now), trial: trial[`${j.source}:${j.external_id}`] ?? null, interest: wish[`${j.source}:${j.external_id}`] ?? null,
       waiting: ["vantar", "pagar"].includes(j.image_status), estimate: shown, level, notify_ok: mayNotify(shown, level),
       counts: mine ? mine.counts : j.result.counts, count_source: j.result.count_source, images: j.image ? { read: j.image.images_read, of: j.image.images } : null,
       corrected_at: mine?.at ?? null, agent: mine ? { counts: j.result.counts, level: j.result.level, profit_ore: estimate.profit_ore ?? null } : null,
     };
   }
   return out;
+}
+
+const stateOf = (j, x, now) => cardState({ text: "klar", image: j.image_status, image_active: j.image_next > iso(now), ...x });
+
+// Din köpbedömning till dagens pris, som en ny rad i loggen bredvid systemets bedömning just då.
+// Den säger vad du vill, inte vad affären gav: utfallet mäts för sig på inköp och försäljningar.
+async function setInterest(env, { key, interest }, now) {
+  const db = env.DB;
+  if (![null, "ja", "nej", "kanske"].includes(interest)) throw new Error("Bedömningen ska vara ja, nej eller kanske");
+  const { source, id } = keyParts(key);
+  const { values, vision } = await settingsOf(db);
+  const capped = await cappedNow(env, now);
+  const [v] = await valued(db, values, "WHERE j.source = ?1 AND j.external_id = ?2 AND j.result IS NOT NULL", source, id);
+  if (!v) throw new Error("Annonsen är inte analyserad än");
+  const { job: j, ad, estimate } = v;
+  const { status, profit_ore = null, roi_percent = null, preliminary = false } = estimate;
+  const agent = { version: VERSION, ...stateOf(j, { estimate, level: j.result.level, vision, capped }, now), level: j.result.level, price_ore: ad.price_ore, estimate: { status, profit_ore, roi_percent, preliminary } };
+  await db.prepare("INSERT INTO analysis_interest (source, external_id, created_at, interest, agent) VALUES (?1, ?2, ?3, ?4, ?5)").bind(source, id, iso(now), interest, JSON.stringify(agent)).run();
+  await countRows(db, 2, now);
+  return { calc: (await calcFor(env, [key], now))[key] };
 }
 
 // Sparar dina antal som en ny rad i loggen, bredvid vad systemet sade just då. counts = null ångrar.
@@ -349,7 +413,7 @@ async function correct(env, { key, counts }, now) {
   await db.prepare("INSERT INTO analysis_corrections (source, external_id, created_at, counts, profit_ore, agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
     .bind(source, id, iso(now), mine && JSON.stringify(mine), profit ?? null, JSON.stringify(agent)).run();
   await countRows(db, 3, now);
-  return { calc: (await calcFor(env, [key]))[key] };
+  return { calc: (await calcFor(env, [key], now))[key] };
 }
 
 // Mätningen: din senaste rättelse eller bekräftelse per annons mot systemets bedömning.
@@ -402,9 +466,54 @@ export async function forecasts(env, { limit = 100, bought = false } = {}) {
   return rows.map(({ data, purchase_id, total_cost, item_count, items, sold, sold_kr, ...f }) => ({ ...f, ...JSON.parse(data), outcome: purchase_id ? { purchase_id, total_cost, item_count, items, sold, sold_kr } : null }));
 }
 
+// ---------- Köpnotiser i provläge ----------
+const linkOf = (source, id) => (source === "tradera" ? `https://www.tradera.com/item/${id}` : itemUrl(source, id));
+// Vilka annonser hade gett en notis med dagens gränser? Räknas på den sparade ursprungsvärderingen, som är det
+// systemet visste när notisen skulle ha gått. Inget skickas.
+const TRIAL_DAYS = 30;
+export async function trialNotices(env, now = Date.now()) {
+  const db = env.DB;
+  const { rules } = await settingsOf(db);
+  const rows = await all(db, `SELECT f.source, f.external_id, f.first_seen, f.created_at, f.profit_ore, f.roi_percent, f.data, e.title FROM analysis_forecasts f
+      LEFT JOIN scout_external e ON e.source = f.source AND e.external_id = f.external_id WHERE f.first_seen >= ?1 ORDER BY f.created_at DESC LIMIT 3000`, iso(now - TRIAL_DAYS * 24 * HOUR));
+  const blocked = {};
+  const hits = [];
+  for (const r of rows) {
+    const f = JSON.parse(r.data);
+    const m = matchRules(f, rules);
+    if (m.blocked) blocked[m.blocked] = (blocked[m.blocked] ?? 0) + 1;
+    else hits.push({ key: `${r.source}:${r.external_id}`, source: r.source, url: linkOf(r.source, r.external_id), title: r.title ?? null, first_seen: r.first_seen, at: r.created_at, price_ore: f.ad.price_ore, profit_ore: r.profit_ore, roi_percent: r.roi_percent, level: f.level, rules: m.hits });
+  }
+  return { rules, days: TRIAL_DAYS, valued: rows.length, count: hits.length, hits: hits.slice(0, 50), blocked };
+}
+
+// Köpbedömningen mot systemet, de missade affärerna och, för sig, det verkliga utfallet.
+export async function purchaseEval(env) {
+  const db = env.DB;
+  const { rules } = await settingsOf(db);
+  const rows = (await all(db, `SELECT i.source, i.external_id, i.created_at, i.interest, i.agent, e.title FROM analysis_interest i
+      LEFT JOIN scout_external e ON e.source = i.source AND e.external_id = i.external_id
+     WHERE i.id IN (SELECT MAX(id) FROM analysis_interest GROUP BY source, external_id) AND i.interest IS NOT NULL ORDER BY i.id DESC`)).map((r) => ({ ...r, agent: JSON.parse(r.agent) }));
+  const missed = rows.filter((r) => r.interest === "ja").map((r) => ({ r, m: matchRules(r.agent, rules) })).filter(({ m }) => m.blocked);
+  return {
+    interest: interestEval(rows, rules),
+    missed: missed.slice(0, 50).map(({ r, m }) => ({ key: `${r.source}:${r.external_id}`, source: r.source, url: linkOf(r.source, r.external_id), title: r.title ?? null, price_ore: r.agent.price_ore, profit_ore: r.agent.estimate.profit_ore, state: r.agent.state, blocked: m.blocked })),
+    realized: realizedEval(await forecasts(env, { limit: 500, bought: true }), rules),
+  };
+}
+
+// Svarstiden från att annonsen upptäcktes till att bilden var läst, det senaste dygnet, per prioritet.
+async function imageAnswers(db, now) {
+  const rows = await all(db, `SELECT i.source, i.first_seen, i.updated_at, json_extract(a.result, '$.counts') AS counts, ${CLASS_COLS} FROM image_jobs i
+      LEFT JOIN analysis_jobs a ON a.source = i.source AND a.external_id = i.external_id ${classJoin("i")} WHERE i.status = 'klar' AND i.updated_at >= ?1`, iso(now - 24 * HOUR));
+  const by = {};
+  for (const r of rows) (by[imageClass({ ...r, counts: JSON.parse(r.counts ?? "null") }, Date.parse(r.first_seen))] ??= []).push((Date.parse(r.updated_at) - Date.parse(r.first_seen)) / 1000);
+  return Object.fromEntries(Object.entries(by).map(([k, s]) => [k, { n: s.sort((a, b) => a - b).length, median: Math.round(percentile(s, 0.5)), p90: Math.round(percentile(s, 0.9)) }]));
+}
+
 export async function analysisStatus(env, now = Date.now()) {
   const db = env.DB;
-  const [set, today, jobs, prices, last, recent, images, saved] = await Promise.all([
+  const [set, today, jobs, prices, last, recent, images, saved, answers] = await Promise.all([
     settingsOf(db),
     usageToday(db, now),
     all(db, "SELECT status, COUNT(*) AS n FROM analysis_jobs WHERE first_seen >= ?1 GROUP BY status", iso(now - WINDOW_MS)),
@@ -413,11 +522,12 @@ export async function analysisStatus(env, now = Date.now()) {
     estimates(env, { limit: 200 }),
     all(db, "SELECT status, COUNT(*) AS n, MAX(error) AS error FROM image_jobs WHERE first_seen >= ?1 GROUP BY status", iso(now - WINDOW_MS)),
     one(db, "SELECT COUNT(*) AS n FROM analysis_forecasts"),
+    imageAnswers(db, now),
   ]);
   const since = iso(now - WINDOW_MS);
   const mine = recent.filter((r) => r.first_seen >= since);
   return {
-    vision: { enabled: set.vision, jobs: Object.fromEntries(images.map((r) => [r.status, r.n])), error: images.find((r) => r.error)?.error ?? null, seconds: today.image_seconds, max_seconds: IMAGE_DAILY_SECONDS },
+    vision: { enabled: set.vision, jobs: Object.fromEntries(images.map((r) => [r.status, r.n])), error: images.find((r) => r.error)?.error ?? null, seconds: today.image_seconds, max_seconds: IMAGE_DAILY_SECONDS, starts: today.image_starts, start_seconds: today.image_start_seconds, answers },
     forecasts: saved.n,
     enabled: set.enabled, values: set.values, jobs: Object.fromEntries(jobs.map((r) => [r.status, r.n])),
     calculated: mine.filter((r) => r.estimate.status === "klar").length, no_count: mine.filter((r) => r.estimate.status === "antal_saknas").length,
@@ -425,11 +535,12 @@ export async function analysisStatus(env, now = Date.now()) {
   };
 }
 
-async function save(env, { enabled, vision, values }, now) {
-  if (enabled == null && vision == null && values == null) throw new Error("Inget att ändra");
+async function save(env, { enabled, vision, values, rules }, now) {
+  if (enabled == null && vision == null && values == null && rules == null) throw new Error("Inget att ändra");
   if (enabled != null && typeof enabled !== "boolean") throw new Error("enabled ska vara sant eller falskt");
   if (vision != null && typeof vision !== "boolean") throw new Error("vision ska vara sant eller falskt");
   const db = env.DB;
+  if (rules != null) await db.prepare("UPDATE analysis_settings SET rules = ?1, updated_at = ?2 WHERE id = 1").bind(JSON.stringify(readRules(rules)), iso(now)).run();
   if (vision != null) await db.prepare("UPDATE analysis_settings SET vision = ?1, updated_at = ?2 WHERE id = 1").bind(vision ? 1 : 0, iso(now)).run();
   if (values != null) {
     const next = mergeValues((await settingsOf(db)).values, values);
@@ -443,7 +554,9 @@ export async function analysis(env, body, now = Date.now()) {
   if (body.op === "analysis_save") return save(env, body, now);
   if (body.op === "analysis_forecasts") return { rows: await forecasts(env, body) };
   if (body.op === "analysis_correct") return correct(env, body, now);
-  if (body.op === "analysis_eval") return { evaluation: await evaluation(env) };
+  if (body.op === "analysis_interest") return setInterest(env, body, now);
+  if (body.op === "analysis_notify") return { trial: await trialNotices(env, now) };
+  if (body.op === "analysis_eval") return { evaluation: await evaluation(env), purchase: await purchaseEval(env) };
   if (body.op === "analysis_list") return { rows: await estimates(env, body) };
   return { analysis: await analysisStatus(env, now) };
 }

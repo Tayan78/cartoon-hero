@@ -20,7 +20,7 @@ import { purchases } from "../worker/src/purchases.js";
 import { books } from "../worker/src/books.js";
 import { pricestep } from "../worker/src/pricestep.js";
 import { vinted } from "../worker/src/vinted.js";
-import { analysisStatus, runQueue } from "../worker/src/analysis.js";
+import { saveForecasts, analysisStatus, runQueue } from "../worker/src/analysis.js";
 import { recordPage, scout } from "../worker/src/scout.js";
 import { externalStatus, ingest } from "../worker/src/external.js";
 import { dashboard } from "../worker/src/monitor.js";
@@ -1173,6 +1173,31 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (!(await calc.locator("table").isVisible()) || !/Hästar: 4 st/.test(await calc.textContent())) fail("kortet räknades inte om");
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("kalkylen ger vågrät rullning");
   if (process.env.SHOT_SC) await calc.screenshot({ path: process.env.SHOT_SC.replace(".png", "-kalkyl.png"), style: SHOT_STYLE });
+  // Status, köpbedömning och provläget.
+  if (!/Färdig värdering/.test(await calc.locator("summary").textContent())) fail(`statusen saknas: ${await calc.locator("summary").textContent()}`);
+  const buy = pg.locator(`.sc-row[data-key="${cKey}"] .sc-buy`);
+  await buy.locator('[data-want="ja"]').click();
+  await pg.waitForFunction((k) => document.querySelector(`.sc-row[data-key="${k}"] [data-want="ja"]`)?.getAttribute("aria-pressed") === "true", cKey, { timeout: 5000 }).catch(() => fail("köpbedömningen sparades inte"));
+  if (process.env.SHOT_SC) await pg.locator(`.sc-row[data-key="${cKey}"]`).screenshot({ path: process.env.SHOT_SC.replace(".png", "-kort.png"), style: SHOT_STYLE });
+  // En värdering med vinst till fast pris, så att provläget får en träff. Annonsens pris återställs direkt.
+  const cheap = (price) => SC_ENV.DB.sqlite.prepare("UPDATE scout_hits SET price = ?1, buy_now = ?1 WHERE id = 900000002").run(price);
+  cheap(150);
+  await saveForecasts(SC_ENV);
+  cheap(450);
+  await pg.click("#sc-trial-fold summary");
+  await pg.waitForSelector("#sc-rules");
+  if (!/Hade gett en notis: \d+ av [1-9]/.test(await pg.textContent("#sc-trial"))) fail(`provläget saknar siffror: ${await pg.textContent("#sc-trial")}`);
+  await pg.locator('#sc-rules [name="min_profit"]').first().fill("");
+  await pg.click("#sc-rules [type=submit]");
+  await pg.waitForFunction(() => /sparades inte/.test(document.querySelector("#sc-rules [role=status]").textContent), null, { timeout: 5000 }).catch(() => fail("en tom gräns stoppas inte"));
+  await pg.locator('#sc-rules [name="min_profit"]').first().fill("1");
+  await pg.locator('#sc-rules [name="min_roi"]').first().fill("1");
+  await pg.click("#sc-rules [type=submit]");
+  await pg.waitForFunction(() => /Sparat/.test(document.querySelector("#sc-rules [role=status]")?.textContent), null, { timeout: 5000 }).catch(() => fail("gränserna gick inte att spara"));
+  if (!/Regel: Bra vinst/.test(await pg.textContent("#sc-trial"))) fail(`provläget visar inte regeln: ${await pg.textContent("#sc-trial")}`);
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("provläget ger vågrät rullning");
+  if (process.env.SHOT_SC) await pg.locator("#sc-trial-fold").screenshot({ path: process.env.SHOT_SC.replace(".png", "-prov.png"), style: SHOT_STYLE });
+  await pg.click("#sc-trial-fold summary");
   // Äldst först och uppföljningen.
   await pg.click('#sc-order [data-order="oldest"]');
   await pg.waitForTimeout(300);
@@ -1183,6 +1208,8 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   const fol = await pg.textContent("#sc-follow");
   if (!/Möjligt missade sökresultat/.test(fol) || !/Relevanta enligt dig/.test(fol) || !/Auktion/.test(fol)) fail(`uppföljningen saknar siffror: ${fol}`);
   if (!/träffsäkerhet: 1 av minst 100/.test(fol)) fail(`mätningen saknas: ${fol}`);
+  if (!/Din köpbedömning: 1 av minst 100/.test(fol) || !/Verkligt utfall/.test(fol)) fail(`köpbedömningen saknas i uppföljningen: ${fol}`);
+  if (process.env.SHOT_SC) await pg.locator("#sc-follow-fold").screenshot({ path: process.env.SHOT_SC.replace(".png", "-folj.png"), style: SHOT_STYLE });
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Partiförsöket ger vågrät rullning i 390 px");
   if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-markt.png"), fullPage: true, style: SHOT_STYLE });
 

@@ -3133,8 +3133,10 @@ function externalCards(ext) {
 
 // Drift: analyskön och schablonerna till Inköparens kalkyl (docs/ANALYSKO.md).
 const AN_FIELDS = [["horse", "Häst, kr"], ["rider", "Ryttare, kr"], ["person", "Övrig människa, kr"], ["foal", "Föl, kr"], ["unknown", "Okänd figur, kr"], ["accessory", "Tillbehör, kr"], ["shipping", "Okänd frakt, kr"], ["sale_fee_percent", "Försäljningsavgift, %"], ["risk_percent", "Riskreserv, %"], ["buyer_fee_percent", "Okänt köparskydd, %"], ["model_min_sales", "Minst antal sålda för modellpris"]];
-const visionNote = ({ enabled, jobs: j, seconds, max_seconds, error }) =>
-  !enabled ? "bildanalysen avstängd" : `bilder: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel, ${nf(Math.round(seconds / 60))} av ${nf(Math.round(max_seconds / 60))} min i dag${seconds > max_seconds - 90 ? " (⚠️ vilar till i morgon)" : ""}${error && j.fel ? ` (${error})` : ""}`;
+const CLASS_TEXT = { direkt: "direkt", normal: "övriga", lag: "auktioner" };
+const span = (s) => (s < 90 ? `${nf(s)} s` : `${nf(Math.round(s / 60))} min`);
+const visionNote = ({ enabled, jobs: j, seconds, max_seconds, error, starts, start_seconds, answers }) =>
+  !enabled ? "bildanalysen avstängd" : `bilder: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel, ${nf(Math.round(seconds / 60))} av ${nf(Math.round(max_seconds / 60))} min i dag${seconds > max_seconds - 90 ? " (⚠️ vilar till i morgon)" : ""}${error && j.fel ? ` (${error})` : ""}${starts ? ` · ${nf(starts)} starter, ${nf(Math.round(start_seconds / starts))} s per start` : ""}${Object.keys(answers ?? {}).length ? ` · svarstid senaste dygnet (median): ${Object.entries(CLASS_TEXT).filter(([k]) => answers[k]).map(([k, t]) => `${t} ${span(answers[k].median)}`).join(", ")}` : ""}`;
 function analysisCard(a) {
   if (!a) return [];
   const el = (tag, props) => Object.assign(document.createElement(tag), props);

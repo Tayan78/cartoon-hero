@@ -144,7 +144,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 }
 
 // ---------- Data-API (/data/scout) ----------
-export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts", "analysis_correct", "analysis_eval", "quick_open", "quick_start", "quick_image", "quick_status", "quick_save", "quick_photo", "quick_photos", "quick_buy", "quick_get", "quick_list", "quick_delete"];
+export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts", "analysis_correct", "analysis_eval", "analysis_interest", "analysis_notify", "quick_open", "quick_start", "quick_image", "quick_status", "quick_save", "quick_photo", "quick_photos", "quick_buy", "quick_get", "quick_list", "quick_delete"];
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
 // de nya namnen tas emot som alias.
@@ -241,7 +241,7 @@ async function scoutV2(env, body, op, now) {
   const rows = all.slice(0, limit);
   const last = rows.at(-1);
   // Går kalkylen inte att läsa visas annonserna ändå.
-  const calc = await calcFor(env, rows.map((r) => r.key)).catch((err) => (console.error("kalkylen", String(err?.message ?? err)), {}));
+  const calc = await calcFor(env, rows.map((r) => r.key), now).catch((err) => (console.error("kalkylen", String(err?.message ?? err)), {}));
   return {
     enabled: scoutEnabled(env), order: oldest ? "oldest" : "newest", total: t.total + e.total, rows: rows.map((r) => ({ ...r, calc: calc[r.key] ?? null })), external_error,
     next: all.length > limit && last ? { first_seen: last.first_seen, source: last.source, id: id(last) } : null,

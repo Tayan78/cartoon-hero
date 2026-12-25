@@ -127,18 +127,22 @@ export const LEVEL_WHY = { hog: "text och bild säger samma sak", medel: "antale
 const FROM_TEXT = { text: "annonstexten", bild: "bilden", modellnummer: "modellnumren i texten" };
 const LINE_TEXT = { horse: "Hästar", foal: "Föl", rider: "Ryttare", person: "Övriga människor", unknown: "Okända figurer", accessory: "Tillbehör", extra: "Eget värde" };
 const FIELDS = [["horses", "Hästar"], ["foals", "Föl"], ["riders", "Ryttare"], ["people", "Övriga människor"]];
-const NO_CALC = { antal_saknas: "Ingen kalkyl: inga hästar, föl eller ryttare hittade", pris_saknas: "Ingen kalkyl: pris saknas", prisgrund_oklar: "Ingen kalkyl: oklart om priset gäller hela partiet" };
+// Statusen räknas ut på servern (lib/cardstate.js). Här finns bara orden.
+const STATE_TEXT = { vantar: "Väntar på bildanalys", pagar: "Bildanalys pågår", inga: "Inga hästar eller ryttare identifierade", otillrackligt: "Otillräckligt underlag", granska: "Kräver manuell granskning", klar: "Färdig värdering", dygnstak: "Dygnstak uppnått" };
+const WHY_TEXT = { pris_saknas: "pris saknas", prisgrund_oklar: "oklart om priset gäller hela partiet", bild_saknas: "antalet framgår inte och ingen bild är läst", bild_olasbar: "bilden gick inte att läsa", analysen_misslyckades: "annonsen gick inte att analysera" };
+const BLOCKED_TEXT = { ingen_kalkyl: "ingen kalkyl", ingen_vinst: "ingen vinst", bud: "priset är ett bud", lag_sakerhet: "låg säkerhet", under_gransen: "under gränserna" };
+const RULE_LEVEL = { medel: "Medel eller hög", hog: "Bara hög" };
 const openCalc = new Set(); // utfällda kalkyler
 export const ore = (n) => kr(n / 100).replace("-", "−");
 const countList = (c) => FIELDS.filter(([k]) => c?.[k] > 0).map(([k, t]) => `${c[k]} ${t.toLowerCase()}`).join(", ") || "inga";
 
 function calcHead(c) {
   const e = c.estimate;
-  if (!e) return `<span class="muted">${c.waiting ? "Räknar på annonsen…" : "Annonsen gick inte att räkna på"}</span>`;
-  const wait = c.waiting ? ` <span class="muted">(bilden är inte läst än)</span>` : "";
-  if (e.status !== "klar") return `<span class="muted">${NO_CALC[e.status] ?? "Ingen kalkyl"}</span>${wait}`;
+  const why = WHY_TEXT[c.why] ?? (c.state === "dygnstak" ? "fortsätter i natt" : "");
+  const state = `<span class="sc-state s-${esc(c.state)}">${STATE_TEXT[c.state] ?? "Ingen kalkyl"}${why ? `: ${why}` : ""}</span>`;
+  if (e?.status !== "klar") return state;
   const sure = c.level !== "lag";
-  return `<b class="sc-profit${sure && !e.preliminary ? (e.profit_ore > 0 ? " plus" : " minus") : ""}">${e.profit_ore > 0 ? "+" : ""}${ore(e.profit_ore)}</b> <span>ROI ${String(e.roi_percent).replace("-", "−")} %</span>${sure ? "" : ` <span class="sc-control">Osäkert</span>`}${e.preliminary ? ` <span class="muted">vid nuvarande bud</span>` : ""}${wait}`;
+  return `<b class="sc-profit${sure && !e.preliminary ? (e.profit_ore > 0 ? " plus" : " minus") : ""}">${e.profit_ore > 0 ? "+" : ""}${ore(e.profit_ore)}</b> <span>ROI ${String(e.roi_percent).replace("-", "−")} %</span>${e.preliminary ? ` <span class="muted">vid nuvarande bud</span>` : ""} ${state}`;
 }
 
 export function calcRows(e) {
@@ -168,6 +172,7 @@ function calcHtml(r) {
   return `<details class="sc-calc" ${open ? "open" : ""}><summary>${calcHead(c)}</summary>
     ${c.level ? `<p><b>Säkerhet:</b> ${LEVEL_TEXT[c.level]} <span class="muted">(${LEVEL_WHY[c.level]})</span></p>` : ""}
     ${c.agent ? `<p><b>Systemet sa:</b> ${esc(countList(c.agent.counts))}${c.agent.profit_ore != null ? `, vinst ${ore(c.agent.profit_ore)}` : ""}</p>` : from ? `<p class="muted">Antalet kommer från ${esc(from)}.</p>` : ""}
+    ${c.trial?.length ? `<p><b>Provläge:</b> hade gett en notis enligt ${esc(c.trial.join(" och "))}. Inget skickas.</p>` : ""}
     ${c.estimate?.status === "klar" ? calcRows(c.estimate) : ""}
     ${c.estimate ? `<form class="sc-fix" novalidate>
       <p><b>Rätt antal</b> <span class="muted">Din rättelse sparas och används för att mäta systemet.</span></p>
@@ -176,6 +181,25 @@ function calcHtml(r) {
       <p class="hint" role="status"></p>
     </form>` : ""}
   </details>`;
+}
+
+// Din köpbedömning till dagens pris. Den påverkar inte kalkylen, den mäter vad systemet missar.
+const BUY_TEXT = { ja: "Ja", kanske: "Kanske", nej: "Nej" };
+const buyHtml = (r) => !r.calc?.estimate ? "" : `<div class="sc-buy"><p class="sc-q">Köpintressant till dagens pris?</p><div class="sc-labels" role="group" aria-label="Köpintressant till dagens pris?">
+      ${Object.entries(BUY_TEXT).map(([k, t]) => `<button type="button" class="chip${r.calc.interest === k ? " on" : ""}" data-want="${k}" aria-pressed="${r.calc.interest === k}">${t}</button>`).join("")}
+    </div><p class="hint" role="status"></p></div>`;
+async function saveBuy(key, box, picked) {
+  const buttons = [...box.querySelectorAll("button")];
+  buttons.forEach((b) => (b.disabled = true));
+  try {
+    const old = rows.find((x) => x.key === key)?.calc?.interest;
+    const r = await d.api({ op: "analysis_interest", v: 2, key, interest: old === picked ? null : picked });
+    rows = rows.map((x) => (x.key === key ? { ...x, calc: r.calc } : x));
+    if (box.isConnected) box.outerHTML = buyHtml(rows.find((x) => x.key === key));
+  } catch (err) {
+    box.querySelector("[role=status]").textContent = `Bedömningen sparades inte: ${err.message}`;
+    buttons.forEach((b) => (b.disabled = false));
+  }
 }
 
 async function saveCounts(key, form, counts) {
@@ -227,7 +251,7 @@ function externalHtml(r) {
       <p class="sc-title sc-ext-title">${r.title ? esc(r.title_sv ?? r.title) : `<span class="muted">Rubriken är borttagen efter lång tid.</span>`}${originalText(r)}</p>
     </div>
     <p class="sc-price"><b>${esc(r.price_text)}</b>${r.cost_text ? ` <span class="muted">${esc(r.cost_text)}</span>` : ""}</p>
-    ${calcHtml(r)}
+    ${calcHtml(r)}${buyHtml(r)}
     ${modelBox(r.title)}
     <p class="sc-open"><a href="${esc(r.url)}" target="_blank" rel="noopener">Öppna på ${esc(r.source_name)}</a></p>
     ${r.label ? "" : labelButtons(EXTERNAL_LABELS)}
@@ -257,7 +281,7 @@ function rowHtml(r) {
     </div>
     <div class="sc-preview">${previewHtml(r)}</div>
     <p class="sc-price">${priceLine(r)}</p>
-    ${calcHtml(r)}
+    ${calcHtml(r)}${buyHtml(r)}
     ${r.label ? "" : labelButtons(LABEL_TEXT)}
     ${verdict(r)}
   </li>`;
@@ -363,19 +387,77 @@ export function evalHtml(e, { what = "annonser", id = "sc-eval" } = {}) {
     <p class="hint">Mål: nästan rätt i minst 85 % och för hög vinst i högst 10 %. Nästan rätt är hästar och föl på en när, eller 10 %. För hög vinst är mer än en häst för mycket.</p></div>`;
 }
 
+// ---------- Köpnotiser i provläge ----------
+const adLink = (x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title ?? `${SOURCE_TEXT[x.source] ?? x.source} ${x.key.split(":")[1]}`)}</a>`;
+const ruleHtml = (r) => `<fieldset class="sc-rule"><label class="field wide"><span>Regel</span><input name="name" maxlength="40" value="${esc(r.name)}"></label>
+      <label class="field"><span>Lägsta vinst, kr</span><input name="min_profit" type="number" min="0" step="1" inputmode="numeric" value="${esc(r.min_profit)}"></label>
+      <label class="field"><span>Lägsta ROI, %</span><input name="min_roi" type="number" min="0" step="1" inputmode="numeric" value="${esc(r.min_roi)}"></label>
+      <label class="field"><span>Säkerhet</span><select name="level">${Object.entries(RULE_LEVEL).map(([k, t]) => `<option value="${k}"${k === r.level ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+      <button type="button" class="link" data-rule-del>Ta bort regeln</button></fieldset>`;
+export function trialHtml(t) {
+  return `<p class="hint">Provläge: listan visar vilka annonser som hade gett en notis de senaste ${n(t.days)} dagarna. Inget skickas, och dina vanliga notiser är oförändrade. Låg säkerhet och bud ger aldrig en träff.</p>
+    <form id="sc-rules" novalidate><div>${t.rules.map(ruleHtml).join("")}</div>
+      <div class="sc-labels"><button type="submit" class="chip">Spara gränser</button><button type="button" class="link" data-rule-add>Lägg till regel</button></div><p class="hint" role="status"></p></form>
+    <p><b>Hade gett en notis:</b> ${n(t.count)} av ${n(t.valued)} värderade annonser</p>
+    ${t.hits.length ? `<ul class="sc-trial">${t.hits.map((x) => `<li>${adLink(x)}<br><b>+${ore(x.profit_ore)}</b>, ROI ${x.roi_percent} %, säkerhet ${(LEVEL_TEXT[x.level] ?? x.level).toLowerCase()}. <span class="muted">Regel: ${esc(x.rules.join(" och "))} · ${clockText(x.at)}</span></li>`).join("")}</ul>` : ""}
+    ${Object.keys(t.blocked).length ? `<p class="muted">Övriga: ${Object.entries(t.blocked).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${n(v)} ${BLOCKED_TEXT[k] ?? k}`).join(", ")}.</p>` : ""}`;
+}
+async function loadTrial() {
+  const box = $("sc-trial");
+  if (!box.innerHTML) box.innerHTML = `<p class="hint">Hämtar…</p>`;
+  try {
+    box.innerHTML = trialHtml((await d.api({ op: "analysis_notify", v: 2 })).trial);
+  } catch (err) {
+    box.innerHTML = `<p class="hint">Kunde inte hämta provläget: ${esc(err.message)}</p>`;
+  }
+}
+async function saveRules(form) {
+  const msg = form.querySelector("[role=status]");
+  const whole = (v) => (v.trim() === "" ? null : Number(v));
+  const rules = [...form.querySelectorAll(".sc-rule")].map((f) => {
+    const v = (k) => f.querySelector(`[name="${k}"]`).value;
+    return { name: v("name"), min_profit: whole(v("min_profit")), min_roi: whole(v("min_roi")), level: v("level") };
+  });
+  msg.textContent = "Sparar…";
+  try {
+    await d.api({ op: "analysis_save", v: 2, rules });
+    await loadTrial();
+    const done = $("sc-trial").querySelector("#sc-rules [role=status]");
+    if (done) done.textContent = "Sparat.";
+  } catch (err) {
+    msg.textContent = `Gränserna sparades inte: ${err.message}`;
+  }
+}
+
+// Din köpbedömning mot systemet, och för sig vad köpta partier faktiskt gav.
+export function purchaseHtml(p) {
+  if (!p) return "";
+  const pct = (x) => (x == null ? "–" : `${Math.round(100 * x)} %`);
+  const { interest: i, missed, realized: z } = p;
+  const row = (name, x) => `<tr><td>${name}</td><td>${pct(x.precision)}</td><td>${pct(x.recall)}</td><td>${n(x.fn)}</td></tr>`;
+  const real = (name, x) => `<tr><td>${name}</td><td>${n(x.n)}</td><td>${n(x.profitable)}</td></tr>`;
+  return `<div id="sc-buyeval"><p><b>Din köpbedömning:</b> ${n(i.n)} av minst 100 annonser bedömda (${n(i.ja)} ja, ${n(i.nej)} nej${i.kanske ? `, ${n(i.kanske)} kanske som inte räknas` : ""})</p>
+    ${i.n ? `<table class="sc-table"><thead><tr><th>Systemets val</th><th>Precision</th><th>Recall</th><th>Missade</th></tr></thead><tbody>${row("Notis i provläge", i.notis)}${row("Vinst över noll", i.vinst)}</tbody></table>` : ""}
+    <p class="hint">Precision: hur många av systemets val du ville köpa. Recall: hur många av dem du ville köpa som systemet valde. Gäller bara annonser du har bedömt.</p>
+    ${missed.length ? `<p><b>Missade affärer</b></p><ul class="sc-trial">${missed.map((x) => `<li>${adLink(x)}<br><span class="muted">${x.price_ore != null ? `Pris ${ore(x.price_ore)}. ` : ""}${x.profit_ore != null ? `Systemet: ${ore(x.profit_ore)}. ` : ""}Ingen notis: ${BLOCKED_TEXT[x.blocked] ?? x.blocked}</span></li>`).join("")}</ul>` : ""}
+    <p><b>Verkligt utfall:</b> ${n(z.sold_out)} av ${n(z.bought)} köpta partier är helt sålda${z.sold_out ? `, tillsammans ${ore(z.kr * 100)}` : ""}</p>
+    ${z.sold_out ? `<table class="sc-table"><thead><tr><th></th><th>Helt sålda</th><th>Gav överskott</th></tr></thead><tbody>${real("Alla köpta", z.all)}${real("Notis i provläge", z.notis)}${real("Vinst över noll", z.vinst)}</tbody></table>` : ""}
+    <p class="hint">Försäljning minus inköpspris, före försäljningsavgifter. Din bedömning räknas aldrig som utfall.</p></div>`;
+}
+
 // Uppföljning: missade sökresultat, kandidater per annonsform och relevanta som bara B hittade.
 async function loadFollowup() {
   const box = $("sc-follow");
   box.innerHTML = `<p class="hint">Hämtar…</p>`;
   try {
-    const [r, ev] = await Promise.all([d.api({ op: "scout_report" }), d.api({ op: "analysis_eval", v: 2 }).then((x) => x.evaluation, () => null)]);
+    const [r, ev] = await Promise.all([d.api({ op: "scout_report" }), d.api({ op: "analysis_eval", v: 2 }).then((x) => x, () => null)]);
     const f = r.followup ?? {};
     const rowsF = (f.per_format ?? []).map((x) => `<tr><td>${esc(FORMAT_TEXT[x.format] ?? x.format)}</td><td>${n(x.total)}</td><td>${n(x.b)}</td></tr>`).join("");
     box.innerHTML = `
       <p><b>Möjligt missade sökresultat:</b> ${n(f.overflow_pages)} sökningar där hela sidan (50) var ny. Vid varje sådan kan fler annonser ha lagts ut än sidan rymde; exakt antal går inte att se utan extra sökningar.</p>
       <p><b>Kandidater per annonsform</b></p>
       ${rowsF ? `<table class="sc-table"><thead><tr><th>Form</th><th>Sedda</th><th>Partier inkl. osäkra</th></tr></thead><tbody>${rowsF}</tbody></table>` : `<p class="hint">Inga träffar än.</p>`}
-      <p><b>Relevanta enligt dig:</b> ${n(f.labeled?.relevant)} av ${n(f.labeled?.total)} granskade</p>${evalHtml(ev)}`;
+      <p><b>Relevanta enligt dig:</b> ${n(f.labeled?.relevant)} av ${n(f.labeled?.total)} granskade</p>${evalHtml(ev?.evaluation)}${purchaseHtml(ev?.purchase)}`;
   } catch (err) {
     box.innerHTML = `<p class="hint">Kunde inte hämta uppföljningen: ${esc(err.message)}</p>`;
   }
@@ -418,6 +500,7 @@ export function openScout() {
   load();
   keepFresh();
   if ($("sc-follow-fold").open) loadFollowup();
+  if ($("sc-trial-fold").open) loadTrial();
 }
 
 export function setupScout({ api, openProduct, openQuick }) {
@@ -446,6 +529,17 @@ export function setupScout({ api, openProduct, openQuick }) {
   $("sc-follow-fold").addEventListener("toggle", (e) => {
     if (e.target.open) loadFollowup();
   });
+  $("sc-trial-fold").addEventListener("toggle", (e) => {
+    if (e.target.open) loadTrial();
+  });
+  $("sc-trial").addEventListener("click", (e) => {
+    if (e.target.closest("[data-rule-del]")) e.target.closest(".sc-rule").remove();
+    if (e.target.closest("[data-rule-add]")) $("sc-rules").firstElementChild.insertAdjacentHTML("beforeend", ruleHtml({ name: "", min_profit: 100, min_roi: 50, level: "medel" }));
+  });
+  $("sc-trial").addEventListener("submit", (e) => {
+    e.preventDefault();
+    saveRules(e.target);
+  });
   $("sc-list").addEventListener("click", (e) => {
     const li = e.target.closest(".sc-row");
     if (!li) return;
@@ -454,6 +548,8 @@ export function setupScout({ api, openProduct, openQuick }) {
     if (model) return openProduct(model.dataset.product);
     const lb = e.target.closest("[data-label]");
     if (lb) return setLabel(key, lb.dataset.label);
+    const buy = e.target.closest("[data-want]");
+    if (buy) return saveBuy(key, buy.closest(".sc-buy"), buy.dataset.want);
     if (e.target.closest("[data-zoom]")) {
       const tradera = key.startsWith("tradera:");
       const id = tradera ? Number(key.split(":")[1]) : key;

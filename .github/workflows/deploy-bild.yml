@@ -10,6 +10,9 @@ on:
       - worker-bild/**
       - lib/lotvalue.js
       - lib/lotvision.js
+      - lib/cardstate.js
+      - lib/notifyrules.js
+      - lib/external/contract.js
       - lib/partmatch.js
       - lib/partcrop.js
       - public/lotcalc.js
