@@ -46,13 +46,43 @@ Mätt utanför repot på ritade skärmdumpar med känt läge (ljust, mörkt, hel
 klippta till telefonform: 0 beskurna av drygt 1 300 varianter. Beskärningen tar cirka 25 ms per bild i Chromium på en dator.
 Den är inte tidsmätt på en telefon.
 
+## Markeringar på bilden
+
+Efter analysen visar varje bild sina figurer med ram, nummer, färg och bokstav (H häst, F föl, R ryttare, M människa,
+Ö övrigt). Nummer 1 är den figur detektorn var säkrast på. **Streckad ram** är osäker: detektorns säkerhet är under
+0,5, eller mindre än 60 % av referensbildernas röster ger gruppen. Nyp eller tryck + för att zooma.
+
+Bilden kalkylen räknar på har grön kant och raden "Kalkylen räknar på den här bilden". Med Samma parti är det bilden
+med flest figurer, som förut. De andra är jämförelse, och en rättelse där ändrar inte antalen om du inte väljer
+**Räkna på den här**.
+
+- Tryck på en figur för att byta grupp, bekräfta en osäker eller ta bort den.
+- **Lägg till figur**: tryck på figuren eller dra en ram runt den.
+- **Alla figurer på bilden är rätt nu**: bilden är genomgången. Gäller det alla bilder som räknas är antalen kontrollerade.
+
+Kalkylen följer med direkt, i telefonen. Ändrar du sedan med plus och minus gäller dina antal, och skillnaden mot
+markeringarna visas. **Återställ** tar bort alla rättelser.
+
+Reglerna ligger i `public/marks.js` (samma fil på servern), vyn i `public/markview.js`. Bildtjänsten märker ramarna i
+`labelBoxes` och räknar dem i `countImage`, så summan av ramarna är alltid antalen.
+
+## Preliminärt svar
+
+När första bilden är läst visas ett preliminärt resultat, märkt med hur många bilder som är lästa. Det går att rätta på
+bilden direkt. Antalen med plus och minus, sparande och köp öppnas när alla bilder är lästa. Kommer en bild som räknas
+i stället följer dina rättelser med, eftersom varje figur behåller sitt id. Det preliminära svaret sparas aldrig.
+
+Uppmätt för fyra figurrika bilder med containerns storlek i drift: första svaret efter 33 s, alla efter 93 s. Ingen
+extra analys görs. Lägg bilden som visar mest först, den läses först.
+
 ## Bilderna är privata
 
 1. Telefonen skalar ner bilden till högst 1 600 punkter. Platsuppgifter och annan metadata följer inte med.
 2. Bilden går till bildtjänstens egen lagring. Den har ingen länk och ligger aldrig i databasen eller i R2.
-3. Den raderas så fort den är läst eller har misslyckats. En kvarglömd bild raderas efter en timme.
+3. Den raderas så fort den är läst eller har misslyckats. Antalen och ramarnas lägen ligger kvar där i ett dygn. En kvarglömd bild raderas efter en timme.
 
 Kryssar du i **Spara även bilderna** sparas nerskalade kopior i databasen (`quick_photos`). De försvinner med värderingen.
+Utan sparade bilder ligger rättelserna kvar, men markeringarna går inte att visa.
 
 ## Förtur och tak
 
@@ -89,11 +119,26 @@ modellerna aldrig priset.
 ## Det som sparas (migration 0036)
 
 - `quick_lots.agent`: systemets bedömning med kalkyl, schabloner, version och antal per bild. Skrivs en gång.
+  - `figures`: `{ id, i, b, g, s, v, m, ms }`. `id` är `bild.nummer` och byter aldrig figur. `i` är bilden, `b` ramen
+    i andelar av den lästa bilden (`x0, y0, x1, y1`), `g` gruppen, `s` detektorns säkerhet, `v` röststödet, `m` och
+    `ms` den mest lika modellen och likheten. Modellen är ett spår för senare och visas inte som ett svar.
+  - `sizes`: bildernas storlek. `basis`: bilden som räknas, `null` när alla summeras.
 - `quick_lots.mine`: dina antal, uppgifter och eget värde. Räknas med schablonerna från samma tillfälle.
+  - `marks`: `{ basis, reviewed, edits }`. En rättelse är `{ id, g }`, där `g` är din grupp, `null` för en felaktig
+    figur och samma som systemets för en bekräftad. Egna figurer har även `b`.
+  - En rättelse får också ha `model`, `price_ore` och `ref` (referensbild). Servern sparar dem, men inget fyller i dem
+    och kalkylen använder dem inte än.
 - Sparar du inte raderas utkastet efter ett dygn.
 - **Registrera köp** skapar inköpet och kopplar det till värderingen i ett steg (`purchase_id`). Ett dubbeltryck ger
   ett köp. Historiken visar vad som sålts. En värdering med köp går inte att ta bort.
 - Under historiken räknas systemets träffsäkerhet på värderingar där du kontrollerat antalen, skilt från annonsernas.
+
+### Som facit
+
+`figures(agent, marks)` i `public/marks.js` ger varje figur med systemets grupp (`ai`), din (`g`) och om du bekräftat
+den (`sure`). Använd bara bilder i `reviewed` för att mäta missade figurer: på andra bilder är en omarkerad figur
+okänd, inte fel. Träning kräver också att bilderna sparades. `quick_photos.idx` är samma bild som `i`, och ramarna är
+andelar, så de stämmer även i den nerskalade kopian.
 
 Manuella värderingar ligger i egna tabeller, blir aldrig annonser i bevakningen och läses inte av notiserna.
 `mayNotify` svarar dessutom alltid nej för dem.

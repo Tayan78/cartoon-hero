@@ -11,6 +11,7 @@ on:
       - collector/**
       - public/boxes.js
       - public/lotcalc.js
+      - public/marks.js
       - public/vinted-ref.js
       - .github/workflows/deploy-watcher.yml
   workflow_dispatch:

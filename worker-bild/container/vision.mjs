@@ -1,7 +1,7 @@
 // Modellerna: en bild in, antal per grupp ut. Reglerna finns i lib/lotvision.js.
 import ort from "onnxruntime-node";
 import sharp from "sharp";
-import { DETECT_SIZE, countImage, detectorInput, readBoxes, sureModel, vote } from "./lib/lotvision.js";
+import { DETECT_SIZE, countImage, detectorInput, drawable, readBoxes, sureModel, vote } from "./lib/lotvision.js";
 import { halfToFloat, toTensorData } from "./lib/partmatch.js";
 import { cropPart } from "./lib/partcrop.js";
 
@@ -81,11 +81,11 @@ export async function analyse(m, bytes) {
     const vectors = [];
     for (const t of TURNS) vectors.push(await embedCrop(m, crop, t));
     const { near, best, next } = nearest(m, vectors);
-    boxes.push({ ...b, vote: vote(near) });
+    boxes.push({ ...b, vote: vote(near), model: best.model, like: best.s });
     if (sureModel(best, next)) {
       const old = models.get(best.model);
       models.set(best.model, { number: best.model, group: best.g, count: (old?.count ?? 0) + 1, score: Math.max(old?.score ?? 0, Math.round(best.s * 100) / 100) });
     }
   }
-  return { counts: countImage(boxes), figures: boxes.length, models: [...models.values()] };
+  return { counts: countImage(boxes), figures: boxes.length, models: [...models.values()], size: [info.width, info.height], boxes: drawable(boxes, info) };
 }

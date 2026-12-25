@@ -76,22 +76,30 @@ async function image(env, body) {
 }
 
 // Hur långt analysen kommit. När alla bilder är lästa sparas systemets bedömning, en enda gång.
-async function status(env, { id }, now) {
+// have = så många bilder telefonen redan har svar för. Finns fler följer ett preliminärt resultat med.
+async function status(env, { id, have = Infinity }, now) {
   const db = env.DB;
   const lot = await lotOf(db, id);
   if (lot.agent) return { done: true, agent: lot.agent };
   const s = await service(env).quickStatus(lot.id);
   if (!s) throw new Error("Analysen avbröts. Försök igen.");
-  if (s.done < s.count) return { done: false, progress: { read: s.done, of: s.count, reading: s.reading, ready: s.ready, seconds: s.seconds } };
+  if (s.done < s.count) {
+    const progress = { read: s.done, of: s.count, reading: s.reading, ready: s.ready, seconds: s.seconds };
+    const news = s.done > have && s.images.some((i) => i?.counts);
+    return { done: false, progress, ...(news ? { preliminary: judge(s.images, lot, (await settingsOf(db)).values) } : {}) };
+  }
   return { done: true, agent: await setAgent(db, lot, s.images, s.seconds, now) };
+}
+
+function judge(images, lot, values) {
+  const found = assess(images, lot.mode);
+  return { ...found, values, ...quickValue({ counts: found.counts, input: lot.input }, values) };
 }
 
 async function setAgent(db, lot, images, seconds, now) {
   const { values } = await settingsOf(db);
-  const found = assess(images, lot.mode);
   const agent = {
-    version: `${ANALYSIS_VERSION}.${VISION_VERSION}`, at: iso(now), mode: lot.mode, input: lot.input, ...found, values, per_image: images.map((i) => i.counts ?? null),
-    ...quickValue({ counts: found.counts, input: lot.input }, values), seconds,
+    version: `${ANALYSIS_VERSION}.${VISION_VERSION}`, at: iso(now), mode: lot.mode, input: lot.input, ...judge(images, lot, values), per_image: images.map((i) => i.counts ?? null), seconds,
   };
   await db.prepare("UPDATE quick_lots SET agent = ?2, updated_at = ?3 WHERE id = ?1 AND agent IS NULL").bind(lot.id, JSON.stringify(agent), iso(now)).run();
   await countRows(db, 1, now);
@@ -101,7 +109,7 @@ async function setAgent(db, lot, images, seconds, now) {
 // Dina siffror räknas om på servern med schablonerna från värderingen, så att originalet och
 // rättelsen går att jämföra. Systemets bedömning rörs aldrig.
 const mineOf = (lot, body, now) => {
-  const mine = readMine(body);
+  const mine = readMine(body, lot.agent);
   return { ...mine, ...quickValue(mine, lot.agent.values), at: iso(now) };
 };
 const SAVE = "UPDATE quick_lots SET saved = 1, title = ?2, mine = ?3, profit_ore = ?4, updated_at = ?5 WHERE id = ?1";
@@ -162,7 +170,9 @@ async function buy(env, body, now) {
 }
 
 // ---------- Historiken ----------
-const LIST = `SELECT q.id, q.created_at, q.title, q.profit_ore, q.purchase_id, q.agent, q.mine,
+// Figurerna läses bara när en värdering öppnas.
+const SMALL = "json_remove(q.agent, '$.figures') AS agent, json_remove(q.mine, '$.marks') AS mine";
+const select = (json) => `SELECT q.id, q.created_at, q.title, q.profit_ore, q.purchase_id, ${json},
     (SELECT COUNT(*) FROM quick_photos f WHERE f.lot_id = q.id) AS photos,
     p.title AS purchase_title, p.total_cost,
     (SELECT COUNT(*) FROM own_items o WHERE o.purchase_id = q.purchase_id) AS items,
@@ -174,7 +184,7 @@ const row = ({ purchase_id, purchase_title, total_cost, items, sold, sold_kr, ag
 });
 
 async function full(db, id) {
-  const [r] = await all(db, `${LIST} AND q.id = ?1`, id);
+  const [r] = await all(db, `${select("q.agent, q.mine")} AND q.id = ?1`, id);
   if (!r) throw new Error("Värderingen finns inte längre");
   return row(r);
 }
@@ -183,9 +193,9 @@ async function list(env, { limit = 30 }) {
   const db = env.DB;
   const max = Math.min(Math.max(Number(limit) || 30, 1), 200);
   const [rows, { values }, checked] = await Promise.all([
-    all(db, `${LIST} ORDER BY q.created_at DESC, q.id LIMIT ?1`, max),
+    all(db, `${select(SMALL)} ORDER BY q.created_at DESC, q.id LIMIT ?1`, max),
     settingsOf(db),
-    all(db, "SELECT agent, mine FROM quick_lots WHERE saved = 1 AND json_extract(mine, '$.checked') = 1"),
+    all(db, `SELECT ${SMALL} FROM quick_lots q WHERE saved = 1 AND json_extract(q.mine, '$.checked') = 1`),
   ]);
   const small = rows.map(row).map((r) => ({
     id: r.id, created_at: r.created_at, title: r.title, photos: r.photos, purchase: r.purchase, platform: r.mine.input.platform, counts: r.mine.counts, level: r.mine.checked ? "manuell" : r.agent.level, estimate: r.mine.estimate,
