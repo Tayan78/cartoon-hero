@@ -1198,6 +1198,8 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.click('#o-analysis button[type="submit"]');
   await pg.waitForFunction(() => !document.querySelector('#o-analysis button[type="submit"]').disabled, null, { timeout: 5000 }).catch(() => fail("schablonerna gick inte att spara"));
   if (JSON.parse(SC_ENV.DB.sqlite.prepare("SELECT data FROM analysis_settings").get().data).horse !== 50 || (await pg.inputValue('#o-analysis input[name="horse"]')) !== "50") fail("schablonen sparades inte");
+  await pg.click("#an-vision");
+  await pg.waitForFunction(() => /bildanalysen avstängd/.test(document.querySelector("#o-analysis").textContent), null, { timeout: 5000 }).catch(() => fail("bildanalysen gick inte att stänga av"));
   await pg.click('#o-analysis button[aria-pressed]');
   await pg.waitForFunction(() => /Analyskön[\s\S]*Avstängd/.test(document.querySelector("#o-analysis").textContent), null, { timeout: 5000 }).catch(() => fail("analyskön gick inte att stänga av"));
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("schablonerna ger vågrät rullning");

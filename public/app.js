@@ -3130,6 +3130,8 @@ function externalCards(ext) {
 
 // Drift: analyskön och schablonerna till Inköparens kalkyl (docs/ANALYSKO.md).
 const AN_FIELDS = [["horse", "Häst, kr"], ["rider", "Ryttare, kr"], ["person", "Övrig människa, kr"], ["foal", "Föl, kr"], ["unknown", "Okänd figur, kr"], ["accessory", "Tillbehör, kr"], ["shipping", "Okänd frakt, kr"], ["sale_fee_percent", "Försäljningsavgift, %"], ["risk_percent", "Riskreserv, %"], ["buyer_fee_percent", "Okänt köparskydd, %"], ["model_min_sales", "Minst antal sålda för modellpris"]];
+const visionNote = ({ enabled, jobs: j, seconds, max_seconds, error }) =>
+  !enabled ? "bildanalysen avstängd" : `bilder: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel, ${nf(Math.round(seconds / 60))} av ${nf(Math.round(max_seconds / 60))} min i dag${seconds > max_seconds - 90 ? " (⚠️ vilar till i morgon)" : ""}${error && j.fel ? ` (${error})` : ""}`;
 function analysisCard(a) {
   if (!a) return [];
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
@@ -3145,8 +3147,10 @@ function analysisCard(a) {
     a.enabled ? "Igång (visas inte i Inköparen än)" : "Avstängd",
     a.full ? "⚠️ Vilar: dygnets skrivtak är nått" : a.today.used >= a.today.max ? "⚠️ Vilar: dygnets tak är nått" : null,
     `senaste två dygnen: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel`,
-    `${nf(a.calculated)} med kalkyl, ${nf(a.no_count)} utan antal i texten`,
+    `${nf(a.calculated)} med kalkyl, ${nf(a.no_count)} utan antal`,
     `${nf(a.today.used)} av ${nf(a.today.max)} analyser i dag`,
+    a.vision ? visionNote(a.vision) : null,
+    a.forecasts != null ? `${nf(a.forecasts)} sparade värderingar` : null,
     `${nf(a.model_prices)} modeller med eget pris`,
     a.last_at ? `senast ${ago(a.last_at)}` : null,
   ].filter(Boolean).join(" · ");
@@ -3167,6 +3171,13 @@ function analysisCard(a) {
   onoff.setAttribute("aria-pressed", String(a.enabled));
   onoff.addEventListener("click", () => save({ enabled: !a.enabled }, onoff));
   row.append(onoff);
+  if (a.vision) {
+    const v = a.vision.enabled;
+    const img = el("button", { type: "button", className: `chip${v ? " on" : ""}`, id: "an-vision", textContent: v ? "Bilder på" : "Bilder av" });
+    img.setAttribute("aria-pressed", String(v));
+    img.addEventListener("click", () => save({ vision: !v }, img));
+    row.append(img);
+  }
   const box = el("details", { className: "an-values" });
   const form = el("form");
   for (const [key, label] of AN_FIELDS) {
