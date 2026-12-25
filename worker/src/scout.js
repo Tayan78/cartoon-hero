@@ -3,6 +3,7 @@ import { externalAdd, externalLabel, externalPage, externalStatus, setSource } f
 import { SOURCES } from "../../lib/external/contract.js";
 import { SCOUT_DAILY_MAX } from "./limits.js";
 import { analysis, calcFor } from "./analysis.js";
+import { quick } from "./quick.js";
 
 
 export const scoutEnabled = (env) => String(env?.LOT_SCOUT ?? "") === "1";
@@ -143,7 +144,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 }
 
 // ---------- Data-API (/data/scout) ----------
-export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts", "analysis_correct", "analysis_eval"];
+export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts", "analysis_correct", "analysis_eval", "quick_open", "quick_start", "quick_image", "quick_status", "quick_save", "quick_photo", "quick_photos", "quick_buy", "quick_get", "quick_list", "quick_delete"];
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
 // de nya namnen tas emot som alias.
@@ -267,6 +268,7 @@ export async function scout(env, body = {}, now = Date.now()) {
   if (!SCOUT_OPS.includes(op)) throw new Error("Okänd åtgärd för försöket");
   const enabled = scoutEnabled(env);
 
+  if (op.startsWith("quick_")) return quick(env, body, now);
   if (op.startsWith("analysis_")) return analysis(env, body, now);
   if (body.v === 2) return scoutV2(env, body, op, now);
 

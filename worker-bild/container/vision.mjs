@@ -1,7 +1,7 @@
 // Modellerna: en bild in, antal per grupp ut. Reglerna finns i lib/lotvision.js.
 import ort from "onnxruntime-node";
 import sharp from "sharp";
-import { DETECT_SIZE, countImage, detectorInput, readBoxes, vote } from "./lib/lotvision.js";
+import { DETECT_SIZE, countImage, detectorInput, readBoxes, sureModel, vote } from "./lib/lotvision.js";
 import { halfToFloat, toTensorData } from "./lib/partmatch.js";
 import { cropPart } from "./lib/partcrop.js";
 
@@ -17,11 +17,11 @@ export async function load(dir) {
   return { detect, embed, refs: [] };
 }
 
-// rows = [[grupp, 768 × float16 i base64]] ur databasen.
+// rows = [[grupp, 768 × float16 i base64, modellnummer]] ur databasen.
 export function addRefs(m, rows) {
-  for (const [g, b64] of rows) {
+  for (const [g, b64, model] of rows) {
     const b = Buffer.from(String(b64), "base64");
-    if (b.length === DIM * 2) m.refs.push({ g, vec: halfToFloat(new Uint8Array(b)) }); // kopia: jämn startadress
+    if (b.length === DIM * 2) m.refs.push({ g, model, vec: halfToFloat(new Uint8Array(b)) }); // kopia: jämn startadress
   }
   return m.refs.length;
 }
@@ -38,12 +38,18 @@ async function embedCrop(m, crop, turn) {
   return out.embedding.data;
 }
 
+// De närmaste bilderna (near) och de två mest lika modellerna.
 function nearest(m, vectors) {
   const near = [];
+  let best = { s: -1 };
+  let next = { s: -1 };
   for (const v of vectors) {
     for (const r of m.refs) {
       let s = 0;
       for (let d = 0; d < DIM; d++) s += v[d] * r.vec[d];
+      if (r.model === best.model) best.s = Math.max(best.s, s);
+      else if (s > best.s) [best, next] = [{ model: r.model, g: r.g, s }, best];
+      else if (s > next.s) next = { s };
       if (near.length < KEEP || s > near[near.length - 1].s) {
         near.push({ s, g: r.g });
         near.sort((a, b) => b.s - a.s);
@@ -51,7 +57,7 @@ function nearest(m, vectors) {
       }
     }
   }
-  return near;
+  return { near, best, next };
 }
 
 export async function analyse(m, bytes) {
@@ -63,6 +69,7 @@ export async function analyse(m, bytes) {
   const input = new ort.Tensor("float32", detectorInput({ data: small.data, width: small.info.width, height: small.info.height }), [1, 3, DETECT_SIZE, DETECT_SIZE]);
   const out = await m.detect.run({ [m.detect.inputNames[0]]: input });
   const boxes = [];
+  const models = new Map();
   for (const b of readBoxes(Object.values(out)[0].data, scale)) {
     const pad = 0.04 * Math.max(b.x1 - b.x0, b.y1 - b.y0);
     const left = Math.max(0, Math.floor(b.x0 - pad));
@@ -73,7 +80,12 @@ export async function analyse(m, bytes) {
     const crop = await sharp(data, { raw }).extract({ left, top, width, height }).raw().toBuffer({ resolveWithObject: true });
     const vectors = [];
     for (const t of TURNS) vectors.push(await embedCrop(m, crop, t));
-    boxes.push({ ...b, vote: vote(nearest(m, vectors)) });
+    const { near, best, next } = nearest(m, vectors);
+    boxes.push({ ...b, vote: vote(near) });
+    if (sureModel(best, next)) {
+      const old = models.get(best.model);
+      models.set(best.model, { number: best.model, group: best.g, count: (old?.count ?? 0) + 1, score: Math.max(old?.score ?? 0, Math.round(best.s * 100) / 100) });
+    }
   }
-  return { counts: countImage(boxes), figures: boxes.length };
+  return { counts: countImage(boxes), figures: boxes.length, models: [...models.values()] };
 }

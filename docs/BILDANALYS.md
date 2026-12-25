@@ -45,7 +45,8 @@ andra djur misstas för hästar. Modellen avgör inte om figuren är av märket 
 ## Tak och kostnad
 
 Containern (`basic`: 1 GiB minne, 1/4 processor, 4 GB disk) får köra högst 2 000 sekunder per dygn (UTC),
-`IMAGE_DAILY_SECONDS` i `worker/src/limits.js`. Per månad (31 dygn) mot det som ingår i Workers Paid:
+`IMAGE_DAILY_SECONDS` i `worker/src/limits.js`. Annonserna får högst 1 500 av dem, resten är reserverat för
+[Snabbvärdera](SNABBVARDERA.md). Per månad (31 dygn) mot det som ingår i Workers Paid:
 
 | | Som mest | Ingår |
 |---|---|---|

@@ -12,6 +12,12 @@ const clean = (p) => {
   return out;
 };
 
+// Ett nytt inköp, p = kolumnerna. guard = villkor ({ sql, params }) när raden bara får skapas en gång (quick.js).
+export function insertPurchase(db, p, now, guard = { sql: "", params: [] }) {
+  const keys = ["created_at", ...Object.keys(p)];
+  return db.prepare(`INSERT INTO purchases (${keys.join(", ")}) SELECT ${keys.map(() => "?").join(", ")} ${guard.sql} RETURNING id`).bind(now, ...Object.values(p), ...guard.params);
+}
+
 export async function purchases(db, body = {}, now = new Date().toISOString()) {
   const op = body.op ?? "list";
   if (op === "save") {
@@ -24,9 +30,7 @@ export async function purchases(db, body = {}, now = new Date().toISOString()) {
       if (keys.length) await db.prepare(`UPDATE purchases SET ${keys.map((k, i) => `${k} = ?${i + 2}`).join(", ")} WHERE id = ?1`).bind(Number(body.purchase.id), ...keys.map((k) => p[k])).run();
       return { id: Number(body.purchase.id) };
     }
-    const keys = ["created_at", ...Object.keys(p)];
-    const vals = [now, ...Object.values(p)];
-    const r = await db.prepare(`INSERT INTO purchases (${keys.join(", ")}) VALUES (${keys.map((_, i) => `?${i + 1}`).join(", ")}) RETURNING id`).bind(...vals).all();
+    const r = await insertPurchase(db, p, now).all();
     return { id: r.results[0]?.id };
   }
   if (op === "item") {

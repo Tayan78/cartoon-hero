@@ -25,6 +25,9 @@ import { recordPage, scout } from "../worker/src/scout.js";
 import { externalStatus, ingest } from "../worker/src/external.js";
 import { dashboard } from "../worker/src/monitor.js";
 import { toBatches } from "../lib/external/batch.js";
+import { ManualQueue } from "../worker-bild/src/manual.js";
+import { runImages } from "../worker-bild/src/run.js";
+import { fakeStorage } from "../test/helpers/fake-storage.js";
 import { readPage } from "../collector/read.js";
 import { BLOCKET_URL, VINTED_URL, blocketPage, vintedPage } from "../test/fixtures/external/build.js";
 import { readFileSync } from "node:fs";
@@ -52,6 +55,35 @@ await recordPage(SC_ENV.DB, [
   { id: 900000002, shortDescription: "Schleich parti 10 st djur", itemType: "PureBuyItNow", buyItNowPrice: 450, endDate: "2026-12-30T20:00:00+01:00" },
   { id: 900000003, shortDescription: "Schleich häst 13773", itemType: "PureBuyItNow", buyItNowPrice: 99, endDate: "2026-12-30T20:00:00+01:00" },
 ]);
+
+// Snabbvärdera: den riktiga kön och bildtjänstens körning, med en låtsad container.
+const Q_ENV = { DB: fakeD1(), CATALOG: catalogD1(), LOT_SCOUT: "1" };
+const qSeen = [];
+{
+  Q_ENV.CATALOG.sqlite.exec("INSERT INTO item (item_id, item_number, base_number, animal_group, item_type, sex_age) VALUES (1,'13773',13773,'Horses','figure','mare')");
+  Q_ENV.DB.sqlite.prepare("INSERT INTO figure_refs (ref_key, model, source, vec, created_at) VALUES ('a','13773','egen',?1,'')").run("A".repeat(2048));
+  const queue = new ManualQueue(fakeStorage(), { waitMs: 100 });
+  const call = async (path, body) => {
+    if (path !== "/analyse") return {};
+    await new Promise((ok) => setTimeout(ok, 300));
+    if (globalThis.Q_DOWN) throw new Error("containern svarar inte");
+    qSeen.push(Buffer.from(body));
+    return { counts: { horses: 12, foals: 2, riders: 1, people: 2, other: 1 }, figures: 18, models: [{ number: "13773", group: "horse", count: 1, score: 0.81 }] };
+  };
+  let running = null;
+  const kick = async () => {
+    running ??= (async () => {
+      while (await queue.wanted()) await runImages(Q_ENV, { start: async () => {}, stop: async () => {}, call }, { manual: queue }).catch(() => queue.strike());
+      running = null;
+    })();
+  };
+  Q_ENV.VISION = { idFromName: (n) => n, get: () => ({
+    quickWarm: async () => (queue.keepWarm(), kick()),
+    quickStart: async (...a) => (await queue.start(...a), kick()),
+    quickImage: async (...a) => (await queue.put(...a), kick()),
+    quickStatus: (id) => queue.status(id),
+  }) };
+}
 
 // Produktregistret: påhittade butiksposter importerade med den riktiga koden. Bilderna är appens ikon.
 const PR_ENV = { CATALOG: catalogD1(), DB: fakeD1(), REFS: memoryBucket() };
@@ -247,6 +279,7 @@ const handler = async (route) => {
     if (body.action === "scout") {
       try {
         const { action, ...rest } = body;
+        if (String(rest.op).startsWith("quick_")) return route.fulfill({ json: { ok: true, ...(await scout(Q_ENV, rest)) } });
         if (rest.op === "scout_preview") return route.fulfill({ json: { ok: true, ...(await scoutPreview(rest.ids, { reserve: (ids) => scout(SC_ENV, { op: "scout_preview", ids }), get: scItem })) } });
         return route.fulfill({ json: { ok: true, ...(await scout(SC_ENV, rest)), ...(rest.watcher ? { last_poll: new Date(Date.now() - scAge).toISOString(), paused: false } : {}) } });
       } catch (err) {
@@ -1322,6 +1355,157 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.waitForSelector("#pr-card .pr-headline");
   await pg.click("#btn-back");
   if (!(await pg.isVisible("#view-scout"))) fail("Tillbaka leder inte till Inköparen");
+  await ctx.close();
+}
+
+// Snabbvärdera: välj, beskär, värdera, rätta, spara och köp. HEIC testas med en syntetisk bild.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block", deviceScaleFactor: process.env.SHOT_Q ? 2 : 1 });
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://app.local" });
+  const pg = await ctx.newPage();
+  pg.on("pageerror", (e) => errors.push(e.message));
+  pg.on("dialog", (d) => d.accept());
+  await pg.route("**/*", handler);
+  await pg.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+  const shot = async (name) => process.env.SHOT_Q && pg.screenshot({ path: process.env.SHOT_Q.replace(".png", `-${name}.png`), fullPage: true, style: SHOT_STYLE });
+  const wide = async (where) => (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) && fail(`Snabbvärdera: vågrät rullning (${where})`);
+  const sql = (q) => Q_ENV.DB.sqlite.prepare(q).all();
+  const text = (s) => pg.textContent(s);
+  const until = (f, arg, what) => pg.waitForFunction(f, arg, { timeout: 15000 }).catch(() => fail(`Snabbvärdera: ${what}`));
+  const thumbs = (n) => until((k) => document.querySelectorAll("#q-photos li").length === k, n, `${n} bilder syns inte`);
+  const makeImage = (type) => pg.evaluate(async (t) => {
+    const c = Object.assign(document.createElement("canvas"), { width: 1200, height: 900 });
+    c.getContext("2d").fillRect(0, 0, 600, 450);
+    return (c.toDataURL(t).split(",")[1]);
+  }, type);
+  await pg.goto("https://app.local/#lots");
+  await pg.waitForSelector("#view-scout:not([hidden])");
+  if ((await pg.locator("#sc-quick").boundingBox()).y > 200) fail("Snabbvärdera ligger inte högst upp i Inköparen");
+  await pg.click("#sc-quick");
+  await pg.waitForSelector("#view-quick:not([hidden])");
+  await pg.waitForFunction(() => /schablon/.test(document.querySelector('#q-info [data-q="shipping"]').placeholder));
+  await wide("start");
+
+  // JPEG, PNG, WebP och HEIC, högst tio.
+  const files = [];
+  for (const t of ["jpeg", "png", "webp"]) files.push({ name: `a.${t}`, mimeType: `image/${t}`, buffer: Buffer.from(await makeImage(`image/${t}`), "base64") });
+  files.push({ name: "IMG_1.HEIC", mimeType: "", buffer: readFileSync(new URL("../test/fixtures/syntetisk.heic", import.meta.url)) });
+  await pg.setInputFiles("#q-files", files);
+  await until(() => /4 av 10 bilder valda/.test(document.querySelector("#q-msg").textContent), null, `bilderna lästes inte in: ${await text("#q-msg")}`);
+  const px = await pg.evaluate(() => {
+    const img = document.querySelectorAll("#q-photos img")[3];
+    const c = Object.assign(document.createElement("canvas"), { width: img.naturalWidth, height: img.naturalHeight });
+    c.getContext("2d").drawImage(img, 0, 0);
+    return [img.naturalWidth, img.naturalHeight, ...c.getContext("2d").getImageData(img.naturalWidth / 2, img.naturalHeight / 2, 1, 1).data];
+  });
+  if (px[0] !== 1600 || px[1] !== 1200 || px[2] < 180 || px[3] > 90) fail(`HEIC blev fel: ${px}`);
+  await pg.setInputFiles("#q-files", Array.from({ length: 8 }, (_, i) => ({ ...files[0], name: `b${i}.jpg` })));
+  await until(() => /2 togs inte med.*10 av 10/.test(document.querySelector("#q-msg").textContent), null, "taket på tio bilder");
+  await shot("bilder");
+  for (let i = 9; i > 0; i--) await pg.click(`[data-remove="${i}"]`);
+  await thumbs(1);
+
+  // Inklistring: händelsen och knappen.
+  await pg.evaluate(async (b64) => {
+    const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();
+    const dt = new DataTransfer();
+    dt.items.add(new File([blob], "x.png", { type: "image/png" }));
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  }, files[1].buffer.toString("base64"));
+  await thumbs(2);
+  await pg.click("#q-paste");
+  await thumbs(3);
+  await pg.click('[data-remove="2"]');
+
+  // Beskärning: dra nedre högra hörnet till mitten.
+  await pg.click('[data-crop="0"]');
+  await pg.waitForSelector("#q-crop[open]");
+  await until(() => document.querySelector("#q-crop-img").naturalWidth > 0, null, "beskärningen visar ingen bild");
+  const stage = await pg.locator("#q-crop-img").boundingBox();
+  await pg.mouse.move(stage.x + stage.width * 0.95, stage.y + stage.height * 0.95);
+  await pg.mouse.down();
+  await pg.mouse.move(stage.x + stage.width * 0.55, stage.y + stage.height * 0.55, { steps: 5 });
+  await pg.mouse.up();
+  if (process.env.SHOT_Q) await pg.screenshot({ path: process.env.SHOT_Q.replace(".png", "-beskar.png") });
+  await pg.click("#q-crop-ok");
+  await until(() => Math.abs(document.querySelector("#q-photos img").naturalWidth - 600) < 15, null, "beskärningen gav fel storlek");
+
+  // Utan pris: värde och maxbud.
+  await pg.click("#q-info summary");
+  await pg.fill("#q-url", "https://www.facebook.com/marketplace/item/1");
+  await pg.locator("#q-url").blur();
+  if ((await pg.inputValue("#q-platform")) !== "facebook") fail("plattformen känns inte igen ur länken");
+  await wide("uppgifter");
+  await pg.click("#q-go");
+  await until(() => !document.querySelector("#q-progress").hidden && /bild/.test(document.querySelector("#q-step").textContent), null, "förloppet syns inte");
+  await pg.waitForSelector("#q-head .q-max", { timeout: 15000 });
+  if (qSeen.length !== 2 || qSeen.some((b) => b[0] !== 0xff || b[1] !== 0xd8)) fail(`bildtjänsten fick fel bilder: ${qSeen.length}`);
+  // 12 hästar, 2 föl, 1 ryttare = 665 kr. 75 % = 498,75. ROI 50 %: 332 − 99 = 233.
+  if (!/665 kr/.test(await text("#q-head")) || !/ROI 50 %233 kr/.test(await text("#q-head"))) fail(`fel värde utan pris: ${await text("#q-head")}`);
+  if (sql("SELECT COUNT(*) AS n FROM quick_lots WHERE saved = 1")[0].n) fail("värderingen sparades utan att du valt det");
+  await wide("resultat");
+  await shot("utanpris");
+
+  // Rätta direkt, utan ny analys.
+  await pg.fill('#q-result [data-q="price"]', "150");
+  if (!/ROI 100 %/.test((await text("#q-head")).split("Högsta")[0])) fail(`vinsten räknas inte direkt: ${await text("#q-head")}`);
+  await pg.click('[data-plus="foals"]');
+  await pg.click('[data-minus="horses"]');
+  await pg.click('[data-move="people"]');
+  await pg.click('[data-to="riders"]');
+  await shot("flytta");
+  await pg.click('[data-to="riders"]');
+  await pg.fill("#q-extra", "100");
+  const counts = await pg.locator("#q-counts output").allTextContents();
+  if (counts.join() !== "11,3,3,0,1") fail(`rättningen blev fel: ${counts}`);
+  if (!/895 kr/.test(await text("#q-table")) || !/Systemet sa: 12 hästar, 2 föl/.test(await text("#q-counts"))) fail(`kalkylen följer inte med: ${await text("#q-table")}`);
+  await pg.check('#q-result [data-q="pickup"]');
+  if (!/Frakt0 kr/.test((await text("#q-table")).replace(/\s+/g, " ").replace(/> </g, "><")) || !(await pg.isDisabled('#q-result [data-q="shipping"]'))) fail(`hämtning tar inte bort frakten: ${await text("#q-table")}`);
+  await wide("rättat");
+  await shot("resultat");
+
+  // Spara med bilder, registrera köpet och öppna ur historiken.
+  await pg.fill("#q-title", "Parti <b>test</b>");
+  await pg.check("#q-keep");
+  await pg.click("[data-save]");
+  await until(() => /sparad.*2 bilder sparade/.test(document.querySelector("#q-note").textContent), null, "värderingen sparades inte");
+  const saved = sql("SELECT agent, mine FROM quick_lots WHERE saved = 1")[0];
+  if (JSON.parse(saved.agent).counts.horses !== 12 || JSON.parse(saved.mine).counts.horses !== 11) fail("systemets bedömning skrevs över");
+  await pg.click("[data-buy]");
+  if ((await pg.inputValue('#q-buy [name="price"]')) !== "150" || (await pg.inputValue('#q-buy [name="item_count"]')) !== "18" || (await pg.inputValue('#q-buy [name="shipping"]')) !== "0") fail("köpet är inte förifyllt");
+  await wide("köp");
+  await shot("kop");
+  await pg.click("#q-buy [type=submit]");
+  await until(() => /Köpet är registrerat/.test(document.querySelector("#q-note").textContent), null, "köpet registrerades inte");
+  const bought = sql("SELECT p.title, p.source, p.total_cost FROM purchases p JOIN quick_lots q ON q.purchase_id = p.id");
+  if (bought.length !== 1 || bought[0].source !== "facebook" || bought[0].total_cost !== 150) fail(`köpet blev fel: ${JSON.stringify(bought)}`);
+  await pg.click("#q-new");
+  await pg.click("#q-history summary");
+  await pg.waitForSelector("#q-list [data-open]");
+  if (!/Parti <b>test<\/b>/.test(await text("#q-list")) || !/köpt för 150 kr/.test(await text("#q-list"))) fail(`historiken är fel: ${await text("#q-list")}`);
+  await wide("historik");
+  await shot("historik");
+  await pg.click("#q-list [data-open]");
+  await pg.waitForSelector("#q-head .q-max");
+  if (!/Köpt för 150 kr/.test(await text("#q-result"))) fail("köpet syns inte i den öppnade värderingen");
+  await pg.click("[data-photos]");
+  await until(() => document.querySelectorAll("#q-saved-photos img").length === 2, null, "de sparade bilderna visas inte");
+
+  // Bildtjänsten nere: besked, och antalen går att fylla i själv.
+  globalThis.Q_DOWN = true;
+  await pg.click("#q-new");
+  await pg.setInputFiles("#q-files", files[0]);
+  await thumbs(1);
+  await pg.click("#q-go");
+  await pg.waitForSelector("#q-counts output", { timeout: 15000 }).catch(() => fail("inget svar när bildtjänsten är nere"));
+  if (!/Ingen bild kunde läsas/.test(await text("#q-level"))) fail(`beskedet saknas: ${await text("#q-level")}`);
+  await pg.click('[data-plus="horses"]');
+  if (!/45 kr/.test(await text("#q-head"))) fail("det går inte att räkna för hand");
+  globalThis.Q_DOWN = false;
+  await pg.click("#btn-back");
+  if (!(await pg.isVisible("#view-scout"))) fail("Tillbaka leder inte till Inköparen från Snabbvärdera");
+  if (sql("SELECT COUNT(*) AS n FROM scout_outbox")[0].n || sql("SELECT COUNT(*) AS n FROM scout_external")[0].n) fail("en manuell värdering hamnade bland annonserna");
   await ctx.close();
 }
 

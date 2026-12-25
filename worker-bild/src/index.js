@@ -1,5 +1,6 @@
 // Bildtjänsten: varje minut tittar den efter bilder i kön och kör i så fall en omgång i containern.
 import { DurableObject } from "cloudflare:workers";
+import { ManualQueue } from "./manual.js";
 import { ready, runImages } from "./run.js";
 
 const PORT = 8080;
@@ -10,12 +11,37 @@ export class Vision extends DurableObject {
   }
 
   async alarm() {
+    const manual = this.manual;
     try {
-      await runImages(this.env, this.machine());
+      await manual.purge();
+      if ((await manual.wanted()) || (await ready(this.env))) await runImages(this.env, this.machine(), { manual });
     } catch (err) {
-      // Inget eget nytt försök: schemat väcker kön igen inom en minut.
+      // Annonserna: inget eget nytt försök, schemat väcker kön igen inom en minut.
       console.error("bildanalysen", String(err?.message ?? err));
+      await manual.strike();
     }
+    if (await manual.waiting()) await this.ctx.storage.setAlarm(Date.now());
+  }
+
+  // ---------- Snabbvärdera ----------
+  // Anropas av worker/src/quick.js. Bilderna ligger bara här, i objektets egen lagring, tills de är lästa.
+  get manual() {
+    return (this.queue ??= new ManualQueue(this.ctx.storage));
+  }
+  async quickWarm() {
+    this.manual.keepWarm();
+    await this.kick();
+  }
+  async quickStart(id, count) {
+    await this.manual.start(id, count);
+    await this.kick();
+  }
+  async quickImage(id, index, bytes) {
+    await this.manual.put(id, index, bytes);
+    await this.kick();
+  }
+  async quickStatus(id) {
+    return this.manual.status(id);
   }
 
   // Containern, så som run.js använder den.

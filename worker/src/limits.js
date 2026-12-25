@@ -7,3 +7,5 @@ export const ANALYSIS_DAILY_ROWS = 5000; // analyskön
 // 2 000 s per dygn är högst 17 av de 25 GiB-timmar och 258 av de 375 processorminuter som ingår per månad.
 export const IMAGE_DAILY_SECONDS = 2000;
 export const IMAGE_SESSION_SECONDS = 240;
+// Av dygnets tid sparas så här mycket åt Snabbvärdera: bakgrunden får aldrig ta allt. Taket är oförändrat.
+export const IMAGE_MANUAL_RESERVE = 500;

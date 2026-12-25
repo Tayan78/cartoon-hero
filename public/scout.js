@@ -122,14 +122,14 @@ function verdict(r) {
 
 // ---------- Kalkylen ----------
 // Infälld: vinst och ROI. Utfälld: säkerhet, hela uträkningen och dina egna antal.
-const LEVEL_TEXT = { hog: "Hög", medel: "Medel", lag: "Låg", manuell: "Dina antal" };
-const LEVEL_WHY = { hog: "text och bild säger samma sak", medel: "antalet kommer från en källa", lag: "antalet är osäkert, lita inte på vinsten", manuell: "du har rättat eller bekräftat antalen" };
+export const LEVEL_TEXT = { hog: "Hög", medel: "Medel", lag: "Låg", manuell: "Dina antal" };
+export const LEVEL_WHY = { hog: "text och bild säger samma sak", medel: "antalet kommer från en källa", lag: "antalet är osäkert, lita inte på vinsten", manuell: "du har rättat eller bekräftat antalen" };
 const FROM_TEXT = { text: "annonstexten", bild: "bilden", modellnummer: "modellnumren i texten" };
-const LINE_TEXT = { horse: "Hästar", foal: "Föl", rider: "Ryttare", person: "Övriga människor", unknown: "Okända figurer", accessory: "Tillbehör" };
+const LINE_TEXT = { horse: "Hästar", foal: "Föl", rider: "Ryttare", person: "Övriga människor", unknown: "Okända figurer", accessory: "Tillbehör", extra: "Eget värde" };
 const FIELDS = [["horses", "Hästar"], ["foals", "Föl"], ["riders", "Ryttare"], ["people", "Övriga människor"]];
 const NO_CALC = { antal_saknas: "Ingen kalkyl: inga hästar, föl eller ryttare hittade", pris_saknas: "Ingen kalkyl: pris saknas", prisgrund_oklar: "Ingen kalkyl: oklart om priset gäller hela partiet" };
 const openCalc = new Set(); // utfällda kalkyler
-const ore = (n) => kr(n / 100).replace("-", "−");
+export const ore = (n) => kr(n / 100).replace("-", "−");
 const countList = (c) => FIELDS.filter(([k]) => c?.[k] > 0).map(([k, t]) => `${c[k]} ${t.toLowerCase()}`).join(", ") || "inga";
 
 function calcHead(c) {
@@ -141,20 +141,22 @@ function calcHead(c) {
   return `<b class="sc-profit${sure && !e.preliminary ? (e.profit_ore > 0 ? " plus" : " minus") : ""}">${e.profit_ore > 0 ? "+" : ""}${ore(e.profit_ore)}</b> <span>ROI ${String(e.roi_percent).replace("-", "−")} %</span>${sure ? "" : ` <span class="sc-control">Osäkert</span>`}${e.preliminary ? ` <span class="muted">vid nuvarande bud</span>` : ""}${wait}`;
 }
 
-function calcRows(e) {
+export function calcRows(e) {
   const guess = (k) => (e.assumed?.includes(k) ? ` <span class="muted">(antaget)</span>` : "");
   const row = (name, value, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}><td>${name}</td><td>${value}</td></tr>`;
-  const minus = (n) => `−${ore(n)}`;
+  const minus = (n) => (n ? `−${ore(n)}` : ore(0));
+  const name = (g) => (e.manual && g === "unknown" ? "Övriga figurer" : LINE_TEXT[g]);
   return `<table class="sc-table"><tbody>
-    ${e.lines.map((l) => row(`${LINE_TEXT[l.group]}: ${l.count} st${l.by_model ? ` <span class="muted">(${l.by_model} med eget modellpris)</span>` : ""}`, ore(l.value_ore))).join("")}
+    ${e.lines.map((l) => row(`${name(l.group)}${l.group === "extra" ? "" : `: ${l.count} st`}${l.by_model ? ` <span class="muted">(${l.by_model} med eget modellpris)</span>` : ""}`, ore(l.value_ore))).join("")}
     ${row("Försäljningsvärde", ore(e.revenue_ore), "sum")}
     ${row(`Försäljningsavgift${guess("forsaljningsavgift")}`, minus(e.sale_fee_ore))}
     ${row("Riskreserv", minus(e.risk_ore))}
-    ${row(`Pris${e.preliminary ? ` <span class="muted">(nuvarande bud eller utrop)</span>` : ""}`, minus(e.price_ore))}
+    ${e.status === "utan_pris" ? "" : `${row(`Pris${e.preliminary ? ` <span class="muted">(nuvarande bud eller utrop)</span>` : ""}`, minus(e.price_ore))}
     ${row(`Köparskydd${guess("koparskydd")}`, minus(e.buyer_fee_ore))}
     ${row(`Frakt${guess("frakt")}`, minus(e.shipping_ore))}
+    ${e.manual ? row("Total investering", ore(e.cost_ore), "sum") : ""}
     ${row("Vinst", ore(e.profit_ore), "sum")}
-    ${row("ROI på det du betalar", `${String(e.roi_percent).replace("-", "−")} %`)}
+    ${row("ROI på det du betalar", e.roi_percent == null ? "–" : `${String(e.roi_percent).replace("-", "−")} %`)}`}
   </tbody></table>`;
 }
 
@@ -349,12 +351,12 @@ async function load(more = false) {
 
 const n = (v) => Number(v) || 0;
 // Systemets antal mot dina. Målen gäller innan vinsten får styra några notiser.
-const SOURCE_TEXT = { tradera: "Tradera", vinted: "Vinted", blocket: "Blocket" };
-function evalHtml(e) {
+export const SOURCE_TEXT = { tradera: "Tradera", vinted: "Vinted", blocket: "Blocket", facebook: "Marketplace", privat: "Privat säljare", loppis: "Loppis", annat: "Annat" };
+export function evalHtml(e, { what = "annonser", id = "sc-eval" } = {}) {
   if (!e) return "";
   const pct = (a, b) => (b ? `${Math.round((100 * a) / b)} %` : "–");
   const row = (name, x) => `<tr><td>${esc(name)}</td><td>${n(x.n)}</td><td>${pct(x.close, x.n)}</td><td>${pct(x.exact, x.n)}</td><td>${pct(x.too_high, x.priced)}</td></tr>`;
-  return `<div id="sc-eval"><p><b>Systemets träffsäkerhet:</b> ${n(e.n)} av minst 100 annonser kontrollerade av dig</p>
+  return `<div id="${id}"><p><b>Systemets träffsäkerhet:</b> ${n(e.n)} av minst 100 ${what} kontrollerade av dig</p>
     ${e.n ? `<table class="sc-table"><thead><tr><th></th><th>Antal</th><th>Nästan rätt</th><th>Helt rätt</th><th>För hög vinst</th></tr></thead><tbody>
       ${row("Alla", e)}${Object.entries(e.by_source).map(([k, x]) => row(SOURCE_TEXT[k] ?? k, x)).join("")}${Object.entries(e.by_level).map(([k, x]) => row(`Säkerhet: ${(LEVEL_TEXT[k] ?? k).toLowerCase()}`, x)).join("")}
     </tbody></table>` : ""}
@@ -418,8 +420,9 @@ export function openScout() {
   if ($("sc-follow-fold").open) loadFollowup();
 }
 
-export function setupScout({ api, openProduct }) {
+export function setupScout({ api, openProduct, openQuick }) {
   d = { api };
+  $("sc-quick").addEventListener("click", openQuick);
   $("sc-filter").addEventListener("click", (e) => {
     const b = e.target.closest("[data-filter]");
     if (!b) return;

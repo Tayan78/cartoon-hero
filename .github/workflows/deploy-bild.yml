@@ -8,9 +8,11 @@ on:
     branches: [master]
     paths:
       - worker-bild/**
+      - lib/lotvalue.js
       - lib/lotvision.js
       - lib/partmatch.js
       - lib/partcrop.js
+      - public/lotcalc.js
       - worker/src/analysis.js
       - worker/src/limits.js
       - .github/workflows/deploy-bild.yml

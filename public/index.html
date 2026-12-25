@@ -950,6 +950,7 @@
     </section>
 
     <section id="view-scout" class="view" hidden>
+      <button id="sc-quick" type="button" class="primary big">Snabbvärdera</button>
       <div class="hist-head">
         <div id="sc-filter" class="chips" role="group" aria-label="Visa">
           <button type="button" class="chip on" data-filter="open">Att granska</button>
@@ -989,6 +990,54 @@
         <summary>Uppföljning</summary>
         <div id="sc-follow"></div>
       </details>
+    </section>
+
+    <!-- Snabbvärdera: egna bilder av ett parti → antal, värde och maxbud (public/quick.js) -->
+    <section id="view-quick" class="view" hidden>
+      <div id="q-pick" class="q-pick">
+        <button id="q-camera-btn" type="button" class="secondary">Ta foto</button>
+        <button id="q-files-btn" type="button" class="secondary">Välj bilder</button>
+        <button id="q-paste" type="button" class="secondary">Klistra in</button>
+        <input id="q-camera" type="file" accept="image/*" capture="environment" hidden>
+        <input id="q-files" type="file" accept="image/*,.heic,.heif" multiple hidden>
+      </div>
+      <p id="q-msg" class="hint" role="status">Högst tio bilder. De raderas så fort de är lästa, om du inte väljer att spara dem.</p>
+      <ul id="q-photos" class="q-photos" hidden></ul>
+      <fieldset id="q-mode" class="q-mode" hidden>
+        <legend>Vad visar bilderna?</legend>
+        <label><input type="radio" name="q-mode" value="samma" checked> Samma parti från olika håll</label>
+        <label><input type="radio" name="q-mode" value="olika"> Olika grupper som ska summeras</label>
+      </fieldset>
+      <details id="q-info" class="fold">
+        <summary>Pris och uppgifter (frivilligt)</summary>
+        <div class="p-grid">
+          <label class="field"><span>Inköpspris (kr)</span><input data-q="price" type="number" inputmode="numeric" min="0"></label>
+          <label class="field"><span>Frakt (kr)</span><input data-q="shipping" type="number" inputmode="numeric" min="0"></label>
+          <label class="field"><span>Köparskydd (kr)</span><input id="q-fee" data-q="fee" type="number" inputmode="numeric" min="0" placeholder="Räknas ut"></label>
+          <label class="field"><span>Plattform</span><select id="q-platform">
+            <option value="annat">Välj eller lämna</option><option value="facebook">Marketplace / Facebook</option><option value="privat">Privat säljare</option><option value="loppis">Loppis</option><option value="tradera">Tradera</option><option value="blocket">Blocket</option><option value="vinted">Vinted</option>
+          </select></label>
+        </div>
+        <label class="field"><span>Annonslänk</span><input id="q-url" type="url" inputmode="url" autocapitalize="off" placeholder="https://"></label>
+        <label class="q-check"><input data-q="pickup" type="checkbox"> Jag hämtar på plats (ingen frakt)</label>
+      </details>
+      <button id="q-go" type="button" class="primary big" disabled>Värdera</button>
+      <div id="q-progress" class="q-progress" hidden>
+        <div class="meter"><span id="q-bar"></span></div>
+        <p id="q-step" class="hint" role="status"></p>
+      </div>
+      <button id="q-byhand" type="button" class="link" hidden>Fyll i antalen själv</button>
+      <div id="q-result" hidden></div>
+      <button id="q-new" type="button" class="secondary" hidden>Ny värdering</button>
+      <details id="q-history" class="fold">
+        <summary>Tidigare manuella värderingar</summary>
+        <ul id="q-list" class="sc-list"></ul>
+        <div id="q-eval"></div>
+      </details>
+      <dialog id="q-crop" class="q-crop" aria-label="Beskär bilden">
+        <div class="q-stage"><img id="q-crop-img" alt=""><div id="q-box" class="q-box"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+        <div class="q-crop-acts"><button id="q-crop-cancel" type="button" class="secondary">Avbryt</button><button id="q-crop-ok" type="button" class="primary">Beskär</button></div>
+      </dialog>
     </section>
 
     <!-- Modellkatalogen: din Schleich-katalog med försäljningsdata -->

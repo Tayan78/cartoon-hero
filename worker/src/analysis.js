@@ -260,6 +260,7 @@ export async function daily(env, now = Date.now()) {
       ON CONFLICT(model_number) DO UPDATE SET n = excluded.n, p25 = excluded.p25, median = excluded.median, updated_at = excluded.updated_at`).bind(JSON.stringify(changed), at),
     db.prepare("DELETE FROM model_prices WHERE model_number IN (SELECT value FROM json_each(?1))").bind(JSON.stringify([...old.keys()])),
     db.prepare("DELETE FROM analysis_jobs WHERE updated_at < ?1").bind(iso(now - KEEP_DAYS * 24 * HOUR)),
+    db.prepare("DELETE FROM quick_lots WHERE saved = 0 AND created_at < ?1").bind(iso(now - 24 * HOUR)), // utkast i Snabbvärdera
     db.prepare("DELETE FROM image_jobs WHERE updated_at < ?1").bind(iso(now - KEEP_DAYS * 24 * HOUR)),
   ]);
   await countRows(db, changed.length + old.size + 1, now);

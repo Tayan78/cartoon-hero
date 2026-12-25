@@ -6,6 +6,7 @@ import { hasLocalDraft } from "./receive.js";
 import { setResume } from "./resume.js";
 import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
 import { openVinted, setupVinted, vintedCount } from "./vinted.js";
+import { openQuick, setupQuick } from "./quick.js";
 import { openScout, setupScout } from "./scout.js";
 import { countryName, openProduct, setupProduct } from "./produkt.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
@@ -81,7 +82,7 @@ const getSettings = () => {
 };
 
 // ---------- vyer ----------
-const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted", "scout", "product"];
+const views = ["home", "scan", "result", "history", "capture", "groups", "review", "settings", "seller", "market", "ops", "bi", "purchases", "campaign", "models", "hub", "mydash", "site", "books", "lager", "vinted", "scout", "quick", "product"];
 const TITLES = {
   home: "Loppisskannern",
   scan: "Skanna",
@@ -105,6 +106,7 @@ const TITLES = {
   lager: "Lager",
   vinted: "Vinted",
   scout: "Inköparen",
+  quick: "Snabbvärdera",
   product: "Produktregister",
 };
 let currentView = "home";
@@ -112,10 +114,10 @@ let currentView = "home";
 // Menyn: Hem, Lager, Skapa (ark), Annonser, Analys. Drift och inställningar nås från
 // kugghjulet på Hem, Verksamheten och Inköp från Analys.
 const TAB_ROOTS = ["home", "lager", "groups", "hub"];
-const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", scout: "analytics", seller: "analytics", models: "analytics", product: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
+const TAB_OF = { result: "home", scan: "home", history: "home", review: "groups", settings: "home", ops: "home", market: "home", purchases: "analytics", books: "analytics", campaign: "groups", vinted: "groups", bi: "analytics", scout: "analytics", quick: "analytics", seller: "analytics", models: "analytics", product: "analytics", hub: "analytics", mydash: "analytics", site: "analytics" };
 let scoutFrom = "hub";
 function markTab(name) {
-  if (name === "scout" && scoutFrom === "home") name = "home";
+  if (["scout", "quick"].includes(name) && scoutFrom === "home") name = "home";
   const tab = name === "capture" ? (captureFrom === "groups" ? "groups" : captureFrom === "lager" ? "lager" : "home") : name in TAB_OF ? TAB_OF[name] : name;
   for (const b of document.querySelectorAll("#tabbar .tab")) b.classList.toggle("on", b.dataset.tab === tab);
 }
@@ -2098,6 +2100,7 @@ function goBack() {
   if (currentView === "market") return openOps();
   if (currentView === "vinted") return openGroups();
   if (currentView === "campaign") return campaignFrom === "hub" ? openHub() : openGroups("exported");
+  if (currentView === "quick") return openScoutView(scoutFrom); // värderingen ligger kvar i vyn
   if (currentView === "scout" && scoutFrom === "home") return openHome();
   if (currentView === "product" && productBack) return productBack();
   if (["bi", "scout", "product", "seller", "models", "mydash", "site", "books"].includes(currentView)) return openHub();
@@ -2145,7 +2148,7 @@ createSheet.addEventListener("click", (e) => {
 // Direktlänkar: #vy öppnar vyn med sin egen laddning.
 const OPEN_BY_HASH = {
   home: openHome, lager: () => openLager(), groups: () => openGroups(), review: () => openGroups("review"), hub: () => openHub(), analytics: () => openHub(),
-  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), scout: () => openScoutView(), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"), product: () => openProductView(),
+  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), scout: () => openScoutView(), quick: () => openQuickView(), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"), product: () => openProductView(),
   mydash: () => openMyDash(), site: () => openSite(), campaign: () => openCampaign("hub"), vinted: () => openVintedView(), books: () => openBooks(), purchases: () => openPurchases("hub"),
   ops: () => openOps(), settings: () => openSettings(), market: () => openMarket(), scan: () => resetScan(), result: () => resetScan(), history: () => openHistory(), capture: () => openCapture(null, "home"),
 };
@@ -4189,7 +4192,18 @@ setupVinted({
   api: (body) => marketApi({ action: "vinted", ...body }),
   openProduct: (q, setTitle) => openProductView({ q, back: () => show("vinted"), use: { label: "Använd i Vinted-utkastet", run: (t) => (show("vinted"), setTitle(t)) } }),
 });
-setupScout({ api: (body) => marketApi({ action: "scout", ...body }), openProduct: (q) => openProductView({ q, back: () => openScoutView(scoutFrom) }) });
+setupScout({ api: (body) => marketApi({ action: "scout", ...body }), openProduct: (q) => openProductView({ q, back: () => openScoutView(scoutFrom) }), openQuick: () => openQuickView() });
+setupQuick({
+  api: (body) => marketApi({ action: "scout", ...body }),
+  decode: decodeSmall,
+  toJpeg,
+  openProduct: (q) => openProductView({ q, back: () => show("quick") }),
+  bought: (id) => store.set("purchase_current", String(id)),
+});
+function openQuickView() {
+  show("quick");
+  openQuick();
+}
 let productBack = null;
 function openProductView({ q = "", back = null, use = null } = {}) {
   productBack = back;

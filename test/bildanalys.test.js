@@ -5,7 +5,7 @@ import { catalogD1, fakeD1 } from "./helpers/fake-d1.js";
 import { DETECT_SIZE, combineImages, countImage, mergeVision, readBoxes, vote } from "../lib/lotvision.js";
 import { evaluate, mayNotify } from "../lib/lotvalue.js";
 import { analysis, analysisStatus, calcFor, estimates, forecasts, runQueue } from "../worker/src/analysis.js";
-import { IMAGE_DAILY_SECONDS, IMAGE_SESSION_SECONDS } from "../worker/src/limits.js";
+import { IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_SESSION_SECONDS } from "../worker/src/limits.js";
 import { recordPage } from "../worker/src/scout.js";
 import { fetchImage, loadReferences, pending, ready, runImages } from "../worker-bild/src/run.js";
 
@@ -126,7 +126,7 @@ test("Referenserna: bara figurer med känd grupp ur katalogen", async () => {
   const w = world();
   const got = [];
   assert.equal(await loadReferences(w.env, async (rows) => got.push(...rows)), 1);
-  assert.deepEqual(got, [["horse", VEC]]);
+  assert.deepEqual(got, [["horse", VEC, "13773"]]);
 });
 
 test("Containertiden: hårt tak per dygn som bokas i förväg och inte kan överskridas", async () => {
@@ -134,7 +134,7 @@ test("Containertiden: hårt tak per dygn som bokas i förväg och inte kan över
   const month = IMAGE_DAILY_SECONDS * 31;
   assert.ok(month / 3600 < 25 * 0.8 && month / 4 / 60 < 375 * 0.8 && (month * 4) / 3600 < 200 * 0.8);
   const w = world();
-  w.env.DB.sqlite.prepare("INSERT INTO usage (day, api, count) VALUES ('2026-12-24', 'bild_sek', ?)").run(IMAGE_DAILY_SECONDS - 100);
+  w.env.DB.sqlite.prepare("INSERT INTO usage (day, api, count) VALUES ('2026-12-24', 'bild_sek', ?)").run(IMAGE_DAILY_SECONDS - IMAGE_MANUAL_RESERVE - 100);
   await w.add(1);
   await w.text();
   await w.look();
@@ -144,9 +144,9 @@ test("Containertiden: hårt tak per dygn som bokas i förväg och inte kan över
   await c.add(1);
   await c.text();
   c.machine.start = async () => { throw new Error("nej"); };
-  c.env.DB.sqlite.prepare("INSERT INTO usage (day, api, count) VALUES ('2026-12-24', 'bild_sek', ?)").run(IMAGE_DAILY_SECONDS - 80);
+  c.env.DB.sqlite.prepare("INSERT INTO usage (day, api, count) VALUES ('2026-12-24', 'bild_sek', ?)").run(IMAGE_DAILY_SECONDS - IMAGE_MANUAL_RESERVE - 80);
   assert.equal((await c.look()).stopped, "dygnstak");
-  assert.deepEqual([c.log, c.seconds(), c.job().status], [[], IMAGE_DAILY_SECONDS - 80, "vantar"]);
+  assert.deepEqual([c.log, c.seconds(), c.job().status], [[], IMAGE_DAILY_SECONDS - IMAGE_MANUAL_RESERVE - 80, "vantar"]);
 });
 
 test("Containern stängs alltid av, och felen tas om högst tre gånger", async () => {
