@@ -7,8 +7,8 @@ Ingen extern AI används: modellerna körs i en egen container utan internetåtk
 ## Flödet
 
 1. Analyskön (`docs/ANALYSKO.md`) läser texten och lägger bildlänkarna i `image_jobs`.
-2. Tjänsten `loppis-bildanalys` (`worker-bild/`) tittar i kön varje minut. En omgång startar när fem annonser
-   väntar eller när den äldsta väntat 20 minuter, eftersom varje start kostar tid.
+2. Tjänsten `loppis-bildanalys` (`worker-bild/`) tittar i kön varje minut, och väcks direkt av analyskön
+   när en brådskande annons kommer. Hur länge en annons får vänta styrs av prioriteten, se nedan.
 3. Tjänsten hämtar bilderna, bara från marknadsplatsernas egna bildservrar, och skickar dem till containern.
 4. YOLOX-m hittar figurerna. DINOv2-small jämför varje figur med referensbilderna och avgör om den är
    häst, föl, människa eller annat.
@@ -18,6 +18,21 @@ Tradera: högst tio bilder. Vinted och Blocket: en bild. Samma bilder analyseras
 
 Tjänsten är skild från bevakningen och delar bara databas med den. Ett fel här, även vid deploy,
 kan varken fördröja eller stoppa sökningar och notiser.
+
+## Prioriteten (`imageClass` i `worker/src/analysis.js`)
+
+| Prioritet | Annonser | Längsta väntan tills containern startar |
+|---|---|---|
+| direkt | Fast pris eller köp nu med tydliga partisignaler (gruppen parti, minst tre djur i texten, Granska först eller egen tillagd) | ingen |
+| normal | Övriga relevanta annonser, även auktioner som slutar inom ett dygn | tre minuter |
+| lag | Rena auktioner med mer än ett dygn kvar | 30 minuter |
+
+`next_at` är senaste start. När containern ändå är igång följer alla väntande annonser med, i prioritetsordning
+och därefter nyast först. Bevakningen väntar aldrig: väckningen sker i analyskön, efter att texten sparats.
+Gränserna gäller så länge dygnstaket räcker.
+
+Varje start räknas i `usage`: `bild_starter` (antal) och `bild_start_sek` (tid från bokning till läsklar
+container). Drift visar dem med svarstiden per prioritet, från upptäckt till läst bild, det senaste dygnet.
 
 ## Reglerna (`lib/lotvision.js`)
 
@@ -53,6 +68,16 @@ Containern (`basic`: 1 GiB minne, 1/4 processor, 4 GB disk) får köra högst 2 
 | Minne | 17,2 GiB-timmar | 25 |
 | Processor | 258 minuter | 375 |
 | Disk | 69 GB-timmar | 200 |
+
+Kostnad utöver Workers Paid vid andra dygnstak, 31 dygn och full last (`imageMonthlyUsd`). Taket är oförändrat 2 000:
+
+| Dygnstak | Kostnad per månad |
+|---|---|
+| 2 000 s | 0 dollar |
+| 2 900 s | 0 dollar (gränsen: sedan tar minnet i det som ingår slut) |
+| 4 000 s | 0,26 dollar |
+| 6 000 s | 0,72 dollar |
+| 10 000 s | 1,69 dollar |
 
 Tiden bokas innan containern startar och överskottet lämnas tillbaka efteråt. Avbryts en omgång ligger
 bokningen kvar. Containern stänger dessutom av sig själv efter 30 sekunder utan arbete och när den bokade tiden är slut.

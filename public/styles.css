@@ -976,6 +976,16 @@ body[data-view="home"] > .top { display: none; }
 .sc-calc > :not(summary) { margin: 0 12px 8px; }
 .sc-calc > .sc-table { width: calc(100% - 24px); }
 .sc-profit { font-size: 18px; font-variant-numeric: tabular-nums; }
+.sc-state { font-size: 13px; color: var(--muted); }
+.sc-state.s-klar { color: var(--green); }
+.sc-state.s-granska, .sc-state.s-dygnstak { font-weight: 600; color: inherit; }
+.sc-buy .hint:empty { display: none; }
+.sc-rule { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.sc-rule .wide { grid-column: 1 / -1; }
+.sc-rule input, .sc-rule select { width: 100%; min-width: 0; }
+.sc-rule .link { align-self: end; min-height: 44px; }
+.sc-trial { margin: 0 0 10px; padding-left: 18px; font-size: 14px; overflow-wrap: anywhere; }
+.sc-trial li { margin-bottom: 8px; }
 .sc-profit.plus { color: var(--green); }
 .sc-profit.minus { color: var(--red); }
 .sc-table .sum td { font-weight: 600; }

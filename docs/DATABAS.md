@@ -158,6 +158,11 @@ Tabellerna `scout_external`, `scout_search_state`, `scout_events` och `scout_par
 
 Tabellerna `analysis_jobs`, `analysis_settings` och `model_prices` (`worker/src/analysis.js`): analyskön och kalkylen till Inköparen. Se [ANALYSKO.md](ANALYSKO.md).
 
+## Köpbedömning och provläge (migration 0037)
+
+`analysis_interest` är en logg över din köpbedömning per annons. `analysis_settings.rules` är gränserna för notiser i
+provläge. Se `docs/KOPNOTISER.md`.
+
 ## Snabbvärdera (migration 0036)
 
 Tabellerna `quick_lots` och `quick_photos` (`worker/src/quick.js`): dina manuella värderingar och de bilder du valt att spara. Se [SNABBVARDERA.md](SNABBVARDERA.md).

@@ -1,7 +1,7 @@
 // Bildtjänsten: varje minut tittar den efter bilder i kön och kör i så fall en omgång i containern.
 import { DurableObject } from "cloudflare:workers";
 import { ManualQueue } from "./manual.js";
-import { ready, runImages } from "./run.js";
+import { pending, runImages } from "./run.js";
 
 const PORT = 8080;
 
@@ -14,7 +14,7 @@ export class Vision extends DurableObject {
     const manual = this.manual;
     try {
       await manual.purge();
-      if ((await manual.wanted()) || (await ready(this.env))) await runImages(this.env, this.machine(), { manual });
+      if ((await manual.wanted()) || (await pending(this.env))) await runImages(this.env, this.machine(), { manual });
     } catch (err) {
       // Annonserna: inget eget nytt försök, schemat väcker kön igen inom en minut.
       console.error("bildanalysen", String(err?.message ?? err));
@@ -78,6 +78,6 @@ export class Vision extends DurableObject {
 
 export default {
   async scheduled(_event, env) {
-    if (await ready(env)) await env.VISION.get(env.VISION.idFromName("main")).kick();
+    if (await pending(env)) await env.VISION.get(env.VISION.idFromName("main")).kick();
   },
 };

@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { catalogD1, fakeD1 } from "./helpers/fake-d1.js";
 import { DETECT_SIZE, combineImages, countImage, drawable, labelBoxes, mergeVision, readBoxes, vote } from "../lib/lotvision.js";
 import { evaluate, mayNotify } from "../lib/lotvalue.js";
-import { analysis, analysisStatus, calcFor, estimates, forecasts, runQueue } from "../worker/src/analysis.js";
-import { IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_SESSION_SECONDS } from "../worker/src/limits.js";
+import { analysis, analysisStatus, calcFor, estimates, forecasts, imageClass, runQueue, sweep } from "../worker/src/analysis.js";
+import { IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_SESSION_SECONDS, IMAGE_WAIT_MS, imageMonthlyUsd } from "../worker/src/limits.js";
 import { recordPage } from "../worker/src/scout.js";
-import { fetchImage, loadReferences, pending, ready, runImages } from "../worker-bild/src/run.js";
+import { fetchImage, loadReferences, pending, runImages } from "../worker-bild/src/run.js";
 
 const T0 = Date.parse("2026-12-24T12:00:00Z");
 const MIN = 60_000;
@@ -128,16 +128,80 @@ test("Hela vägen: bilden ger antalet, länkarna töms och samma bilder läses e
   assert.deepEqual(w.log, []); // containern startas inte i onödan
 });
 
-test("Annonser samlas i omgångar: fem på en gång eller tjugo minuters väntan", async () => {
+const AUCTION = { itemType: "Auction", buyItNowPrice: 0, nextBid: 50 };
+const inHours = (w, h) => new Date(w.t + h * 60 * MIN).toISOString();
+
+test("Kön: partier till fast pris startar direkt, övriga inom tre minuter, långa auktioner sist", async () => {
+  assert.deepEqual(IMAGE_WAIT_MS, { direkt: 0, normal: 2 * MIN, lag: 30 * MIN }); // schemat tittar varje minut
+  const w = world();
+  let kicks = 0;
+  w.env.VISION = { idFromName: (n) => n, get: () => ({ kick: async () => void kicks++ }) };
+  await w.add(1, { shortDescription: "Schleich blandat" }); // oklart om det är ett parti
+  await w.text();
+  assert.deepEqual([kicks, await pending(w.env, w.t), await pending(w.env, w.t + 2 * MIN)], [0, false, true]);
+  await w.add(2, { ...AUCTION, endDate: inHours(w, 100) });
+  await w.text();
+  assert.equal(kicks, 0);
+  await w.add(3);
+  await w.text();
+  assert.deepEqual([kicks, await pending(w.env, w.t)], [1, true]);
+  // Containern är igång: alla följer med, i prioritetsordning.
+  assert.equal((await w.look()).done, 3);
+  assert.deepEqual(w.sql("SELECT external_id AS id FROM image_jobs ORDER BY updated_at").map((r) => r.id), ["3", "1", "2"]);
+  assert.equal(w.log.filter((x) => x.startsWith("start")).length, 1);
+  await analysis(w.env, { op: "analysis_save", vision: false }, w.t);
+  await w.add(4);
+  await w.text();
+  assert.deepEqual([kicks, await pending(w.env, w.t + 60 * MIN)], [1, false]);
+});
+
+test("Prioriteten: tydligt parti, köp nu och tid kvar", () => {
+  const now = T0;
+  const at = (h) => new Date(now + h * 3600_000).toISOString();
+  const k = (x) => imageClass({ source: "tradera", b_group: "oklart", buy_now: 0, end_at: at(100), ...x }, now);
+  assert.deepEqual([k({ b_group: "parti", buy_now: 100 }), k({ buy_now: 100, counts: { horses: 3 } }), k({ buy_now: 100 }), k({ b_group: "parti" }), k({ end_at: at(5) }), k({ end_at: null })], ["direkt", "direkt", "normal", "lag", "normal", "normal"]);
+  const e = (x) => imageClass({ source: "vinted", tier: "kolla_bild", origin: "live", ...x }, now);
+  assert.deepEqual([e({}), e({ tier: "granska_forst" }), e({ origin: "manual" }), e({ counts: { horses: 2, foals: 1 } })], ["normal", "direkt", "direkt", "direkt"]);
+});
+
+test("Bildtjänsten som inte svarar stoppar inte texten, och startens tid mäts", async () => {
+  const w = world();
+  w.env.VISION = { idFromName: (n) => n, get: () => ({ kick: async () => { throw new Error("borta"); } }) };
+  w.machine.start = async () => void (w.t += 9000);
+  await w.add(1);
+  assert.equal((await w.text()).done, 1);
+  await w.look();
+  const v = (await analysisStatus(w.env, w.t)).vision;
+  assert.deepEqual([v.starts, v.start_seconds, v.seconds, v.answers], [1, 9, 19, { direkt: { n: 1, median: 19, p90: 19 } }]);
+  assert.equal(JSON.parse(w.job().result).seconds, 10);
+});
+
+test("Kostnaden per månad för olika dygnstak", () => {
+  assert.deepEqual([2000, 2900, 4000, 6000, 10000].map((s) => Math.round(imageMonthlyUsd(s) * 100) / 100), [0, 0, 0.26, 0.72, 1.69]);
+});
+
+test("Kortets status: väntar, pågår, dygnstak och färdig", async () => {
   const w = world();
   await w.add(1);
+  const state = async () => (({ state, why }) => (why ? `${state} ${why}` : state))((await calcFor(w.env, ["tradera:1"], w.t))["tradera:1"]);
+  await sweep(w.env, w.t);
+  assert.equal(await state(), "vantar");
   await w.text();
-  assert.deepEqual([await pending(w.env, w.t), await ready(w.env, w.t), await ready(w.env, w.t + 20 * MIN)], [true, false, true]);
-  for (const id of [2, 3, 4, 5]) await w.add(id);
+  assert.equal(await state(), "vantar");
+  let during;
+  const reply = w.reply;
+  w.reply = () => reply();
+  const get = w.getImage;
+  w.getImage = async (u) => ((during ??= await state()), get(u));
+  await w.look();
+  assert.deepEqual([during, await state()], ["pagar", "klar"]);
+  // Taket är nått: nästa annons väntar till nästa dygn, och får då sin vanliga status.
+  w.env.DB.sqlite.exec(`UPDATE usage SET count = ${IMAGE_DAILY_SECONDS - IMAGE_MANUAL_RESERVE - 80} WHERE api = 'bild_sek'`);
+  w.images = ["https://img.tradera.net/9.jpg"];
+  await w.add(2);
   await w.text();
-  assert.equal(await ready(w.env, w.t), true);
-  await analysis(w.env, { op: "analysis_save", vision: false }, w.t);
-  assert.equal(await ready(w.env, w.t + 60 * MIN), false);
+  const two = async (t) => (await calcFor(w.env, ["tradera:2"], t))["tradera:2"].state;
+  assert.deepEqual([await two(w.t), await two(w.t + 24 * 60 * MIN)], ["dygnstak", "vantar"]);
 });
 
 test("Referenserna: bara figurer med känd grupp ur katalogen", async () => {
