@@ -3,8 +3,8 @@
 Räknar en försiktig vinst för varje relevant ny annons, helt skilt från bevakningen och notiserna.
 Resultatet sparas men **visas inte i Inköparen än**. Notiserna är oförändrade.
 
-I det här steget läses antal och modellnummer ur **texten**. Bilderna räknas bara, de tolkas inte.
-Saknar texten antal blir svaret `antal_saknas` i stället för en gissning. Ingen extern AI används.
+Kön läser antal och modellnummer ur **texten** och lämnar sedan bilderna till bildanalysen (`docs/BILDANALYS.md`).
+Saknar både text och bild antal blir svaret `antal_saknas` i stället för en gissning. Ingen extern AI används.
 
 ## Flödet
 
@@ -20,7 +20,8 @@ Saknar texten antal blir svaret `antal_saknas` i stället för en gissning. Inge
 | Tradera | ett anrop, `GET /v4/items/{id}`: rubrik, beskrivning, alla bildlänkar (högst 10) och frakt |
 | Vinted, Blocket | rubriken och den enda bild som redan sparats. Annonssidan öppnas inte. |
 
-Rubrik, beskrivning, bildlänkar och säljare från Tradera sparas inte, bara siffrorna.
+Rubrik, beskrivning och säljare från Tradera sparas inte, bara siffrorna. Bildlänkarna ligger i bildkön tills
+bilderna är lästa och töms sedan.
 
 ## Samma annons analyseras en gång
 
@@ -72,7 +73,8 @@ Katalogens `People` är alla människor. Bara figurer som heter ryttare (rider, 
 
 ## API
 
-`/data/scout` med `op`: `analysis_status`, `analysis_list` (`limit`) och `analysis_save` (`enabled`, `values`).
+`/data/scout` med `op`: `analysis_status`, `analysis_list` (`limit`), `analysis_forecasts` (`limit`, `bought`)
+och `analysis_save` (`enabled`, `vision`, `values`).
 
 ## Stänga av och återställa
 

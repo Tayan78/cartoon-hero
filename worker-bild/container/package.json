@@ -1,0 +1,10 @@
+{
+  "name": "loppis-bildanalys-container",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jpeg-js": "0.4.4",
+    "onnxruntime-node": "1.31.1",
+    "sharp": "0.35.6"
+  }
+}

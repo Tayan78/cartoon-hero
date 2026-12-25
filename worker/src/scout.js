@@ -143,7 +143,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 }
 
 // ---------- Data-API (/data/scout) ----------
-export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save"];
+export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts"];
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
 // de nya namnen tas emot som alias.

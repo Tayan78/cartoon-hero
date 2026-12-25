@@ -1,0 +1,8 @@
+*
+!lib/lotvision.js
+!lib/partmatch.js
+!lib/partcrop.js
+!worker-bild/container/package.json
+!worker-bild/container/package-lock.json
+!worker-bild/container/server.mjs
+!worker-bild/container/vision.mjs

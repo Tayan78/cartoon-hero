@@ -157,3 +157,5 @@ Tabellen `scout_hits` (operationer i `worker/src/scout.js`, route `/data/scout`)
 Tabellerna `scout_external`, `scout_search_state`, `scout_events` och `scout_parts` (`worker/src/external.js`): Blocket och Vinted i Inköparen. Se [EXTERNA-KALLOR.md](EXTERNA-KALLOR.md). Återställning: `worker/rollback/0030_scout_external.down.sql`.
 
 Tabellerna `analysis_jobs`, `analysis_settings` och `model_prices` (`worker/src/analysis.js`): analyskön och kalkylen till Inköparen. Se [ANALYSKO.md](ANALYSKO.md).
+
+Tabellerna `image_jobs` och `analysis_forecasts` (`worker-bild/`, `worker/src/analysis.js`): bildkön och den sparade ursprungsvärderingen per annons, som aldrig ändras eller gallras. Se [BILDANALYS.md](BILDANALYS.md).
