@@ -4,7 +4,7 @@
 import { traderaGet } from "../../lib/tradera.js";
 import { percentile, shippingOf } from "../../lib/lots.js";
 import { classifyText } from "../../lib/lotscout.js";
-import { ANALYSIS_VERSION, mergeValues, readLot, valuate } from "../../lib/lotvalue.js";
+import { ANALYSIS_VERSION, evaluate, mayNotify, mergeValues, readCorrection, readLot, valuate } from "../../lib/lotvalue.js";
 import { VISION_VERSION, mergeVision } from "../../lib/lotvision.js";
 import { addUsage } from "./monitor.js";
 import { ANALYSIS_DAILY_JOBS, ANALYSIS_DAILY_ROWS, DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS } from "./limits.js";
@@ -278,12 +278,15 @@ const adOf = (j) => {
 };
 
 // Räknar kalkylen för utvalda jobb: texten, bilden, annonsens pris, schabloner och modellpriser.
+// Systemets egen bedömning. Din rättelse följer med bredvid (mine) och ändrar den aldrig.
 async function valued(db, values, where, ...p) {
-  const rows = await all(db, `SELECT j.*, i.status AS image_status, i.result AS image_result, h.price, h.price_kind, h.buy_now, e.data
+  const rows = await all(db, `SELECT j.*, i.status AS image_status, i.result AS image_result, h.price, h.price_kind, h.buy_now, e.data, c.counts AS my_counts, c.created_at AS my_at
       FROM (SELECT j.* FROM analysis_jobs j ${where}) j
       LEFT JOIN image_jobs i ON i.source = j.source AND i.external_id = j.external_id
       LEFT JOIN scout_hits h ON j.source = 'tradera' AND h.id = CAST(j.external_id AS INTEGER)
-      LEFT JOIN scout_external e ON j.source = e.source AND j.external_id = e.external_id ORDER BY j.first_seen DESC`, ...p);
+      LEFT JOIN scout_external e ON j.source = e.source AND j.external_id = e.external_id
+      LEFT JOIN analysis_corrections c ON c.id = (SELECT MAX(x.id) FROM analysis_corrections x WHERE x.source = j.source AND x.external_id = j.external_id)
+     ORDER BY j.first_seen DESC`, ...p);
   const jobs = rows.map((r) => {
     const image = r.image_result ? JSON.parse(r.image_result) : null;
     return { ...r, image, result: mergeVision(JSON.parse(r.result), image?.counts ?? null) };
@@ -292,7 +295,9 @@ async function valued(db, values, where, ...p) {
   const prices = Object.fromEntries((numbers.length ? await all(db, "SELECT * FROM model_prices WHERE model_number IN (SELECT value FROM json_each(?1))", JSON.stringify(numbers)) : []).map((r) => [r.model_number, r]));
   return jobs.map((j) => {
     const ad = adOf(j);
-    return { job: j, ad, prices, estimate: valuate(j.result, ad, { values, prices }) };
+    const mine = j.my_counts ? { counts: JSON.parse(j.my_counts), at: j.my_at } : null;
+    if (mine) mine.estimate = valuate({ ...j.result, counts: { ...j.result.counts, ...mine.counts } }, ad, { values, prices });
+    return { job: j, ad, prices, estimate: valuate(j.result, ad, { values, prices }), mine };
   });
 }
 
@@ -301,6 +306,56 @@ export async function estimates(env, { limit = 50 } = {}) {
   const { values } = await settingsOf(env.DB);
   const list = await valued(env.DB, values, "WHERE j.status = 'klar' ORDER BY j.first_seen DESC LIMIT ?1", max);
   return list.map(({ job: j, estimate }) => ({ key: `${j.source}:${j.external_id}`, first_seen: j.first_seen, analysed_at: j.updated_at, image_status: j.image_status, image: j.image, result: j.result, estimate }));
+}
+
+// ---------- Korten i Inköparen ----------
+// Kalkylen till varje rad i listan. Annonser utanför kön (för gamla eller bortsorterade) saknas.
+const keyParts = (key) => {
+  const [, source, id] = /^(\w+):(.+)$/.exec(String(key ?? "")) ?? [];
+  if (!source) throw new Error("Annonsen saknas");
+  return { source, id };
+};
+export async function calcFor(env, keys) {
+  const db = env.DB;
+  const { values } = await settingsOf(db);
+  const list = JSON.stringify(keys.map(keyParts));
+  const scope = "JOIN json_each(?1) k ON j.source = json_extract(k.value, '$.source') AND j.external_id = json_extract(k.value, '$.id')";
+  const waiting = await all(db, `SELECT j.source, j.external_id, j.status FROM analysis_jobs j ${scope} WHERE j.result IS NULL`, list);
+  const out = Object.fromEntries(waiting.map((j) => [`${j.source}:${j.external_id}`, { waiting: ["vantar", "pagar"].includes(j.status), estimate: null }]));
+  for (const { job: j, estimate, mine } of await valued(db, values, `${scope} WHERE j.result IS NOT NULL`, list)) {
+    const shown = mine?.estimate ?? estimate;
+    const level = mine ? "manuell" : j.result.level;
+    out[`${j.source}:${j.external_id}`] = {
+      waiting: ["vantar", "pagar"].includes(j.image_status), estimate: shown, level, notify_ok: mayNotify(shown, level),
+      counts: mine ? mine.counts : j.result.counts, count_source: j.result.count_source, images: j.image ? { read: j.image.images_read, of: j.image.images } : null,
+      corrected_at: mine?.at ?? null, agent: mine ? { counts: j.result.counts, level: j.result.level, profit_ore: estimate.profit_ore ?? null } : null,
+    };
+  }
+  return out;
+}
+
+// Sparar dina antal som en ny rad i loggen, bredvid vad systemet sade just då. counts = null ångrar.
+async function correct(env, { key, counts }, now) {
+  const db = env.DB;
+  const { source, id } = keyParts(key);
+  const mine = counts === null ? null : readCorrection(counts);
+  const { values } = await settingsOf(db);
+  const [v] = await valued(db, values, "WHERE j.source = ?1 AND j.external_id = ?2 AND j.result IS NOT NULL", source, id);
+  if (!v) throw new Error("Annonsen är inte analyserad än");
+  const { job: j, ad, prices, estimate } = v;
+  const profit = mine && valuate({ ...j.result, counts: { ...j.result.counts, ...mine } }, ad, { values, prices }).profit_ore;
+  const agent = { version: VERSION, counts: j.result.counts, count_source: j.result.count_source, level: j.result.level, image: j.image?.counts ?? null, status: estimate.status, profit_ore: estimate.profit_ore ?? null, price_ore: ad.price_ore };
+  await db.prepare("INSERT INTO analysis_corrections (source, external_id, created_at, counts, profit_ore, agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+    .bind(source, id, iso(now), mine && JSON.stringify(mine), profit ?? null, JSON.stringify(agent)).run();
+  await countRows(db, 3, now);
+  return { calc: (await calcFor(env, [key]))[key] };
+}
+
+// Mätningen: din senaste rättelse eller bekräftelse per annons mot systemets bedömning.
+export async function evaluation(env) {
+  const { values } = await settingsOf(env.DB);
+  const rows = await all(env.DB, "SELECT source, counts, profit_ore, agent FROM analysis_corrections WHERE id IN (SELECT MAX(id) FROM analysis_corrections GROUP BY source, external_id) AND counts IS NOT NULL");
+  return evaluate(rows.map((r) => ({ ...r, counts: JSON.parse(r.counts), agent: JSON.parse(r.agent) })), values);
 }
 
 // ---------- Ursprungsvärderingen ----------
@@ -314,17 +369,17 @@ export async function saveForecasts(env, now = Date.now()) {
     db, values,
     `LEFT JOIN image_jobs i ON i.source = j.source AND i.external_id = j.external_id
      LEFT JOIN analysis_forecasts f ON f.source = j.source AND f.external_id = j.external_id
-     WHERE j.status = 'klar' AND f.source IS NULL AND j.first_seen >= ?1
+     WHERE j.status = 'klar' AND f.source IS NULL AND j.first_seen >= ?1 AND (j.input_key LIKE ?3 || '|%' OR j.runs >= ${MAX_RUNS})
        AND (i.source IS NULL OR i.status NOT IN ('vantar', 'pagar') OR i.first_seen < ?2)
      ORDER BY j.first_seen DESC LIMIT 25`,
-    iso(now - 2 * WINDOW_MS), iso(now - WINDOW_MS),
+    iso(now - 2 * WINDOW_MS), iso(now - WINDOW_MS), VERSION,
   );
   if (!list.length) return 0;
   const rows = list.map(({ job: j, ad, prices, estimate }) => ({
     source: j.source, external_id: j.external_id, first_seen: j.first_seen, status: estimate.status, profit_ore: estimate.profit_ore ?? null, roi_percent: estimate.roi_percent ?? null,
     data: JSON.stringify({
       version: VERSION, ad, counts: j.result.counts, count_source: j.result.count_source, level: j.result.level, models: j.result.models, pickup_only: j.result.pickup_only,
-      image: j.image && { status: j.image_status, ...j.image }, estimate, values,
+      image: j.image && { status: j.image_status, ...j.image }, estimate, notify_ok: mayNotify(estimate, j.result.level), values,
       model_prices: Object.fromEntries(j.result.models.filter((m) => prices[m.number]).map((m) => [m.number, { n: prices[m.number].n, p25: prices[m.number].p25 }])),
     }),
   }));
@@ -386,6 +441,8 @@ async function save(env, { enabled, vision, values }, now) {
 export async function analysis(env, body, now = Date.now()) {
   if (body.op === "analysis_save") return save(env, body, now);
   if (body.op === "analysis_forecasts") return { rows: await forecasts(env, body) };
+  if (body.op === "analysis_correct") return correct(env, body, now);
+  if (body.op === "analysis_eval") return { evaluation: await evaluation(env) };
   if (body.op === "analysis_list") return { rows: await estimates(env, body) };
   return { analysis: await analysisStatus(env, now) };
 }

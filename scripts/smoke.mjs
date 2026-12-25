@@ -1112,6 +1112,29 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   const lab = SC_ENV.DB.sqlite.prepare("SELECT label FROM scout_hits WHERE id = ?").get(id);
   if (lab?.label !== "rakna") fail("märkningen sparades inte");
   if (SC_ENV.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM scout_hits").get().n !== 3) fail("dubbletter i försökets tabell");
+  // Kalkylen: infälld med vinst och ROI, utfälld med uträkning, rättelse och logg.
+  await runQueue(SC_ENV, { get: async () => ({ shortDescription: "Schleich 10 hästar", shippingOptions: [{ cost: 65 }] }) });
+  await pg.click("#sc-refresh");
+  const card = pg.locator("#sc-list .sc-row:has(.sc-profit)").first();
+  await card.waitFor();
+  const cKey = await card.getAttribute("data-key");
+  const calc = pg.locator(`.sc-row[data-key="${cKey}"] .sc-calc`);
+  if (await calc.locator("table").isVisible()) fail("kalkylen är inte infälld från början");
+  if (!/kr\s+ROI −?\d+ %/.test(await calc.locator("summary").textContent())) fail(`vinst och ROI saknas: ${await calc.locator("summary").textContent()}`);
+  if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-infalld.png"), fullPage: true, style: SHOT_STYLE });
+  await calc.locator("summary").click();
+  if (!/Säkerhet: Medel[\s\S]*Hästar: 10 st[\s\S]*Riskreserv[\s\S]*Köparskydd[\s\S]*Frakt[\s\S]*Vinst/.test(await calc.textContent())) fail(`hela kalkylen visas inte: ${await calc.textContent()}`);
+  if ((await calc.locator("[type=submit]").textContent()) !== "Antalen stämmer") fail("bekräftelseknappen saknas");
+  await calc.locator('input[name="horses"]').fill("");
+  await calc.locator("[type=submit]").click();
+  await pg.waitForFunction((k) => /sparades inte/.test(document.querySelector(`.sc-row[data-key="${k}"] .sc-fix [role=status]`).textContent), cKey, { timeout: 5000 }).catch(() => fail("ett tomt antal stoppas inte"));
+  await calc.locator('input[name="horses"]').fill("4");
+  if ((await calc.locator("[type=submit]").textContent()) !== "Spara rättelse") fail("knappen byter inte text vid ändring");
+  await calc.locator("[type=submit]").click();
+  await pg.waitForFunction((k) => /Systemet sa: 10 hästar/.test(document.querySelector(`.sc-row[data-key="${k}"] .sc-calc`).textContent), cKey, { timeout: 5000 }).catch(() => fail("rättelsen visas inte"));
+  if (!(await calc.locator("table").isVisible()) || !/Hästar: 4 st/.test(await calc.textContent())) fail("kortet räknades inte om");
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("kalkylen ger vågrät rullning");
+  if (process.env.SHOT_SC) await calc.screenshot({ path: process.env.SHOT_SC.replace(".png", "-kalkyl.png"), style: SHOT_STYLE });
   // Äldst först och uppföljningen.
   await pg.click('#sc-order [data-order="oldest"]');
   await pg.waitForTimeout(300);
@@ -1121,6 +1144,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.waitForSelector("#sc-follow table");
   const fol = await pg.textContent("#sc-follow");
   if (!/Möjligt missade sökresultat/.test(fol) || !/Relevanta enligt dig/.test(fol) || !/Auktion/.test(fol)) fail(`uppföljningen saknar siffror: ${fol}`);
+  if (!/träffsäkerhet: 1 av minst 100/.test(fol)) fail(`mätningen saknas: ${fol}`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Partiförsöket ger vågrät rullning i 390 px");
   if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-markt.png"), fullPage: true, style: SHOT_STYLE });
 
@@ -1187,7 +1211,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (!/Inköparen · Blocket[\s\S]*Igång[\s\S]*ingen notis:[\s\S]*Inköparen · Vinted[\s\S]*Avstängd[\s\S]*1 manuella/.test(ops)) fail(`Drift är fel: ${ops}`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Drift ger vågrät rullning");
   // Analyskön: läget syns och schablonerna går att ändra.
-  if (!/Analyskön[\s\S]*Igång \(visas inte i Inköparen än\)[\s\S]*1 klara[\s\S]*1 med kalkyl/.test(ops)) fail(`Analyskön visas inte i Drift: ${ops}`);
+  if (!/Analyskön[\s\S]*Igång[\s\S]*\d+ klara[\s\S]*\d+ med kalkyl/.test(ops)) fail(`Analyskön visas inte i Drift: ${ops}`);
   await pg.click("#o-analysis summary");
   if ((await pg.inputValue('#o-analysis input[name="horse"]')) !== "45") fail("fel startvärde för häst");
   if (process.env.SHOT_SC) await pg.locator("#o-runs").screenshot({ path: process.env.SHOT_SC.replace(".png", "-drift.png") });

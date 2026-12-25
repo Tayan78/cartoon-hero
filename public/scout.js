@@ -120,6 +120,78 @@ function verdict(r) {
   </div>`;
 }
 
+// ---------- Kalkylen ----------
+// Infälld: vinst och ROI. Utfälld: säkerhet, hela uträkningen och dina egna antal.
+const LEVEL_TEXT = { hog: "Hög", medel: "Medel", lag: "Låg", manuell: "Dina antal" };
+const LEVEL_WHY = { hog: "text och bild säger samma sak", medel: "antalet kommer från en källa", lag: "antalet är osäkert, lita inte på vinsten", manuell: "du har rättat eller bekräftat antalen" };
+const FROM_TEXT = { text: "annonstexten", bild: "bilden", modellnummer: "modellnumren i texten" };
+const LINE_TEXT = { horse: "Hästar", foal: "Föl", rider: "Ryttare", person: "Övriga människor", unknown: "Okända figurer", accessory: "Tillbehör" };
+const FIELDS = [["horses", "Hästar"], ["foals", "Föl"], ["riders", "Ryttare"], ["people", "Övriga människor"]];
+const NO_CALC = { antal_saknas: "Ingen kalkyl: inga hästar, föl eller ryttare hittade", pris_saknas: "Ingen kalkyl: pris saknas", prisgrund_oklar: "Ingen kalkyl: oklart om priset gäller hela partiet" };
+const openCalc = new Set(); // utfällda kalkyler
+const ore = (n) => kr(n / 100).replace("-", "−");
+const countList = (c) => FIELDS.filter(([k]) => c?.[k] > 0).map(([k, t]) => `${c[k]} ${t.toLowerCase()}`).join(", ") || "inga";
+
+function calcHead(c) {
+  const e = c.estimate;
+  if (!e) return `<span class="muted">${c.waiting ? "Räknar på annonsen…" : "Annonsen gick inte att räkna på"}</span>`;
+  const wait = c.waiting ? ` <span class="muted">(bilden är inte läst än)</span>` : "";
+  if (e.status !== "klar") return `<span class="muted">${NO_CALC[e.status] ?? "Ingen kalkyl"}</span>${wait}`;
+  const sure = c.level !== "lag";
+  return `<b class="sc-profit${sure && !e.preliminary ? (e.profit_ore > 0 ? " plus" : " minus") : ""}">${e.profit_ore > 0 ? "+" : ""}${ore(e.profit_ore)}</b> <span>ROI ${String(e.roi_percent).replace("-", "−")} %</span>${sure ? "" : ` <span class="sc-control">Osäkert</span>`}${e.preliminary ? ` <span class="muted">vid nuvarande bud</span>` : ""}${wait}`;
+}
+
+function calcRows(e) {
+  const guess = (k) => (e.assumed?.includes(k) ? ` <span class="muted">(antaget)</span>` : "");
+  const row = (name, value, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}><td>${name}</td><td>${value}</td></tr>`;
+  const minus = (n) => `−${ore(n)}`;
+  return `<table class="sc-table"><tbody>
+    ${e.lines.map((l) => row(`${LINE_TEXT[l.group]}: ${l.count} st${l.by_model ? ` <span class="muted">(${l.by_model} med eget modellpris)</span>` : ""}`, ore(l.value_ore))).join("")}
+    ${row("Försäljningsvärde", ore(e.revenue_ore), "sum")}
+    ${row(`Försäljningsavgift${guess("forsaljningsavgift")}`, minus(e.sale_fee_ore))}
+    ${row("Riskreserv", minus(e.risk_ore))}
+    ${row(`Pris${e.preliminary ? ` <span class="muted">(nuvarande bud eller utrop)</span>` : ""}`, minus(e.price_ore))}
+    ${row(`Köparskydd${guess("koparskydd")}`, minus(e.buyer_fee_ore))}
+    ${row(`Frakt${guess("frakt")}`, minus(e.shipping_ore))}
+    ${row("Vinst", ore(e.profit_ore), "sum")}
+    ${row("ROI på det du betalar", `${String(e.roi_percent).replace("-", "−")} %`)}
+  </tbody></table>`;
+}
+
+function calcHtml(r) {
+  const c = r.calc;
+  if (!c) return "";
+  const open = openCalc.has(r.key);
+  const from = [FROM_TEXT[c.count_source], c.images ? `${c.images.read} av ${c.images.of} bilder lästa` : null].filter(Boolean).join(", ");
+  return `<details class="sc-calc" ${open ? "open" : ""}><summary>${calcHead(c)}</summary>
+    ${c.level ? `<p><b>Säkerhet:</b> ${LEVEL_TEXT[c.level]} <span class="muted">(${LEVEL_WHY[c.level]})</span></p>` : ""}
+    ${c.agent ? `<p><b>Systemet sa:</b> ${esc(countList(c.agent.counts))}${c.agent.profit_ore != null ? `, vinst ${ore(c.agent.profit_ore)}` : ""}</p>` : from ? `<p class="muted">Antalet kommer från ${esc(from)}.</p>` : ""}
+    ${c.estimate?.status === "klar" ? calcRows(c.estimate) : ""}
+    ${c.estimate ? `<form class="sc-fix" novalidate>
+      <p><b>Rätt antal</b> <span class="muted">Din rättelse sparas och används för att mäta systemet.</span></p>
+      <div class="sc-fix-grid">${FIELDS.map(([k, t]) => `<label class="field"><span>${t}</span><input type="number" name="${k}" min="0" max="500" step="1" inputmode="numeric" value="${Number(c.counts?.[k]) || 0}"></label>`).join("")}</div>
+      <div class="sc-labels"><button type="submit" class="chip">${c.corrected_at ? "Spara nya antal" : "Antalen stämmer"}</button>${c.corrected_at ? `<button type="button" class="link" data-uncorrect>Ångra rättelsen</button>` : ""}</div>
+      <p class="hint" role="status"></p>
+    </form>` : ""}
+  </details>`;
+}
+
+async function saveCounts(key, form, counts) {
+  const msg = form.querySelector("[role=status]");
+  const buttons = [...form.querySelectorAll("button")];
+  buttons.forEach((b) => (b.disabled = true));
+  msg.textContent = "";
+  try {
+    const r = await d.api({ op: "analysis_correct", v: 2, key, counts });
+    rows = rows.map((x) => (x.key === key ? { ...x, calc: r.calc } : x));
+    const el = form.closest(".sc-calc");
+    if (el) el.outerHTML = calcHtml(rows.find((x) => x.key === key));
+  } catch (err) {
+    msg.textContent = `Rättelsen sparades inte: ${err.message}`;
+    buttons.forEach((b) => (b.disabled = false));
+  }
+}
+
 const labelButtons = (texts) => `<p class="sc-q">${QUESTION}</p><div class="sc-labels" role="group" aria-label="${QUESTION}">
       ${Object.entries(texts).map(([k, t]) => `<button type="button" class="chip" data-label="${k}">${t}</button>`).join("")}
     </div>`;
@@ -153,6 +225,7 @@ function externalHtml(r) {
       <p class="sc-title sc-ext-title">${r.title ? esc(r.title_sv ?? r.title) : `<span class="muted">Rubriken är borttagen efter lång tid.</span>`}${originalText(r)}</p>
     </div>
     <p class="sc-price"><b>${esc(r.price_text)}</b>${r.cost_text ? ` <span class="muted">${esc(r.cost_text)}</span>` : ""}</p>
+    ${calcHtml(r)}
     ${modelBox(r.title)}
     <p class="sc-open"><a href="${esc(r.url)}" target="_blank" rel="noopener">Öppna på ${esc(r.source_name)}</a></p>
     ${r.label ? "" : labelButtons(EXTERNAL_LABELS)}
@@ -182,6 +255,7 @@ function rowHtml(r) {
     </div>
     <div class="sc-preview">${previewHtml(r)}</div>
     <p class="sc-price">${priceLine(r)}</p>
+    ${calcHtml(r)}
     ${r.label ? "" : labelButtons(LABEL_TEXT)}
     ${verdict(r)}
   </li>`;
@@ -274,19 +348,32 @@ async function load(more = false) {
 }
 
 const n = (v) => Number(v) || 0;
+// Systemets antal mot dina. Målen gäller innan vinsten får styra några notiser.
+const SOURCE_TEXT = { tradera: "Tradera", vinted: "Vinted", blocket: "Blocket" };
+function evalHtml(e) {
+  if (!e) return "";
+  const pct = (a, b) => (b ? `${Math.round((100 * a) / b)} %` : "–");
+  const row = (name, x) => `<tr><td>${esc(name)}</td><td>${n(x.n)}</td><td>${pct(x.close, x.n)}</td><td>${pct(x.exact, x.n)}</td><td>${pct(x.too_high, x.priced)}</td></tr>`;
+  return `<div id="sc-eval"><p><b>Systemets träffsäkerhet:</b> ${n(e.n)} av minst 100 annonser kontrollerade av dig</p>
+    ${e.n ? `<table class="sc-table"><thead><tr><th></th><th>Antal</th><th>Nästan rätt</th><th>Helt rätt</th><th>För hög vinst</th></tr></thead><tbody>
+      ${row("Alla", e)}${Object.entries(e.by_source).map(([k, x]) => row(SOURCE_TEXT[k] ?? k, x)).join("")}${Object.entries(e.by_level).map(([k, x]) => row(`Säkerhet: ${(LEVEL_TEXT[k] ?? k).toLowerCase()}`, x)).join("")}
+    </tbody></table>` : ""}
+    <p class="hint">Mål: nästan rätt i minst 85 % och för hög vinst i högst 10 %. Nästan rätt är hästar och föl på en när, eller 10 %. För hög vinst är mer än en häst för mycket.</p></div>`;
+}
+
 // Uppföljning: missade sökresultat, kandidater per annonsform och relevanta som bara B hittade.
 async function loadFollowup() {
   const box = $("sc-follow");
   box.innerHTML = `<p class="hint">Hämtar…</p>`;
   try {
-    const r = await d.api({ op: "scout_report" });
+    const [r, ev] = await Promise.all([d.api({ op: "scout_report" }), d.api({ op: "analysis_eval", v: 2 }).then((x) => x.evaluation, () => null)]);
     const f = r.followup ?? {};
     const rowsF = (f.per_format ?? []).map((x) => `<tr><td>${esc(FORMAT_TEXT[x.format] ?? x.format)}</td><td>${n(x.total)}</td><td>${n(x.b)}</td></tr>`).join("");
     box.innerHTML = `
       <p><b>Möjligt missade sökresultat:</b> ${n(f.overflow_pages)} sökningar där hela sidan (50) var ny. Vid varje sådan kan fler annonser ha lagts ut än sidan rymde; exakt antal går inte att se utan extra sökningar.</p>
       <p><b>Kandidater per annonsform</b></p>
       ${rowsF ? `<table class="sc-table"><thead><tr><th>Form</th><th>Sedda</th><th>Partier inkl. osäkra</th></tr></thead><tbody>${rowsF}</tbody></table>` : `<p class="hint">Inga träffar än.</p>`}
-      <p><b>Relevanta enligt dig:</b> ${n(f.labeled?.relevant)} av ${n(f.labeled?.total)} granskade</p>`;
+      <p><b>Relevanta enligt dig:</b> ${n(f.labeled?.relevant)} av ${n(f.labeled?.total)} granskade</p>${evalHtml(ev)}`;
   } catch (err) {
     box.innerHTML = `<p class="hint">Kunde inte hämta uppföljningen: ${esc(err.message)}</p>`;
   }
@@ -298,7 +385,7 @@ async function setLabel(key, label) {
   $("sc-msg").textContent = "";
   try {
     const r = await d.api({ op: "scout_label", v: 2, key, label, ...(isTradera(old) ? { id: old.id } : {}) });
-    rows = rows.map((x) => (x.key === key ? withKey(r.row) : x));
+    rows = rows.map((x) => (x.key === key ? { ...withKey(r.row), calc: x.calc } : x));
     render();
     loadStatus().catch(() => {});
   } catch (err) {
@@ -371,6 +458,27 @@ export function setupScout({ api, openProduct }) {
       return tradera ? paint(id) : paintImage(key);
     }
     if (e.target.closest("[data-unlabel]")) return setLabel(key, null);
+    const undo = e.target.closest("[data-uncorrect]");
+    if (undo) return saveCounts(key, undo.form, null);
+  });
+  // Utfällda kalkyler förblir utfällda när listan ritas om. toggle bubblar inte.
+  $("sc-list").addEventListener("toggle", (e) => {
+    if (!e.target.matches?.(".sc-calc")) return;
+    const { key } = e.target.closest(".sc-row").dataset;
+    e.target.open ? openCalc.add(key) : openCalc.delete(key);
+  }, true);
+  $("sc-list").addEventListener("input", (e) => {
+    const form = e.target.closest(".sc-fix");
+    if (!form) return;
+    const same = FIELDS.every(([k]) => form.elements[k].value === form.elements[k].defaultValue);
+    form.querySelector("[type=submit]").textContent = same ? "Antalen stämmer" : "Spara rättelse";
+  });
+  $("sc-list").addEventListener("submit", (e) => {
+    const form = e.target.closest(".sc-fix");
+    if (!form) return;
+    e.preventDefault();
+    const counts = Object.fromEntries(FIELDS.map(([k]) => [k, form.elements[k].value.trim() === "" ? null : Number(form.elements[k].value)]));
+    saveCounts(form.closest(".sc-row").dataset.key, form, counts);
   });
   // Bildfel bubblar inte, därför fångas de på vägen ner.
   $("sc-list").addEventListener("error", (e) => {
