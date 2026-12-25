@@ -309,11 +309,17 @@ test("Inställningarna sparas, och ändrar kalkylen utan ny analys", async () =>
   for (const op of ["analysis_status", "analysis_list", "analysis_save"]) assert.ok(APP_OPS.includes(op));
 });
 
-test("Listan i Inköparen visar inget av analysen före märkningen", async () => {
+test("Listan i Inköparen visar kalkylen men inte urvalets bedömning före märkningen", async () => {
   const w = world();
   await w.add(1);
   await w.run();
-  assert.doesNotMatch(JSON.stringify(await scout(w.env, { v: 2, op: "scout_list" }, w.t)), /profit|estimate|analys/);
+  const { rows } = await scout(w.env, { v: 2, op: "scout_list" }, w.t);
+  assert.equal(rows[0].calc.estimate.status, "klar");
+  assert.doesNotMatch(JSON.stringify(rows), /b_group|b_reasons/);
+  // Går kalkylen inte att läsa visas annonserna ändå.
+  w.env.DB.sqlite.exec("DROP TABLE analysis_corrections");
+  const broken = await scout(w.env, { v: 2, op: "scout_list" }, w.t);
+  assert.deepEqual([broken.rows.length, broken.rows[0].calc], [1, null]);
 });
 
 // ---------- Bevakningen ----------

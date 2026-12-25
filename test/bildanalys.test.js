@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { catalogD1, fakeD1 } from "./helpers/fake-d1.js";
 import { DETECT_SIZE, combineImages, countImage, mergeVision, readBoxes, vote } from "../lib/lotvision.js";
-import { analysis, analysisStatus, estimates, forecasts, runQueue } from "../worker/src/analysis.js";
+import { evaluate, mayNotify } from "../lib/lotvalue.js";
+import { analysis, analysisStatus, calcFor, estimates, forecasts, runQueue } from "../worker/src/analysis.js";
 import { IMAGE_DAILY_SECONDS, IMAGE_SESSION_SECONDS } from "../worker/src/limits.js";
 import { recordPage } from "../worker/src/scout.js";
 import { fetchImage, loadReferences, pending, ready, runImages } from "../worker-bild/src/run.js";
@@ -232,4 +233,80 @@ test("Avstängd bildanalys: inga bildjobb, och värderingen sparas på texten", 
   assert.equal(w.job(), undefined);
   assert.equal((await forecasts(w.env))[0].status, "antal_saknas");
   assert.equal((await analysisStatus(w.env, w.t)).forecasts, 1);
+});
+
+test("Värderingen väntar på omanalysen när analysen fått en ny version", async () => {
+  const w = world();
+  await w.add(1);
+  await w.text();
+  // Så såg det ut vid driftsättningen: text från en äldre version och inget bildjobb.
+  w.env.DB.sqlite.exec("DELETE FROM image_jobs; UPDATE analysis_jobs SET input_key = '1|gammal'");
+  await w.text();
+  await w.text();
+  assert.equal(w.sql("SELECT * FROM analysis_forecasts").length, 0);
+  await w.look();
+  await w.text();
+  assert.equal((await forecasts(w.env))[0].image.status, "klar");
+});
+
+// ---------- Rättelser och mätning ----------
+const fix = (w, counts, key = "tradera:1") => analysis(w.env, { op: "analysis_correct", key, counts }, w.t);
+const mine = (horses, foals = 0, riders = 0, people = 0) => ({ horses, foals, riders, people });
+
+test("Din rättelse räknar om kortet, loggas bredvid systemets svar och går att ångra", async () => {
+  const w = world();
+  await w.add(1);
+  await assert.rejects(fix(w, mine(1)), /inte analyserad/);
+  await w.text();
+  assert.equal((await calcFor(w.env, ["tradera:1", "tradera:9"]))["tradera:1"].waiting, true);
+  await w.look();
+  await w.text();
+  const before = (await calcFor(w.env, ["tradera:1"]))["tradera:1"];
+  assert.deepEqual([before.level, before.notify_ok, before.agent, before.images], ["medel", false, null, { read: 2, of: 2 }]); // 3 kr förlust
+
+  const { calc } = await fix(w, mine(2, 0, 1, 1));
+  assert.deepEqual([calc.level, calc.estimate.revenue_ore, calc.agent.counts.horses, calc.agent.profit_ore], ["manuell", kr(165), 4, before.estimate.profit_ore]);
+  const [log] = w.sql("SELECT * FROM analysis_corrections");
+  assert.deepEqual([JSON.parse(log.counts), log.profit_ore, JSON.parse(log.agent).profit_ore, JSON.parse(log.agent).count_source], [mine(2, 0, 1, 1), calc.estimate.profit_ore, before.estimate.profit_ore, "bild"]);
+
+  // Prognosen och systemets egen bedömning ändras aldrig av rättelsen.
+  assert.equal((await forecasts(w.env))[0].profit_ore, before.estimate.profit_ore);
+  assert.equal((await estimates(w.env))[0].estimate.profit_ore, before.estimate.profit_ore);
+
+  assert.deepEqual((await fix(w, null)).calc, before);
+  assert.equal(w.sql("SELECT * FROM analysis_corrections").length, 2); // loggen behåller båda raderna
+  assert.equal((await analysis(w.env, { op: "analysis_eval" }, w.t)).evaluation.n, 0);
+  for (const bad of [{ horses: 1 }, mine(-1), mine(1.5), mine("3"), mine(501), undefined]) await assert.rejects(fix(w, bad), /heltal/);
+  await assert.rejects(fix(w, mine(1), "tradera:77"), /inte analyserad/);
+});
+
+test("En prognos som sparas efter din rättelse är fortfarande systemets egen", async () => {
+  const w = world();
+  await w.add(1);
+  await w.text();
+  await w.look();
+  await fix(w, mine(20));
+  await w.text();
+  assert.equal((await forecasts(w.env))[0].counts.horses, 4);
+});
+
+test("Låg säkerhet, bud och förlust kan aldrig ge en köpnotis", () => {
+  const e = { status: "klar", profit_ore: 50000 };
+  assert.deepEqual(["hog", "medel", "manuell"].map((l) => mayNotify(e, l)), [true, true, true]);
+  for (const l of ["lag", null, undefined, "okänd"]) assert.equal(mayNotify(e, l), false);
+  assert.equal(mayNotify({ ...e, preliminary: true }, "hog"), false);
+  assert.equal(mayNotify({ ...e, profit_ore: 0 }, "hog"), false);
+  assert.equal(mayNotify({ status: "antal_saknas" }, "hog"), false);
+});
+
+test("Mätningen: nästan rätt, helt rätt och för hög vinst, per källa och säkerhet", () => {
+  const r = (source, level, agent, counts, a, b) => ({ source, counts, profit_ore: b, agent: { level, counts: agent, profit_ore: a } });
+  const e = evaluate([
+    r("tradera", "hog", { horses: 10, foals: null }, mine(10), 10000, 10000),
+    r("vinted", "medel", { horses: 22 }, mine(20), 20000, 11000), // 10 %, men för hög vinst
+    r("vinted", "lag", { horses: 5 }, mine(2), 9000, null), // inget värde enligt dig
+    r("vinted", null, { horses: null }, mine(1, 0, 1), null, 5000), // systemet hittade inget
+  ]);
+  assert.deepEqual([e.n, e.exact, e.close, e.riders, e.priced, e.too_high], [4, 1, 3, 3, 3, 2]);
+  assert.deepEqual([e.by_source.vinted.n, Object.keys(e.by_level)], [3, ["hog", "lag", "medel", "saknas"]]);
 });

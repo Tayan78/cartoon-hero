@@ -1,7 +1,7 @@
 # Analyskön och kalkylen till Inköparen (fas 4, steg 1 och 2)
 
 Räknar en försiktig vinst för varje relevant ny annons, helt skilt från bevakningen och notiserna.
-Resultatet sparas men **visas inte i Inköparen än**. Notiserna är oförändrade.
+Resultatet visas på korten i Inköparen (`docs/BILDANALYS.md`). Notiserna är oförändrade.
 
 Kön läser antal och modellnummer ur **texten** och lämnar sedan bilderna till bildanalysen (`docs/BILDANALYS.md`).
 Saknar både text och bild antal blir svaret `antal_saknas` i stället för en gissning. Ingen extern AI används.
@@ -73,8 +73,8 @@ Katalogens `People` är alla människor. Bara figurer som heter ryttare (rider, 
 
 ## API
 
-`/data/scout` med `op`: `analysis_status`, `analysis_list` (`limit`), `analysis_forecasts` (`limit`, `bought`)
-och `analysis_save` (`enabled`, `vision`, `values`).
+`/data/scout` med `op`: `analysis_status`, `analysis_list` (`limit`), `analysis_forecasts` (`limit`, `bought`),
+`analysis_save` (`enabled`, `vision`, `values`), `analysis_correct` (`key`, `counts`) och `analysis_eval`.
 
 ## Stänga av och återställa
 

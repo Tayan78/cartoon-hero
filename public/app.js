@@ -3144,7 +3144,7 @@ function analysisCard(a) {
   }
   const j = a.jobs;
   note.textContent = [
-    a.enabled ? "Igång (visas inte i Inköparen än)" : "Avstängd",
+    a.enabled ? "Igång" : "Avstängd",
     a.full ? "⚠️ Vilar: dygnets skrivtak är nått" : a.today.used >= a.today.max ? "⚠️ Vilar: dygnets tak är nått" : null,
     `senaste två dygnen: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel`,
     `${nf(a.calculated)} med kalkyl, ${nf(a.no_count)} utan antal`,
