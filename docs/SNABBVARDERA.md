@@ -20,6 +20,32 @@ Marketplace, en loppis eller en skärmdump. Svaret är antal, försäljningsvär
 - **Olika grupper som ska summeras:** antalen läggs ihop, och den osäkraste bilden avgör säkerheten. En bild som inte
   gick att läsa ger låg säkerhet, eftersom en grupp då saknas.
 
+## Skärmdumpar beskärs automatiskt
+
+I en skärmdump upptar fotot ofta en tredjedel av bilden. Resten är marginaler, knappar och miniatyrer, som gör
+figurerna mindre för detektorn och kan räknas som egna figurer. `public/shotcrop.js` hittar fotot i telefonen, innan
+bilden skickas. Ingen modell, inget nätanrop, ingen ändring i bildtjänsten.
+
+1. Bara bilder i telefonskärmens form (höjd minst 1,6 gånger bredden) prövas.
+2. Gränssnittets bakgrund är de färger som fyller hela rader kant till kant, ljusa eller mörka. Saknas de är det ett foto.
+3. Fyllda ytor med många nyanser är foton. Miniatyrer, knappar och text faller bort på storlek och nyanser.
+4. Det största fotot föreslås om det är minst 15 % av skärmen och halva bredden, klart större än nästa och har tvära kanter.
+
+| Svar | Bilden | Visas som |
+|---|---|---|
+| `skarmdump` | beskärs till fotot | Skärmdump, beskuren |
+| `osaker` | hela originalet används | Kontrollera |
+| `foto` | rörs inte | Beskär |
+
+Tryck på bilden för att se förslaget på originalet, dra i hörnen, välja **Hela originalet** eller gå tillbaka till
+**Förslaget**. Originalet ligger kvar i telefonen tills du börjar om, och varje beskärning görs från det. Sparar du
+bilderna sparas det som lästes.
+
+Mätt utanför repot på ritade skärmdumpar med känt läge (ljust, mörkt, helskärm, miniatyrer, foto under statusraden):
+127 av 128 rätt, en behöll originalet, ingen fel. Sökresultat och chattar: 0 av 64 beskurna. Vanliga foton, även
+klippta till telefonform: 0 beskurna av drygt 1 300 varianter. Beskärningen tar cirka 25 ms per bild i Chromium på en dator.
+Den är inte tidsmätt på en telefon.
+
 ## Bilderna är privata
 
 1. Telefonen skalar ner bilden till högst 1 600 punkter. Platsuppgifter och annan metadata följer inte med.
@@ -46,6 +72,9 @@ Uppmätt med containerns storlek i drift (1/4 processor, 1 GiB), utan nätets ti
 | Bild med 1 till 3 figurer | cirka 5 s |
 | Bild med 8 figurer | cirka 10 s |
 | Bild med 17 figurer | cirka 17 s |
+
+Tiden följer antalet figurer. En beskuren skärmdump tar därför längre tid än förut när fler figurer hittas, ungefär
+1 s per figur utöver 2 till 4 s för bilden. Telefonen ger upp först när ingen bild blivit läst på 150 s.
 
 Målet på 15 sekunder nås alltså för vanliga bilder när containern hunnit starta, men inte för en bild med många
 figurer. En större container skulle gå fortare men förbruka mer av det som ingår i planen.

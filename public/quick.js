@@ -2,6 +2,7 @@
 // Bilderna läses av bildtjänsten. Allt efter det räknas här i telefonen med samma formel som servern.
 import { QUICK_COUNTS, quickValue } from "./lotcalc.js";
 import { LEVEL_TEXT, LEVEL_WHY, SOURCE_TEXT, calcRows, evalHtml, ore } from "./scout.js";
+import { SHOT_WIDTH, findPhoto } from "./shotcrop.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -13,10 +14,12 @@ const WORK = { side: 2400, maxBytes: 3e6, steps: [[2400, 0.9], [2000, 0.85]] };
 const SEND = { side: 1600, maxBytes: 1.1e6, steps: [[1600, 0.88], [1600, 0.75], [1200, 0.75]] };
 const KEEP = { side: 1200, maxBytes: 420e3, steps: [[1200, 0.8], [1000, 0.7], [800, 0.6]] };
 const HINT = "Högst tio bilder. De raderas så fort de är lästa, om du inte väljer att spara dem.";
-const GIVE_UP_MS = 150_000;
+const GIVE_UP_MS = 150_000; // utan att en enda bild blivit läst
 
 let d = null; // { api, decode, toJpeg, openProduct, bought }
-let photos = []; // [{ url, original }] som data-URL:er, i ordning
+// [{ url, original, box, auto, kind }], i ordning. original = hela bilden, url = det som läses, båda data-URL:er.
+// box = beskärningen i andelar av originalet (null = hela), auto = den föreslagna, kind från findPhoto.
+let photos = [];
 let input = {};
 let lot = null; // { id, agent, counts, extra_ore, extra_note, title, checked, saved, purchase, photos }
 let values = null; // schablonerna just nu, för platshållare
@@ -54,7 +57,7 @@ async function heicCanvas(file) {
   return { source: canvas, width: w, height: h, release: () => (canvas.width = 0) };
 }
 
-async function shrink(file, profile) {
+async function shrink(file, profile, look) {
   let img;
   try {
     img = await d.decode(file, profile.side);
@@ -63,9 +66,27 @@ async function shrink(file, profile) {
     img = await heicCanvas(file);
   }
   try {
+    look?.(img);
     return d.toJpeg(img.source, img.width, img.height, profile);
   } finally {
     img.release();
+  }
+}
+// Är bilden en skärmdump? Läses ur en liten kopia i telefonen. Går något fel används bilden som den är.
+function inspect(img) {
+  const canvas = document.createElement("canvas");
+  try {
+    canvas.width = SHOT_WIDTH;
+    canvas.height = Math.round((img.height * SHOT_WIDTH) / img.width);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img.source, 0, 0, canvas.width, canvas.height);
+    const { kind, box } = findPhoto(ctx.getImageData(0, 0, canvas.width, canvas.height));
+    return { kind, auto: box };
+  } catch {
+    return { kind: "foto", auto: null };
+  } finally {
+    canvas.width = 0;
   }
 }
 const resize = async (url, profile) => shrink(await (await fetch(url)).blob(), profile);
@@ -76,24 +97,39 @@ async function addFiles(files) {
   const room = MAX - photos.length;
   let failed = 0;
   let added = 0;
+  const fresh = [];
   // Starta bildtjänsten medan du väljer och beskär, så att svaret kommer snabbare.
   api("open", { warm: true }).catch(() => {});
   for (const f of list.slice(0, room)) {
     say(`Läser in bild ${added + failed + 1} av ${Math.min(list.length, room)}…`);
     try {
-      const url = await shrink(f, WORK); // en i taget, så att minnet räcker
-      if (photos.length < MAX) photos.push({ url, original: url }), added++;
+      let seen;
+      const original = await shrink(f, WORK, (img) => (seen = inspect(img))); // en i taget, så att minnet räcker
+      const p = { url: original, original, box: null, ...seen };
+      if (p.auto) await cut(p, p.auto).catch(() => (p.auto = null));
+      if (photos.length < MAX) photos.push(p), fresh.push(p), added++;
     } catch {
       failed++;
     }
     drawPhotos();
   }
-  say([failed ? `${failed} bilder gick inte att läsa.` : "", list.length > room ? `Högst ${MAX} bilder. ${list.length - room} togs inte med.` : "", `${photos.length} av ${MAX} bilder valda.`].filter(Boolean).join(" "));
+  say([failed ? `${failed} bilder gick inte att läsa.` : "", list.length > room ? `Högst ${MAX} bilder. ${list.length - room} togs inte med.` : "", `${photos.length} av ${MAX} bilder valda.`, shotText(fresh)].filter(Boolean).join(" "));
 }
+
+const count = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+function shotText(list) {
+  const cropped = list.filter((p) => p.box).length;
+  const unsure = list.filter((p) => p.kind === "osaker").length;
+  return [
+    cropped ? `${count(cropped, "En skärmdump", "skärmdumpar")} beskars till fotot. Tryck på bilden för att kontrollera, ändra eller återställa.` : "",
+    unsure ? `${count(unsure, "En bild", "bilder")} liknar en skärmdump men fotot gick inte att avgränsa säkert. Hela bilden används, beskär själv om det behövs.` : "",
+  ].filter(Boolean).join(" ");
+}
+const photoState = (p) => (p.box ? (p.box === p.auto ? "Skärmdump, beskuren" : "Beskuren") : p.auto ? "Hela bilden" : p.kind === "osaker" ? "Kontrollera" : "Beskär");
 
 function drawPhotos() {
   $("q-photos").hidden = !photos.length;
-  $("q-photos").innerHTML = photos.map((p, i) => `<li><button type="button" class="q-thumb" data-crop="${i}" aria-label="${lot ? "Visa" : "Visa och beskär"} bild ${i + 1}"><img src="${p.url}" alt="Bild ${i + 1}">${lot ? "" : "<span>Beskär</span>"}</button>${lot ? "" : `<button type="button" class="q-x" data-remove="${i}" aria-label="Ta bort bild ${i + 1}">×</button>`}</li>`).join("");
+  $("q-photos").innerHTML = photos.map((p, i) => `<li><button type="button" class="q-thumb" data-crop="${i}" aria-label="${lot ? "Visa" : "Visa och beskär"} bild ${i + 1}${lot ? "" : `. ${photoState(p)}`}"><img src="${p.url}" alt="Bild ${i + 1}">${lot ? "" : `<span>${photoState(p)}</span>`}</button>${lot ? "" : `<button type="button" class="q-x" data-remove="${i}" aria-label="Ta bort bild ${i + 1}">×</button>`}</li>`).join("");
   // När svaret finns ligger bilderna kvar att jämföra med, men urvalet är klart.
   for (const id of ["q-pick", "q-msg", "q-go"]) $(id).hidden = Boolean(lot);
   $("q-mode").hidden = photos.length < 2 || Boolean(lot);
@@ -110,13 +146,19 @@ function drawBox() {
   const s = $("q-box").style;
   [s.left, s.top, s.width, s.height] = [crop.x0, crop.y0, crop.x1 - crop.x0, crop.y1 - crop.y0].map((v) => `${v * 100}%`);
 }
+const WHOLE = { x0: 0, y0: 0, x1: 1, y1: 1 };
+const setBox = (b) => (Object.assign(crop, { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }), drawBox());
 function openCrop(i) {
-  crop = { i, x0: 0.05, y0: 0.05, x1: 0.95, y1: 0.95 };
-  // Efter analysen visas bilden bara.
-  $("q-crop-img").src = lot ? photos[i].url : photos[i].original;
+  const p = photos[i];
+  crop = { i };
+  // Rutan visar beskärningen som gäller, på hela originalet. Efter analysen visas bilden bara.
+  $("q-crop-img").src = lot ? p.url : p.original;
   $("q-box").hidden = $("q-crop-ok").hidden = Boolean(lot);
+  $("q-crop-whole").hidden = Boolean(lot);
+  $("q-crop-auto").hidden = Boolean(lot) || !p.auto;
+  $("q-crop-note").textContent = lot ? "" : p.auto ? "Förslag för skärmdumpen: bara det ljusa området läses. Dra i hörnen för att ändra." : p.kind === "osaker" ? "Bilden liknar en skärmdump, men fotot gick inte att avgränsa säkert. Hela bilden används om du inte beskär." : "Dra i hörnen. Bara det ljusa området läses.";
   $("q-crop-cancel").textContent = lot ? "Stäng" : "Avbryt";
-  drawBox();
+  setBox(p.box ?? WHOLE);
   $("q-crop").showModal();
 }
 function dragStart(e) {
@@ -150,15 +192,24 @@ function dragStart(e) {
   box.addEventListener("pointerup", end);
   box.addEventListener("pointercancel", end);
 }
-async function applyCrop() {
-  const img = $("q-crop-img");
-  const p = photos[crop.i];
+// Klipper alltid ur originalet, så att en ny beskärning aldrig bygger på en gammal.
+async function cut(p, box) {
+  const img = new Image();
+  img.src = p.original;
   await img.decode();
-  const [w, h] = [img.naturalWidth, img.naturalHeight];
-  const canvas = Object.assign(document.createElement("canvas"), { width: Math.round((crop.x1 - crop.x0) * w), height: Math.round((crop.y1 - crop.y0) * h) });
-  canvas.getContext("2d").drawImage(img, Math.round(crop.x0 * w), Math.round(crop.y0 * h), canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  const [x, y] = [Math.round(box.x0 * img.naturalWidth), Math.round(box.y0 * img.naturalHeight)];
+  const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(box.x1 * img.naturalWidth) - x, height: Math.round(box.y1 * img.naturalHeight) - y });
+  canvas.getContext("2d").drawImage(img, x, y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
   p.url = canvas.toDataURL("image/jpeg", 0.9);
+  p.box = box;
   canvas.width = 0;
+}
+async function applyCrop() {
+  const p = photos[crop.i];
+  const box = { x0: crop.x0, y0: crop.y0, x1: crop.x1, y1: crop.y1 };
+  const same = (b) => ["x0", "y0", "x1", "y1"].every((k) => Math.abs(b[k] - box[k]) < 0.002);
+  if (same(WHOLE)) Object.assign(p, { url: p.original, box: null });
+  else await cut(p, p.auto && same(p.auto) ? p.auto : box);
   $("q-crop").close();
   drawPhotos();
 }
@@ -227,6 +278,7 @@ async function analyse() {
     })();
     let broke = null;
     upload.catch((err) => (broke = err));
+    let moved = { read: 0, at: t0 };
     for (let misses = 0; ; ) {
       if (broke) throw broke;
       if (!current()) return;
@@ -239,8 +291,9 @@ async function analyse() {
         lot = { id, agent: s.agent, counts: { ...s.agent.counts }, extra_ore: 0, extra_note: "", title: "", checked: false, saved: false, purchase: null, photos: 0 };
         break;
       }
-      if (Date.now() - t0 > GIVE_UP_MS) throw new Error("Det tog för lång tid");
       const p = s?.progress;
+      if (p && p.read > moved.read) moved = { read: p.read, at: Date.now() };
+      if (Date.now() - moved.at > GIVE_UP_MS) throw new Error("Det tog för lång tid");
       if (p) progress(0.1 + (0.9 * (p.read + (p.reading != null ? 0.5 : 0))) / p.of, p.read || p.reading != null ? `Läser bild ${Math.min(p.read + 1, p.of)} av ${p.of} · ${sec()}` : p.ready ? `Skickar bild ${Math.min(sent + 1, n)} av ${n} · ${sec()}` : `Startar bildtjänsten · ${sec()}`);
       await sleep(700);
     }
@@ -525,6 +578,8 @@ export function setupQuick(deps) {
   });
   $("q-box").addEventListener("pointerdown", dragStart);
   $("q-crop-cancel").addEventListener("click", () => $("q-crop").close());
+  $("q-crop-whole").addEventListener("click", () => setBox(WHOLE));
+  $("q-crop-auto").addEventListener("click", () => setBox(photos[crop.i].auto));
   $("q-crop-ok").addEventListener("click", () => applyCrop().catch(() => ($("q-crop").close(), say("Bilden kunde inte beskäras."))));
   $("q-go").addEventListener("click", analyse);
   $("q-byhand").addEventListener("click", byHand);
