@@ -5,7 +5,7 @@ import { catalogD1, fakeD1 } from "./helpers/fake-d1.js";
 import { sureModel } from "../lib/lotvision.js";
 import { mayNotify } from "../lib/lotvalue.js";
 import { assess, readInput, readMarks } from "../lib/quicklot.js";
-import { addFigure, basisOf, blankMarks, figures, setGroup, tally, unsure } from "../public/marks.js";
+import { addFigure, allReviewed, basisOf, blankMarks, figures, lockBasis, setGroup, tally, unsure } from "../public/marks.js";
 import { DEFAULT_VALUES, maxPrices, quickAd, quickValue, valuate } from "../public/lotcalc.js";
 import { analysis, daily, runQueue } from "../worker/src/analysis.js";
 import { IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE } from "../worker/src/limits.js";
@@ -116,6 +116,32 @@ test("Rättelser: byt, ta bort, lägg till, bekräfta och ångra. Systemets figu
   assert.deepEqual([ok.edits, figures(a, ok).filter(unsure).map((f) => f.id)], [[{ id: "1.2", g: "horse" }], ["0.2"]]);
   assert.deepEqual([basisOf(a, { ...m, basis: 0 }), tally(a, { ...m, basis: 0 })], [0, C(0, 1, 0, 1)]);
   assert.equal(JSON.stringify(a), before);
+});
+
+test("En rättelse på en preliminär bild låser den: en senare, större bild tar inte över kalkylen", () => {
+  const early = assess([SEEN[0], null], "samma");
+  const last = assess(SEEN, "samma");
+  assert.deepEqual([early.basis, last.basis], [0, 1]);
+  assert.equal(lockBasis(early, blankMarks()).basis, null); // utan rättelse väljer systemet som förut
+  const m = lockBasis(early, setGroup(early, blankMarks(), "0.2", "rider"));
+  assert.deepEqual([m.basis, tally(early, m), tally(last, m)], [0, C(1, 0, 1), C(1, 0, 1)]);
+  assert.deepEqual(readMarks(m, last), m);
+  // Du byter själv, och rättelsen finns kvar när du byter tillbaka.
+  const own = lockBasis(last, { ...m, basis: 1 });
+  assert.deepEqual([tally(last, own), tally(last, { ...own, basis: 0 })], [last.counts, C(1, 0, 1)]);
+  // Grupper som summeras har ingen bild att låsa: rättelsen räknas i summan.
+  const sum = lockBasis(assess([SEEN[0], null], "olika"), setGroup(early, blankMarks(), "0.2", "rider"));
+  assert.deepEqual([sum.basis, tally(assess(SEEN, "olika"), sum)], [null, C(3, 1, 1)]);
+});
+
+test("En genomgången preliminär bild förblir genomgången, och antalen är kontrollerade när alla som räknas är det", () => {
+  const [early, last, sum] = [assess([SEEN[0], null], "samma"), assess(SEEN, "samma"), assess(SEEN, "olika")];
+  const m = lockBasis(early, { ...blankMarks(), reviewed: [0] });
+  assert.deepEqual([m.basis, allReviewed(last, m), allReviewed(last, { ...m, basis: 1 })], [0, true, false]);
+  assert.deepEqual(readMarks(m, last), m);
+  assert.deepEqual([[0], [0, 1]].map((reviewed) => allReviewed(sum, { ...blankMarks(), reviewed })), [false, true]);
+  // En grupp som inte gick att läsa saknas i summan: då är antalen inte kontrollerade av sig själva.
+  assert.equal(allReviewed(assess([SEEN[0], { error: "x" }], "olika"), { ...blankMarks(), reviewed: [0] }), false);
 });
 
 test("Rättelser som inte hör till bilderna stoppas. Modell, pris och referensbild får följa med figuren", () => {

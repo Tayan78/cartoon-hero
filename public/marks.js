@@ -38,6 +38,12 @@ export function figures(agent, marks) {
 export const basisOf = (agent, marks) => (agent.basis == null ? null : (marks?.basis ?? agent.basis));
 export const counts = (agent, marks, i) => (basisOf(agent, marks) ?? i) === i;
 
+// Medan bilder återstår kan systemet byta bild. Din första rättelse eller genomgång låser den som gäller nu,
+// så att arbetet inte faller ur kalkylen. Du kan byta själv. Summeras bilderna finns inget att låsa.
+export const lockBasis = (agent, marks) => (agent.basis != null && marks.basis == null && (marks.edits.length || marks.reviewed.length) ? { ...marks, basis: agent.basis } : marks);
+// Är varje bild som räknas genomgången? En bild som inte gick att läsa går inte att gå igenom.
+export const allReviewed = (agent, marks) => agent.sizes.every((_, i) => !counts(agent, marks, i) || marks.reviewed.includes(i));
+
 export function tally(agent, marks) {
   const n = { horses: 0, foals: 0, riders: 0, people: 0, unknown: 0 };
   for (const f of figures(agent, marks)) if (f.g && counts(agent, marks, f.i)) n[GROUPS[f.g].field]++;

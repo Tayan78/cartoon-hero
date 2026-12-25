@@ -3,7 +3,7 @@
 import { QUICK_COUNTS, quickValue } from "./lotcalc.js";
 import { LEVEL_TEXT, LEVEL_WHY, SOURCE_TEXT, calcRows, evalHtml, ore } from "./scout.js";
 import { SHOT_WIDTH, findPhoto } from "./shotcrop.js";
-import { basisOf, blankMarks, counts, figures, tally, unsure } from "./marks.js";
+import { allReviewed, basisOf, blankMarks, counts, figures, lockBasis, tally, unsure } from "./marks.js";
 import { openMarks, refreshMarks, setupMarks } from "./markview.js";
 
 const $ = (id) => document.getElementById(id);
@@ -280,6 +280,8 @@ function answer(id, agent, partial) {
     return;
   }
   Object.assign(lot, { agent, partial, counts: agent.figures ? tally(agent, lot.marks) : { ...agent.counts } });
+  // Gick du igenom bilderna medan resten lästes är antalen kontrollerade nu.
+  if (!partial && agent.figures && allReviewed(agent, lot.marks)) lot.checked = true;
   paint();
   drawPhotos();
   refreshMarks();
@@ -362,7 +364,7 @@ async function byHand() {
 
 // ---------- Resultatet ----------
 const level = () => (lot.checked ? "manuell" : lot.agent.level);
-const changed = () => lot.marks.edits.length > 0 || lot.marks.basis != null || QUICK_COUNTS.some((k) => lot.counts[k] !== lot.agent.counts[k]);
+const changed = () => lot.marks.edits.length > 0 || basisOf(lot.agent, lot.marks) !== (lot.agent.basis ?? null) || QUICK_COUNTS.some((k) => lot.counts[k] !== lot.agent.counts[k]);
 const roiText = (r) => (r == null ? "–" : `${String(r).replace("-", "−")} %`);
 
 function headHtml({ estimate: e, max }) {
@@ -420,19 +422,21 @@ function seenHtml() {
   const weak = used.filter(unsure).length;
   return `<p><b>${at == null ? "Kalkylen räknar på alla bilder" : `Kalkylen räknar på bild ${at + 1}`}</b> <span class="muted">${used.length} figurer${weak ? `, ${weak} osäkra` : ""}. ${read}</span></p>
     ${photos.length ? `<button type="button" class="secondary q-wide" data-marks="${at ?? 0}">Visa och rätta på bilden</button>` : lot.photos ? "" : `<p class="muted">Bilderna sparades inte, så markeringarna går inte att visa.</p>`}
-    ${at !== (basis ?? null) ? `<p class="muted">Systemet valde bild ${basis + 1}.</p>` : ""}`;
+    ${at !== (basis ?? null) ? `<p class="q-warn">Systemet hade valt bild ${basis + 1}. Bild ${at + 1} gäller eftersom du rättat eller valt den. ${photos.length ? `<button type="button" class="link" data-marks="${basis}">Visa bild ${basis + 1}</button>` : ""}</p>` : ""}`;
 }
 
-function setMarks(marks) {
+function setMarks(next) {
+  // Låset gäller bilden som räknades när du ändrade.
+  const marks = lot.partial ? lockBasis(lot.agent, next) : next;
   const before = tally(lot.agent, lot.marks);
-  const moved = marks.basis !== lot.marks.basis;
+  const moved = basisOf(lot.agent, marks) !== basisOf(lot.agent, lot.marks);
+  const looked = moved || marks.reviewed !== lot.marks.reviewed;
   lot.marks = marks;
   const after = tally(lot.agent, marks);
   // Det du ändrat för hand ligger kvar, om du inte byter bild att räkna på.
   for (const k of QUICK_COUNTS) lot.counts[k] = moved ? after[k] : Math.max(0, lot.counts[k] + after[k] - before[k]);
   // Antalen är kontrollerade när varje bild som räknas är genomgången.
-  const used = lot.agent.sizes.map((_, i) => i).filter((i) => lot.agent.sizes[i] && counts(lot.agent, marks, i));
-  lot.checked = !lot.partial && used.every((i) => marks.reviewed.includes(i));
+  if (!lot.partial && (looked || allReviewed(lot.agent, marks))) lot.checked = allReviewed(lot.agent, marks);
   paint();
   drawRead();
 }

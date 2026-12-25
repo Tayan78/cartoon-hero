@@ -69,8 +69,9 @@ Reglerna ligger i `public/marks.js` (samma fil på servern), vyn i `public/markv
 ## Preliminärt svar
 
 När första bilden är läst visas ett preliminärt resultat, märkt med hur många bilder som är lästa. Det går att rätta på
-bilden direkt. Antalen med plus och minus, sparande och köp öppnas när alla bilder är lästa. Kommer en bild som räknas
-i stället följer dina rättelser med, eftersom varje figur behåller sitt id. Det preliminära svaret sparas aldrig.
+bilden direkt. Antalen med plus och minus, sparande och köp öppnas när alla bilder är lästa. Din första rättelse
+eller genomgång låser bilden som räknas då. Visar en senare bild fler figurer får du veta det och kan byta själv. Är alla
+bilder som räknas genomgångna när slutsvaret kommer är antalen kontrollerade. Det preliminära svaret sparas aldrig.
 
 Uppmätt för fyra figurrika bilder med containerns storlek i drift: första svaret efter 33 s, alla efter 93 s. Ingen
 extra analys görs. Lägg bilden som visar mest först, den läses först.

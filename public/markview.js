@@ -118,7 +118,7 @@ export function setupMarks() {
     draw();
   });
   $("qm-list").addEventListener("click", (e) => e.target.dataset.id && pick(e.target.dataset.id, true));
-  $("qm-basis").addEventListener("click", (e) => "basis" in e.target.dataset && change({ ...c.marks(), basis: at === c.agent().basis ? null : at }));
+  $("qm-basis").addEventListener("click", (e) => "basis" in e.target.dataset && change({ ...c.marks(), basis: at }));
   $("qm-edit").addEventListener("click", (e) => {
     const g = e.target.closest("[data-g]")?.dataset.g;
     if (g == null || !picked) return;
