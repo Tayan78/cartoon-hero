@@ -1418,14 +1418,79 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await thumbs(3);
   await pg.click('[data-remove="2"]');
 
+  // Skärmdump: fotot föreslås, originalet går att få tillbaka och förslaget att ändra. Vanliga foton rörs inte.
+  if (/Skärmdump/.test(await text("#q-photos"))) fail("ett vanligt foto togs för en skärmdump");
+  const shots = await pg.evaluate(() => {
+    const make = (dark, grid) => {
+      const c = Object.assign(document.createElement("canvas"), { width: 1170, height: 2532 });
+      const x = c.getContext("2d");
+      const [bg, fg] = dark ? ["#18191a", "#e4e6eb"] : ["#fff", "#111"];
+      let s = 7;
+      const r = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+      const photo = (px, py, w, h) => {
+        for (let i = 0; i < w; i += 13) for (let j = 0; j < h; j += 13) (x.fillStyle = `rgb(${150 + r() * 60},${105 + r() * 60},${70 + r() * 60})`), x.fillRect(px + i, py + j, Math.min(13, w - i), Math.min(13, h - j));
+        for (let i = 0; i < 9; i++) (x.fillStyle = `hsl(${r() * 360},50%,35%)`), x.beginPath(), x.ellipse(px + w * (0.12 + r() * 0.76), py + h * (0.15 + r() * 0.7), w * 0.07, w * 0.045, 0, 0, 7), x.fill();
+      };
+      const line = (t, px, py, size) => ((x.fillStyle = fg), (x.font = `${size}px sans-serif`), x.fillText(t, px, py));
+      x.fillStyle = bg;
+      x.fillRect(0, 0, 1170, 2532);
+      line("09:41", 90, 90, 48);
+      if (grid) for (let i = 0; i < 6; i++) photo((i % 2) * 600, 300 + (i >> 1) * 730, 570, 570);
+      else {
+        line("Marketplace", 150, 240, 54);
+        photo(0, 300, 1170, 1000);
+        line("Paket med figurer", 48, 1390, 66);
+        line("450 kr", 48, 1480, 54);
+        x.fillStyle = "#0866ff";
+        x.fillRect(48, 1540, 1074, 120);
+        for (let i = 0; i < 4; i++) photo(30 + i * 285, 1800, 255, 255);
+      }
+      return c.toDataURL("image/png").split(",")[1];
+    };
+    return [make(false), make(true), make(false, true)];
+  });
+  await pg.setInputFiles("#q-files", shots.map((b, i) => ({ name: `skarm${i}.png`, mimeType: "image/png", buffer: Buffer.from(b, "base64") })));
+  await until(() => /2 skärmdumpar beskars/.test(document.querySelector("#q-msg").textContent) && /En bild liknar en skärmdump/.test(document.querySelector("#q-msg").textContent), null, `skärmdumparna: ${await text("#q-msg")}`);
+  const shape = (i) => pg.evaluate((k) => { const m = document.querySelectorAll("#q-photos img")[k]; return m.naturalHeight / m.naturalWidth; }, i);
+  const isShape = async (i, want, what) => { const got = await shape(i); if (Math.abs(got - want) > 0.03) fail(`${what}: form ${got}`); };
+  await isShape(2, 1000 / 1170, "ljus skärmdump");
+  await isShape(3, 1000 / 1170, "mörk skärmdump");
+  await isShape(4, 2532 / 1170, "osäker bild ska vara hel");
+  await wide("skärmdumpar");
+  await shot("skarmdumpar");
+  const openCrop = async (i) => {
+    await pg.click(`[data-crop="${i}"]`);
+    await until(() => document.querySelector("#q-crop[open] #q-crop-img")?.naturalWidth > 0, null, "beskärningen visar ingen bild");
+  };
+  await openCrop(2);
+  if (process.env.SHOT_Q) await pg.screenshot({ path: process.env.SHOT_Q.replace(".png", "-forslag.png") });
+  const last = await pg.locator("#q-crop-ok").boundingBox();
+  if (last.y + last.height > pg.viewportSize().height) fail("beskärningens knappar syns inte utan att rulla");
+  await pg.click("#q-crop-whole");
+  await pg.click("#q-crop-ok");
+  await until(() => /Hela bilden/.test(document.querySelector('[data-crop="2"]').textContent), null, "originalet återställdes inte");
+  await isShape(2, 2532 / 1170, "återställd bild");
+  await openCrop(2);
+  await pg.click("#q-crop-auto");
+  const box = await pg.locator("#q-box").boundingBox();
+  await pg.mouse.move(box.x + box.width - 6, box.y + box.height - 6);
+  await pg.mouse.down();
+  await pg.mouse.move(box.x + box.width / 2 - 6, box.y + box.height - 6, { steps: 5 });
+  await pg.mouse.up();
+  await pg.click("#q-crop-ok");
+  await until(() => document.querySelector('[data-crop="2"] span').textContent === "Beskuren", null, "den ändrade beskärningen syns inte");
+  await isShape(2, 1000 / 585, "ändrad beskärning");
+  for (const i of [4, 3, 2]) await pg.click(`[data-remove="${i}"]`);
+  await thumbs(2);
+
   // Beskärning: dra nedre högra hörnet till mitten.
   await pg.click('[data-crop="0"]');
   await pg.waitForSelector("#q-crop[open]");
   await until(() => document.querySelector("#q-crop-img").naturalWidth > 0, null, "beskärningen visar ingen bild");
   const stage = await pg.locator("#q-crop-img").boundingBox();
-  await pg.mouse.move(stage.x + stage.width * 0.95, stage.y + stage.height * 0.95);
+  await pg.mouse.move(stage.x + stage.width * 0.98, stage.y + stage.height * 0.98);
   await pg.mouse.down();
-  await pg.mouse.move(stage.x + stage.width * 0.55, stage.y + stage.height * 0.55, { steps: 5 });
+  await pg.mouse.move(stage.x + stage.width * 0.48, stage.y + stage.height * 0.48, { steps: 5 });
   await pg.mouse.up();
   if (process.env.SHOT_Q) await pg.screenshot({ path: process.env.SHOT_Q.replace(".png", "-beskar.png") });
   await pg.click("#q-crop-ok");

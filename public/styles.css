@@ -1054,7 +1054,7 @@ body[data-view="home"] > .top { display: none; }
 .q-photos > img { width: 100%; border-radius: 8px; }
 .q-thumb { display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--surface-2); position: relative; color: #fff; font: inherit; }
 .q-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.q-thumb span { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px; font-size: 13px; background: rgb(0 0 0 / .65); }
+.q-thumb span { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px; font-size: 13px; line-height: 1.2; background: rgb(0 0 0 / .65); }
 .q-x { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-size: 20px; line-height: 1; }
 .q-x::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: rgb(0 0 0 / .7); z-index: -1; }
 .q-x { isolation: isolate; }
@@ -1093,7 +1093,7 @@ body[data-view="home"] > .top { display: none; }
 .q-crop { width: min(100vw, 560px); max-width: 100vw; max-height: 100dvh; border: 0; padding: 12px; background: var(--bg); color: var(--text); }
 .q-crop::backdrop { background: rgb(0 0 0 / .85); }
 .q-stage { position: relative; width: fit-content; margin: 0 auto; touch-action: none; overflow: hidden; }
-.q-stage img { display: block; max-width: 100%; max-height: calc(100dvh - 130px); user-select: none; -webkit-user-drag: none; }
+.q-stage img { display: block; max-width: 100%; max-height: calc(100dvh - 280px); user-select: none; -webkit-user-drag: none; }
 .q-box { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgb(0 0 0 / .55); cursor: move; touch-action: none; }
 .q-box i { position: absolute; width: 44px; height: 44px; }
 .q-box i::after { content: ""; position: absolute; inset: 14px; background: #fff; border-radius: 4px; }
@@ -1101,3 +1101,6 @@ body[data-view="home"] > .top { display: none; }
 .q-box i[data-h$="w"] { left: -22px; } .q-box i[data-h$="e"] { right: -22px; }
 .q-crop-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
 .q-crop-acts button { padding: 14px; }
+.q-crop-acts + .q-crop-acts { margin-top: 8px; }
+.q-crop-acts > :has(+ [hidden]):first-child { grid-column: 1 / -1; }
+#q-crop-note { margin: 10px 0 0; }
