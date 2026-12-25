@@ -158,4 +158,8 @@ Tabellerna `scout_external`, `scout_search_state`, `scout_events` och `scout_par
 
 Tabellerna `analysis_jobs`, `analysis_settings` och `model_prices` (`worker/src/analysis.js`): analyskön och kalkylen till Inköparen. Se [ANALYSKO.md](ANALYSKO.md).
 
+## Snabbvärdera (migration 0036)
+
+Tabellerna `quick_lots` och `quick_photos` (`worker/src/quick.js`): dina manuella värderingar och de bilder du valt att spara. Se [SNABBVARDERA.md](SNABBVARDERA.md).
+
 Tabellerna `image_jobs`, `analysis_corrections` och `analysis_forecasts` (`worker-bild/`, `worker/src/analysis.js`): bildkön och den sparade ursprungsvärderingen per annons, som aldrig ändras eller gallras. Se [BILDANALYS.md](BILDANALYS.md).

@@ -3,7 +3,7 @@
 import { combineImages } from "../../lib/lotvision.js";
 import { groupOfModel } from "../../worker/src/analysis.js";
 import { addUsage } from "../../worker/src/monitor.js";
-import { ANALYSIS_DAILY_ROWS, DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS, IMAGE_SESSION_SECONDS } from "../../worker/src/limits.js";
+import { ANALYSIS_DAILY_ROWS, DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_SESSION_SECONDS } from "../../worker/src/limits.js";
 
 const HOUR = 3600_000;
 const WINDOW_MS = 48 * HOUR;
@@ -14,6 +14,7 @@ const BATCH = 5; // så många annonser startar en omgång direkt ...
 const BATCH_WAIT_MS = 20 * 60_000; // ... annars väntar den äldsta så här länge
 const MIN_SECONDS = 90; // kortare omgång än så hinner inte bli klar
 const JOB_SECONDS = 100; // det längsta en annons med tio bilder brukar ta
+const MANUAL_SECONDS = 25; // så mycket tid måste finnas kvar för en uppladdad bild
 const ROWS_PER_JOB = 7;
 const MAX_IMAGES = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -43,14 +44,15 @@ export async function ready(env, now = Date.now()) {
 // ---------- Containertiden ----------
 // Hela omgången bokas innan containern startar, och det som blir över lämnas tillbaka. Avbryts
 // omgången mitt i ligger bokningen kvar: taket kan bara slå till för tidigt, aldrig för sent.
-async function book(db, now) {
+// max: bakgrunden lämnar alltid en reserv åt Snabbvärdera.
+async function book(db, now, max) {
   const day = iso(now).slice(0, 10);
   const used = Number((await one(db, "SELECT count FROM usage WHERE day = ?1 AND api = 'bild_sek'", day))?.count ?? 0);
-  const seconds = Math.min(IMAGE_SESSION_SECONDS, IMAGE_DAILY_SECONDS - used);
+  const seconds = Math.min(IMAGE_SESSION_SECONDS, max - used);
   if (seconds < MIN_SECONDS) return null;
   const r = await one(db, `INSERT INTO usage (day, api, count) VALUES (?1, 'bild_sek', ?2)
-    ON CONFLICT(day, api) DO UPDATE SET count = usage.count + ?2 WHERE usage.count + ?2 <= ?3 RETURNING count`, day, seconds, IMAGE_DAILY_SECONDS);
-  return r && { day, seconds };
+    ON CONFLICT(day, api) DO UPDATE SET count = usage.count + ?2 WHERE usage.count + ?2 <= ?3 RETURNING count`, day, seconds, max);
+  return r && { day, seconds, used };
 }
 const refund = (db, b, used) => db.prepare("UPDATE usage SET count = MAX(0, count - ?2) WHERE day = ?1 AND api = 'bild_sek'").bind(b.day, Math.max(0, b.seconds - Math.ceil(used / 1000))).run();
 
@@ -69,12 +71,12 @@ export async function loadReferences(env, send) {
   for (const r of await all(env.CATALOG, "SELECT item_id, base_number, animal_group, animal, item_type, sex_age, name_en, name_sv FROM item WHERE base_number IS NOT NULL")) {
     const g = r.item_type === "figure" ? groupOfModel(r) : null;
     const key = String(r.base_number);
-    byItem.set(r.item_id, g);
+    byItem.set(r.item_id, { g, model: key });
     groups.set(key, groups.has(key) && groups.get(key) !== g ? null : g);
   }
   let n = 0;
   const pass = async (rows) => {
-    const out = rows.filter((r) => r.g).map((r) => [r.g, r.vec]);
+    const out = rows.filter((r) => r.g).map((r) => [r.g, r.vec, r.model]);
     if (out.length) await send(out);
     n += out.length;
   };
@@ -82,7 +84,7 @@ export async function loadReferences(env, send) {
     const rows = await all(env.DB, "SELECT id, model, vec FROM figure_refs WHERE id > ?1 ORDER BY id LIMIT ?2", after, PAGE);
     if (!rows.length) break;
     after = rows[rows.length - 1].id;
-    await pass(rows.map((r) => ({ g: groups.get(String(r.model)), vec: r.vec })));
+    await pass(rows.map((r) => ({ g: groups.get(String(r.model)), vec: r.vec, model: String(r.model) })));
   }
   // En bild som används för flera modeller bevisar ingen av dem.
   for (let after = ""; ; ) {
@@ -94,7 +96,7 @@ export async function loadReferences(env, send) {
        WHERE v.encoder = ?1 AND v.sha256 > ?2 GROUP BY v.sha256 HAVING COUNT(DISTINCT k.item_id) = 1 ORDER BY v.sha256 LIMIT ?3`, ENCODER, after, PAGE);
     if (!rows.length) break;
     after = rows[rows.length - 1].sha256;
-    await pass(rows.map((r) => ({ g: byItem.get(r.item_id), vec: r.vec })));
+    await pass(rows.map((r) => ({ ...byItem.get(r.item_id), vec: r.vec })));
   }
   return n;
 }
@@ -117,11 +119,12 @@ export async function fetchImage(url, { fetchImpl = fetch } = {}) {
   return bytes;
 }
 
-async function look(job, machine, { getImage, timeLeft }) {
+async function look(job, machine, { getImage, timeLeft, first }) {
   const seen = [];
   const errors = [];
   const urls = JSON.parse(job.urls ?? "[]").slice(0, MAX_IMAGES);
   for (const url of urls) {
+    await first(); // dina egna bilder går före, även mitt i en annons
     if (timeLeft() < 25) break;
     let bytes;
     try {
@@ -153,32 +156,69 @@ const finish = (db, job, now, { status, next_at = job.next_at, error = null, res
   db.prepare("UPDATE image_jobs SET status = ?3, next_at = ?4, updated_at = ?5, error = ?6, result = ?7, urls = CASE WHEN ?3 = 'vantar' THEN urls END WHERE source = ?1 AND external_id = ?2 AND status = 'pagar' AND attempts = ?8 AND input_key = ?9")
     .bind(job.source, job.external_id, status, next_at, iso(now), error, result && JSON.stringify(result), job.attempts, job.input_key).run();
 
-export async function runImages(env, machine, { now = Date.now, getImage = fetchImage } = {}) {
+// manual = kön för Snabbvärdera (manual.js). Den går alltid före annonserna och delar container med dem.
+export async function runImages(env, machine, { now = Date.now, getImage = fetchImage, manual = null } = {}) {
   const db = env.DB;
   const out = { done: 0, failed: 0 };
   const start = now();
   // Städning utan container: för gamla annonser och försök som avbrutits för många gånger.
   await db.prepare(`UPDATE image_jobs SET status = CASE WHEN first_seen < ?2 THEN 'for_gammal' ELSE 'fel' END, error = COALESCE(error, 'avbruten'), urls = NULL, updated_at = ?1 WHERE ${DUE} AND (first_seen < ?2 OR attempts >= ${MAX_ATTEMPTS})`).bind(iso(start), iso(start - WINDOW_MS)).run();
-  if (!(await pending(env, start))) return out;
-  if ((await rowsLeft(env, start)) <= ROWS_PER_JOB) return { ...out, stopped: "skrivtak" };
+  const wanted = Boolean(manual && (await manual.wanted()));
+  if (!wanted && !(await pending(env, start))) return out;
+  if (!wanted && (await rowsLeft(env, start)) <= ROWS_PER_JOB) return { ...out, stopped: "skrivtak" };
   const references = [];
-  await loadReferences(env, async (rows) => references.push(JSON.stringify(rows)));
-  if (!references.length) return { ...out, stopped: "referenser saknas" };
+  const load = () => loadReferences(env, async (rows) => references.push(JSON.stringify(rows)));
+  if (!wanted) {
+    await load();
+    if (!references.length) return { ...out, stopped: "referenser saknas" };
+  }
 
   const t0 = now();
-  const booking = await book(db, t0);
-  if (!booking) return { ...out, stopped: "dygnstak" };
+  const booking = await book(db, t0, wanted ? IMAGE_DAILY_SECONDS : IMAGE_DAILY_SECONDS - IMAGE_MANUAL_RESERVE);
+  if (!booking) {
+    if (wanted) await manual.failAll("Dagens tid för bildanalys är slut. Fyll i antalen själv.");
+    return { ...out, stopped: "dygnstak" };
+  }
   const timeLeft = () => booking.seconds - (now() - t0) / 1000;
+  // Tar alla uppladdade bilder som väntar.
+  const first = async () => {
+    for (;;) {
+      const item = manual && timeLeft() > MANUAL_SECONDS ? await manual.next() : null;
+      if (!item) return;
+      await addUsage(db, { bilder_manuell: 1 }, now());
+      try {
+        await manual.done(item, await machine.call("/analyse", item.bytes, 60_000));
+      } catch (err) {
+        if (!err.image) throw err; // containern är borta: bilden ligger kvar i kön
+        await manual.done(item, { error: "Bilden går inte att läsa" });
+      }
+    }
+  };
   try {
-    await machine.start(booking.seconds);
+    // Väntar någon på svaret startar containern medan referenserna hämtas.
+    if (wanted) {
+      await Promise.all([machine.start(booking.seconds), load()]);
+      if (!references.length) throw new Error("Referenser saknas");
+    } else await machine.start(booking.seconds);
     for (const rows of references) await machine.call("/refs", rows, 20_000);
-    while (timeLeft() > JOB_SECONDS || (!out.done && !out.failed)) {
+    manual?.setReady(true);
+    for (;;) {
+      await first();
+      // Du väljer bilder just nu: håll containern varm i stället för att börja på en annons.
+      if (manual && timeLeft() > MANUAL_SECONDS && (await manual.warm())) {
+        await manual.wait();
+        await machine.call("/health", undefined, 5000);
+        continue;
+      }
+      if (!(timeLeft() > JOB_SECONDS || (!wanted && !out.done && !out.failed))) return out;
+      // Annonser får följa med i en varm container, men aldrig ta av reserven.
+      if (wanted && (!(await pending(env, now())) || booking.used + (now() - t0) / 1000 + JOB_SECONDS > IMAGE_DAILY_SECONDS - IMAGE_MANUAL_RESERVE)) return out;
       if ((await rowsLeft(env, now())) <= ROWS_PER_JOB) return { ...out, stopped: "skrivtak" };
       const job = await claim(db, now());
       if (!job) return out;
       await addUsage(db, { bilder: 1, d1_rows: ROWS_PER_JOB, d1_rows_analys: ROWS_PER_JOB }, now());
       try {
-        await finish(db, job, now(), await look(job, machine, { getImage, timeLeft }));
+        await finish(db, job, now(), await look(job, machine, { getImage, timeLeft, first }));
         out.done++;
       } catch (err) {
         out.failed++;
@@ -188,8 +228,8 @@ export async function runImages(env, machine, { now = Date.now, getImage = fetch
         await machine.call("/health", undefined, 5000); // svarar den inte avslutas omgången
       }
     }
-    return out;
   } finally {
+    manual?.setReady(false);
     await machine.stop().catch((err) => console.error("containern stannade inte", String(err?.message ?? err)));
     await refund(db, booking, now() - t0);
   }
