@@ -3,6 +3,8 @@
 import { QUICK_COUNTS, quickValue } from "./lotcalc.js";
 import { LEVEL_TEXT, LEVEL_WHY, SOURCE_TEXT, calcRows, evalHtml, ore } from "./scout.js";
 import { SHOT_WIDTH, findPhoto } from "./shotcrop.js";
+import { allReviewed, basisOf, blankMarks, counts, figures, lockBasis, tally, unsure } from "./marks.js";
+import { openMarks, refreshMarks, setupMarks } from "./markview.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -21,7 +23,9 @@ let d = null; // { api, decode, toJpeg, openProduct, bought }
 // box = beskärningen i andelar av originalet (null = hela), auto = den föreslagna, kind från findPhoto.
 let photos = [];
 let input = {};
-let lot = null; // { id, agent, counts, extra_ore, extra_note, title, checked, saved, purchase, photos }
+// { id, agent, marks, counts, extra_ore, extra_note, title, checked, saved, purchase, photos, partial }
+// marks = rättelserna på bilden (marks.js). partial = bilder återstår: agent är preliminär och går inte att spara.
+let lot = null;
 let values = null; // schablonerna just nu, för platshållare
 let run = 0; // höjs när en analys inte längre gäller
 let busy = false;
@@ -127,12 +131,24 @@ function shotText(list) {
 }
 const photoState = (p) => (p.box ? (p.box === p.auto ? "Skärmdump, beskuren" : "Beskuren") : p.auto ? "Hela bilden" : p.kind === "osaker" ? "Kontrollera" : "Beskär");
 
+// Efter analysen: varje bild med antal figurer, och vilken som räknas. Ett tryck öppnar markeringarna.
+function drawRead() {
+  const all = figures(lot.agent, lot.marks).filter((f) => f.g);
+  $("q-photos").innerHTML = photos.map((p, i) => {
+    const read = Boolean(lot.agent.sizes[i]);
+    const on = read && counts(lot.agent, lot.marks, i);
+    const what = read ? `${all.filter((f) => f.i === i).length} figurer${on ? ", räknas" : ""}` : lot.partial ? "Väntar…" : "Inte läst";
+    return `<li><button type="button" class="q-thumb${on ? " counts" : ""}" data-marks="${i}" aria-label="Visa figurerna på bild ${i + 1}: ${what}"><img src="${p.url}" alt="Bild ${i + 1}"><span>${what}</span></button></li>`;
+  }).join("");
+}
+
 function drawPhotos() {
   $("q-photos").hidden = !photos.length;
-  $("q-photos").innerHTML = photos.map((p, i) => `<li><button type="button" class="q-thumb" data-crop="${i}" aria-label="${lot ? "Visa" : "Visa och beskär"} bild ${i + 1}${lot ? "" : `. ${photoState(p)}`}"><img src="${p.url}" alt="Bild ${i + 1}">${lot ? "" : `<span>${photoState(p)}</span>`}</button>${lot ? "" : `<button type="button" class="q-x" data-remove="${i}" aria-label="Ta bort bild ${i + 1}">×</button>`}</li>`).join("");
   // När svaret finns ligger bilderna kvar att jämföra med, men urvalet är klart.
   for (const id of ["q-pick", "q-msg", "q-go"]) $(id).hidden = Boolean(lot);
   $("q-mode").hidden = photos.length < 2 || Boolean(lot);
+  if (lot?.agent.figures) return drawRead();
+  $("q-photos").innerHTML = photos.map((p, i) => `<li><button type="button" class="q-thumb" data-crop="${i}" aria-label="${lot ? "Visa" : "Visa och beskär"} bild ${i + 1}${lot ? "" : `. ${photoState(p)}`}"><img src="${p.url}" alt="Bild ${i + 1}">${lot ? "" : `<span>${photoState(p)}</span>`}</button>${lot ? "" : `<button type="button" class="q-x" data-remove="${i}" aria-label="Ta bort bild ${i + 1}">×</button>`}</li>`).join("");
   $("q-go").disabled = !photos.length || busy;
   $("q-go").textContent = photos.length > 1 ? `Värdera ${photos.length} bilder` : "Värdera";
 }
@@ -252,6 +268,25 @@ function progress(share, text) {
   $("q-step").textContent = text;
 }
 
+const newLot = (id, agent, x = {}) => ({ id, agent, marks: blankMarks(), counts: { ...agent.counts }, extra_ore: 0, extra_note: "", title: "", checked: false, saved: false, purchase: null, photos: 0, partial: false, ...x });
+
+// Ett svar, preliminärt eller färdigt. Det du redan rättat och skrivit ligger kvar.
+function answer(id, agent, partial) {
+  note = "";
+  if (lot?.id !== id) {
+    lot = newLot(id, agent, { partial });
+    draw();
+    $("q-result").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  Object.assign(lot, { agent, partial, counts: agent.figures ? tally(agent, lot.marks) : { ...agent.counts } });
+  // Gick du igenom bilderna medan resten lästes är antalen kontrollerade nu.
+  if (!partial && agent.figures && allReviewed(agent, lot.marks)) lot.checked = true;
+  paint();
+  drawPhotos();
+  refreshMarks();
+}
+
 async function analyse() {
   const my = ++run;
   const n = photos.length;
@@ -282,28 +317,27 @@ async function analyse() {
     for (let misses = 0; ; ) {
       if (broke) throw broke;
       if (!current()) return;
-      const s = await api("status", { id }).then((x) => ((misses = 0), x), (err) => {
+      const s = await api("status", { id, have: moved.read }).then((x) => ((misses = 0), x), (err) => {
         if (++misses > 4) throw err;
         return null;
       });
       if (!current()) return;
       if (s?.done) {
-        lot = { id, agent: s.agent, counts: { ...s.agent.counts }, extra_ore: 0, extra_note: "", title: "", checked: false, saved: false, purchase: null, photos: 0 };
+        answer(id, s.agent, false);
         break;
       }
       const p = s?.progress;
       if (p && p.read > moved.read) moved = { read: p.read, at: Date.now() };
+      // Första lästa bilden räcker för ett preliminärt svar. Resten fyller på.
+      if (s?.preliminary) answer(id, s.preliminary, true);
       if (Date.now() - moved.at > GIVE_UP_MS) throw new Error("Det tog för lång tid");
       if (p) progress(0.1 + (0.9 * (p.read + (p.reading != null ? 0.5 : 0))) / p.of, p.read || p.reading != null ? `Läser bild ${Math.min(p.read + 1, p.of)} av ${p.of} · ${sec()}` : p.ready ? `Skickar bild ${Math.min(sent + 1, n)} av ${n} · ${sec()}` : `Startar bildtjänsten · ${sec()}`);
       await sleep(700);
     }
     $("q-progress").hidden = true;
-    note = "";
-    draw();
-    $("q-result").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) {
     if (!current()) return;
-    progress(0, `Bilderna kunde inte läsas: ${err.message}`);
+    progress(0, `${lot ? "Resten av bilderna" : "Bilderna"} kunde inte läsas: ${err.message}`);
     $("q-byhand").hidden = false;
   } finally {
     if (current()) busy = false;
@@ -316,7 +350,8 @@ async function byHand() {
   $("q-byhand").disabled = true;
   try {
     const { id, agent } = await api("start", { count: 0, mode: "samma", input });
-    lot = { id, agent, counts: { ...agent.counts }, extra_ore: 0, extra_note: "", title: "", checked: false, saved: false, purchase: null, photos: 0 };
+    // Hann någon bild läsas behåller du antalen därifrån.
+    lot = newLot(id, agent, lot && { counts: lot.counts, extra_ore: lot.extra_ore, extra_note: lot.extra_note, checked: lot.checked });
     $("q-progress").hidden = true;
     $("q-byhand").hidden = true;
     draw();
@@ -329,15 +364,15 @@ async function byHand() {
 
 // ---------- Resultatet ----------
 const level = () => (lot.checked ? "manuell" : lot.agent.level);
-const changed = () => QUICK_COUNTS.some((k) => lot.counts[k] !== lot.agent.counts[k]);
+const changed = () => lot.marks.edits.length > 0 || basisOf(lot.agent, lot.marks) !== (lot.agent.basis ?? null) || QUICK_COUNTS.some((k) => lot.counts[k] !== lot.agent.counts[k]);
 const roiText = (r) => (r == null ? "–" : `${String(r).replace("-", "−")} %`);
 
 function headHtml({ estimate: e, max }) {
   if (e.status === "antal_saknas") return `<p class="q-big muted">Fyll i antalen för att se värdet.</p>`;
-  const unsure = level() === "lag" ? ` <span class="sc-control">Osäkert</span>` : "";
+  const weak = level() === "lag" ? ` <span class="sc-control">Osäkert</span>` : "";
   const top = e.status === "klar"
-    ? `<p class="q-big"><b class="sc-profit${unsure ? "" : e.profit_ore > 0 ? " plus" : " minus"}">${e.profit_ore > 0 ? "+" : ""}${ore(e.profit_ore)}</b> <span>ROI ${roiText(e.roi_percent)}</span>${unsure}</p>`
-    : `<p class="q-big"><span>Försäljningsvärde</span> <b>${ore(e.revenue_ore)}</b>${unsure}</p><p class="hint">Fyll i priset för att se vinsten.</p>`;
+    ? `<p class="q-big"><b class="sc-profit${weak ? "" : e.profit_ore > 0 ? " plus" : " minus"}">${e.profit_ore > 0 ? "+" : ""}${ore(e.profit_ore)}</b> <span>ROI ${roiText(e.roi_percent)}</span>${weak}</p>`
+    : `<p class="q-big"><span>Försäljningsvärde</span> <b>${ore(e.revenue_ore)}</b>${weak}</p><p class="hint">Fyll i priset för att se vinsten.</p>`;
   return `${top}
     <p><b>Högsta inköpspris</b> <span class="muted">${input.pickup ? "vid hämtning" : `efter frakt ${ore(e.shipping_ore)}`}</span></p>
     <div class="q-max">${max.map((m) => `<div><small>ROI ${m.roi} %</small><b>${m.price == null ? "–" : `${m.price.toLocaleString("sv-SE")} kr`}</b></div>`).join("")}</div>
@@ -350,25 +385,74 @@ const countRow = (k) => {
   return `<div class="q-count"><span>${NAMES[k]}</span><button type="button" class="q-step" data-minus="${k}" ${n ? "" : "disabled"} aria-label="En mindre: ${NAMES[k]}">−</button><output>${n}</output><button type="button" class="q-step" data-plus="${k}" aria-label="En till: ${NAMES[k]}">+</button>${act}</div>`;
 };
 
-const agentText = () => QUICK_COUNTS.filter((k) => lot.agent.counts[k] > 0).map((k) => `${lot.agent.counts[k]} ${NAMES[k].toLowerCase()}`).join(", ") || "inga figurer";
+const countText = (n) => QUICK_COUNTS.filter((k) => n[k] > 0).map((k) => `${n[k]} ${NAMES[k].toLowerCase()}`).join(", ") || "inga figurer";
+const differs = () => lot.agent.figures && ((n) => QUICK_COUNTS.some((k) => n[k] !== lot.counts[k]))(tally(lot.agent, lot.marks));
 
 function countsHtml() {
   return `<p><b>Antal</b>${moving === null ? "" : ` <span class="muted">Tryck Hit där figuren ska vara. Ett tryck flyttar en från ${NAMES[moving].toLowerCase()}.</span>`}</p>
-    ${QUICK_COUNTS.map(countRow).join("")}
-    ${changed() ? `<p class="muted">Systemet sa: ${agentText()}. <button type="button" class="link" data-restore>Återställ</button></p>` : ""}
-    <label class="q-check"><input type="checkbox" id="q-checked" ${lot.checked ? "checked" : ""}> Jag har kontrollerat antalen</label>`;
+    <fieldset class="q-rows" ${lot.partial ? "disabled" : ""}>${QUICK_COUNTS.map(countRow).join("")}</fieldset>
+    ${differs() ? `<p class="muted">Markeringarna på bilden ger ${countText(tally(lot.agent, lot.marks))}. Dina antal gäller.</p>` : ""}
+    ${changed() ? `<p class="muted">Systemet sa: ${countText(lot.agent.counts)}. <button type="button" class="link" data-restore>Återställ</button></p>` : ""}
+    <label class="q-check"><input type="checkbox" id="q-checked" ${lot.checked ? "checked" : ""} ${lot.partial ? "disabled" : ""}> Jag har kontrollerat antalen</label>`;
 }
 
 // Bara siffrorna ritas om när du skriver, så att markören står kvar i fältet.
+const value = () => quickValue({ counts: lot.counts, extra_ore: lot.extra_ore, input }, lot.agent.values);
 function paint() {
-  const v = quickValue({ counts: lot.counts, extra_ore: lot.extra_ore, input }, lot.agent.values);
+  const v = value();
   const lv = level();
-  $("q-head").innerHTML = headHtml(v);
+  $("q-head").innerHTML = `${lot.partial ? `<p class="q-warn"><b>Preliminärt:</b> ${lot.agent.images.read} av ${lot.agent.images.of} bilder lästa. Resten räknas nu.</p>` : ""}${headHtml(v)}`;
+  $("q-seen").innerHTML = seenHtml();
+  $("q-keepcard").hidden = lot.partial;
   $("q-counts").innerHTML = countsHtml();
   $("q-level").innerHTML = `${lv ? `<p><b>Säkerhet:</b> ${LEVEL_TEXT[lv]} <span class="muted">(${lv === "medel" ? "antalet kommer bara från bilderna" : lv === "manuell" ? "du har kontrollerat antalen" : LEVEL_WHY[lv]})</span></p>` : ""}${lot.checked ? "" : lot.agent.warnings.map((w) => `<p class="q-warn">${esc(w)}</p>`).join("")}`;
+  $("q-models").innerHTML = modelsHtml();
   $("q-table").innerHTML = v.estimate.lines ? calcRows(v.estimate) : "";
   return v;
 }
+
+// Vad kalkylen bygger på, och vägen till markeringarna.
+function seenHtml() {
+  const { images, figures: boxes, basis } = lot.agent;
+  if (!images.of) return "";
+  const read = `${images.read} av ${images.of} bilder lästa.`;
+  if (!boxes) return `<p class="muted">${read}</p>`;
+  const used = figures(lot.agent, lot.marks).filter((f) => f.g && counts(lot.agent, lot.marks, f.i));
+  const at = basisOf(lot.agent, lot.marks);
+  const weak = used.filter(unsure).length;
+  return `<p><b>${at == null ? "Kalkylen räknar på alla bilder" : `Kalkylen räknar på bild ${at + 1}`}</b> <span class="muted">${used.length} figurer${weak ? `, ${weak} osäkra` : ""}. ${read}</span></p>
+    ${photos.length ? `<button type="button" class="secondary q-wide" data-marks="${at ?? 0}">Visa och rätta på bilden</button>` : lot.photos ? "" : `<p class="muted">Bilderna sparades inte, så markeringarna går inte att visa.</p>`}
+    ${at !== (basis ?? null) ? `<p class="q-warn">Systemet hade valt bild ${basis + 1}. Bild ${at + 1} gäller eftersom du rättat eller valt den. ${photos.length ? `<button type="button" class="link" data-marks="${basis}">Visa bild ${basis + 1}</button>` : ""}</p>` : ""}`;
+}
+
+function setMarks(next) {
+  // Låset gäller bilden som räknades när du ändrade.
+  const marks = lot.partial ? lockBasis(lot.agent, next) : next;
+  const before = tally(lot.agent, lot.marks);
+  const moved = basisOf(lot.agent, marks) !== basisOf(lot.agent, lot.marks);
+  const looked = moved || marks.reviewed !== lot.marks.reviewed;
+  lot.marks = marks;
+  const after = tally(lot.agent, marks);
+  // Det du ändrat för hand ligger kvar, om du inte byter bild att räkna på.
+  for (const k of QUICK_COUNTS) lot.counts[k] = moved ? after[k] : Math.max(0, lot.counts[k] + after[k] - before[k]);
+  // Antalen är kontrollerade när varje bild som räknas är genomgången.
+  if (!lot.partial && (looked || allReviewed(lot.agent, marks))) lot.checked = allReviewed(lot.agent, marks);
+  paint();
+  drawRead();
+}
+const marksHere = {
+  get photos() {
+    return photos;
+  },
+  agent: () => lot.agent,
+  marks: () => lot.marks,
+  change: setMarks,
+  summary: () => {
+    const { estimate: e } = value();
+    const money = e.status === "klar" ? `vinst ${ore(e.profit_ore)}, ROI ${roiText(e.roi_percent)}` : e.revenue_ore != null ? `värde ${ore(e.revenue_ore)}` : "inget värde";
+    return `<b>${money}</b> <span class="muted">${countText(lot.counts)}${lot.partial ? ". Preliminärt" : ""}</span>`;
+  },
+};
 
 const modelsHtml = () => {
   const m = lot.agent.models;
@@ -396,13 +480,14 @@ function draw() {
       </div>
       <label class="q-check"><input data-q="pickup" type="checkbox"> Jag hämtar på plats</label>
     </div>
+    <div class="q-card" id="q-seen"></div>
     <div class="q-card" id="q-counts"></div>
-    <div class="q-card"><div id="q-level"></div>${lot.agent.images.of ? `<p class="muted">${lot.agent.images.read} av ${lot.agent.images.of} bilder lästa.</p>` : ""}${modelsHtml()}</div>
+    <div class="q-card"><div id="q-level"></div><div id="q-models"></div></div>
     <details class="q-card" open><summary>Hela kalkylen</summary><div id="q-table"></div></details>
-    <div class="q-card">
+    <div class="q-card" id="q-keepcard">
       <label class="field"><span>Namn</span><input id="q-title" type="text" maxlength="200" value="${esc(lot.title)}" placeholder="t.ex. Parti Marketplace, 20 hästar"></label>
-      ${photos.length && !lot.photos ? `<label class="q-check"><input type="checkbox" id="q-keep"> Spara även bilderna</label>` : ""}
-      ${lot.photos ? `<button type="button" class="link" data-photos>Visa ${lot.photos} sparade bilder</button><div id="q-saved-photos" class="q-photos"></div>` : ""}
+      ${photos.length && !lot.photos ? `<label class="q-check"><input type="checkbox" id="q-keep"> Spara även bilderna <span class="muted">(krävs för att se markeringarna senare)</span></label>` : ""}
+      ${lot.photos && !photos.length ? `<button type="button" class="link" data-photos>Visa ${lot.photos} sparade bilder</button>` : ""}
       <div class="q-acts"><button type="button" class="secondary" data-save>${lot.saved ? "Spara ändringar" : "Spara värdering"}</button>${locked ? "" : `<button type="button" class="primary" data-buy>Registrera köp</button>`}</div>
       ${locked ? `<p>✓ Köpt för ${ore(lot.purchase.total_cost * 100)}${lot.purchase.sold ? `, ${lot.purchase.sold} sålda för ${ore(lot.purchase.sold_kr * 100)}` : ""}. Se Inköp.</p>` : ""}
       <form id="q-buy" ${buying && !locked ? "" : "hidden"} novalidate></form>
@@ -425,7 +510,7 @@ function drawBuy() {
     <button type="submit" class="primary">Spara köpet</button>`;
 }
 
-const payload = () => ({ id: lot.id, title: $("q-title").value.trim(), counts: lot.counts, extra_ore: lot.extra_ore, extra_note: lot.extra_note, checked: lot.checked, input });
+const payload = () => ({ id: lot.id, title: $("q-title").value.trim(), counts: lot.counts, extra_ore: lot.extra_ore, extra_note: lot.extra_note, checked: lot.checked, input, ...(lot.agent.figures ? { marks: lot.marks } : {}) });
 
 // Bilderna sparas bara om rutan är ikryssad.
 async function keepPhotos(want) {
@@ -502,7 +587,7 @@ async function openLot(id) {
   const { lot: x } = await api("get", { id });
   reset();
   input = { ...x.mine.input };
-  lot = { id: x.id, agent: x.agent, counts: { ...x.mine.counts }, extra_ore: x.mine.extra_ore, extra_note: x.mine.extra_note ?? "", title: x.title ?? "", checked: x.mine.checked, saved: true, purchase: x.purchase, photos: x.photos };
+  lot = newLot(x.id, x.agent, { marks: x.mine.marks ?? blankMarks(), counts: { ...x.mine.counts }, extra_ore: x.mine.extra_ore, extra_note: x.mine.extra_note ?? "", title: x.title ?? "", checked: x.mine.checked, saved: true, purchase: x.purchase, photos: x.photos });
   draw();
   $("q-result").scrollIntoView({ block: "start" });
 }
@@ -565,7 +650,10 @@ export function setupQuick(deps) {
     e.preventDefault();
     addFiles(files);
   });
+  setupMarks();
   $("q-photos").addEventListener("click", (e) => {
+    const m = e.target.closest("[data-marks]");
+    if (m) return openMarks(marksHere, Number(m.dataset.marks));
     if (busy) return;
     const rm = e.target.closest("[data-remove]");
     if (rm) {
@@ -614,7 +702,8 @@ export function setupQuick(deps) {
   $("q-result").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b || !lot) return;
-    const { minus, plus, move, to, product } = b.dataset;
+    const { minus, plus, move, to, product, marks } = b.dataset;
+    if (marks) return openMarks(marksHere, Number(marks));
     const add = (k, n) => (lot.counts[k] = Math.min(500, Math.max(0, lot.counts[k] + n)));
     if (minus) add(minus, -1);
     else if (plus) add(plus, 1);
@@ -625,7 +714,9 @@ export function setupQuick(deps) {
       if (!lot.counts[moving]) moving = null;
     } else if ("restore" in b.dataset) {
       lot.counts = { ...lot.agent.counts };
+      lot.marks = blankMarks();
       lot.checked = false;
+      drawPhotos();
     } else if (product) return d.openProduct(product);
     else if ("save" in b.dataset) return save(b);
     else if ("buy" in b.dataset) {
@@ -635,7 +726,13 @@ export function setupQuick(deps) {
       return;
     } else if ("photos" in b.dataset) {
       b.disabled = true;
-      return api("photos", { id: lot.id }).then((r) => ($("q-saved-photos").innerHTML = r.photos.map((p) => `<img src="${esc(p)}" alt="">`).join("")), (err) => ((b.disabled = false), ($("q-note").textContent = err.message)));
+      return api("photos", { id: lot.id }).then((r) => {
+        photos = r.photos.map((url) => ({ url, original: url, box: null, auto: null, kind: "foto" }));
+        b.remove();
+        paint();
+        drawPhotos();
+        $("q-photos").scrollIntoView({ behavior: "smooth", block: "center" });
+      }, (err) => ((b.disabled = false), ($("q-note").textContent = err.message)));
     } else return;
     if (minus || plus || to) lot.checked = true; // du har tittat och ändrat
     paint();

@@ -65,10 +65,15 @@ const qSeen = [];
   const queue = new ManualQueue(fakeStorage(), { waitMs: 100 });
   const call = async (path, body) => {
     if (path !== "/analyse") return {};
-    await new Promise((ok) => setTimeout(ok, 300));
+    await new Promise((ok) => setTimeout(ok, 1000));
     if (globalThis.Q_DOWN) throw new Error("containern svarar inte");
     qSeen.push(Buffer.from(body));
-    return { counts: { horses: 12, foals: 2, riders: 1, people: 2, other: 1 }, figures: 18, models: [{ number: "13773", group: "horse", count: 1, score: 0.81 }] };
+    // Andra bilden visar färre figurer: den första räknas.
+    await globalThis.Q_GATE?.shift();
+    const groups = globalThis.Q_GROUPS?.shift() ?? (qSeen.length % 2 ? [...Array(12).fill("horse"), "foal", "foal", "rider", "person", "person", "other"] : ["horse", "horse", "person"]);
+    const boxes = groups.map((g, i) => ({ b: [0.02 + (i % 6) * 0.16, 0.05 + Math.floor(i / 6) * 0.3, 0.14 + (i % 6) * 0.16, 0.3 + Math.floor(i / 6) * 0.3], g, s: 0.9 - i * 0.03, v: 0.9, m: "13773", ms: 0.5 }));
+    const n = (g) => groups.filter((x) => x === g).length;
+    return { counts: { horses: n("horse"), foals: n("foal"), riders: n("rider"), people: n("person"), other: n("other") }, figures: groups.length, models: [{ number: "13773", group: "horse", count: 1, score: 0.81 }], size: [600, 450], boxes };
   };
   let running = null;
   const kick = async () => {
@@ -1504,13 +1509,87 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await wide("uppgifter");
   await pg.click("#q-go");
   await until(() => !document.querySelector("#q-progress").hidden && /bild/.test(document.querySelector("#q-step").textContent), null, "förloppet syns inte");
+  // Ett preliminärt svar efter första bilden: går att läsa men inte spara.
   await pg.waitForSelector("#q-head .q-max", { timeout: 15000 });
+  if (!/Preliminärt: 1 av 2/.test(await text("#q-head")) || (await pg.isVisible("#q-keepcard"))) fail(`det preliminära svaret saknas eller går att spara: ${await text("#q-head")}`);
+  await until(() => document.querySelector("#q-keepcard")?.hidden === false, null, "det färdiga svaret kom inte");
+  if (/Preliminärt/.test(await text("#q-head"))) fail("svaret är fortfarande preliminärt");
   if (qSeen.length !== 2 || qSeen.some((b) => b[0] !== 0xff || b[1] !== 0xd8)) fail(`bildtjänsten fick fel bilder: ${qSeen.length}`);
   // 12 hästar, 2 föl, 1 ryttare = 665 kr. 75 % = 498,75. ROI 50 %: 332 − 99 = 233.
   if (!/665 kr/.test(await text("#q-head")) || !/ROI 50 %233 kr/.test(await text("#q-head"))) fail(`fel värde utan pris: ${await text("#q-head")}`);
   if (sql("SELECT COUNT(*) AS n FROM quick_lots WHERE saved = 1")[0].n) fail("värderingen sparades utan att du valt det");
   await wide("resultat");
   await shot("utanpris");
+
+  // Markeringarna: nummer, grupp och osäkra, zoom, rätta, lägga till, ta bort och byta bild. Kalkylen följer med.
+  if (!/räknar på bild 1/.test(await text("#q-seen")) || !/18 figurer, räknas/.test(await text("#q-photos"))) fail(`det syns inte vilken bild som räknas: ${await text("#q-seen")}`);
+  await pg.click('#q-photos [data-marks="0"]');
+  await pg.waitForSelector("#q-marks[open]");
+  await until(() => document.querySelector("#qm-inner").offsetWidth > 200, null, "bilden med markeringar visas inte");
+  const n = (sel) => pg.locator(sel).count();
+  if ((await n("#qm-layer .qm-box")) !== 18 || (await n("#qm-layer .unsure")) !== 4 || !/Kalkylen räknar på den här bilden/.test(await text("#qm-basis"))) fail(`markeringarna är fel: ${await n("#qm-layer .qm-box")}, ${await n("#qm-layer .unsure")} osäkra`);
+  for (const [w, h] of [[320, 568], [430, 932], [390, 844]]) {
+    await pg.setViewportSize({ width: w, height: h });
+    const sum = await pg.locator("#qm-sum").boundingBox();
+    if (sum.y + sum.height > h + 1 || (await pg.evaluate(() => document.querySelector("#q-marks").scrollWidth > innerWidth))) fail(`markeringarna ryms inte i ${w} punkter`);
+  }
+  const at = () => pg.evaluate(() => { const b = document.querySelector('.qm-box[data-id="0.8"]').getBoundingClientRect(), i = document.querySelector("#qm-img").getBoundingClientRect(); return [(b.left - i.left) / i.width, (b.top - i.top) / i.height, i.width]; });
+  const flat = await at();
+  await pg.click("#qm-in");
+  await pg.click("#qm-in");
+  const near = await at();
+  if (near[2] < flat[2] * 2 || Math.abs(near[0] - flat[0]) > 0.01 || Math.abs(near[1] - flat[1]) > 0.01) fail(`ramarna följer inte med vid zoom: ${flat} ${near}`);
+  await pg.click("#qm-out");
+  await pg.click("#qm-out");
+  const sum = async (re, what) => { const t = await text("#qm-sum"); if (!re.test(t)) fail(`${what}: ${t}`); };
+  await pg.click('.qm-box[data-id="0.16"]');
+  if (process.env.SHOT_Q) await pg.screenshot({ path: process.env.SHOT_Q.replace(".png", "-markering.png") });
+  await pg.click('[data-g="rider"]');
+  await sum(/värde 740 kr 12 hästar, 2 föl, 2 ryttare, 1 övriga människor/, "människa till ryttare");
+  await pg.click('#qm-list [data-id="0.1"]');
+  await pg.click('[data-g=""]');
+  await sum(/695 kr 11 hästar/, "borttagen häst");
+  await pg.click("#qm-add");
+  const pic = await pg.locator("#qm-layer").boundingBox();
+  await pg.mouse.click(pic.x + pic.width * 0.5, pic.y + pic.height * 0.97);
+  await sum(/740 kr 12 hästar/, "tillagd häst med ett tryck");
+  await pg.click("#qm-add");
+  await pg.mouse.move(pic.x + pic.width * 0.7, pic.y + pic.height * 0.65);
+  await pg.mouse.down();
+  await pg.mouse.move(pic.x + pic.width * 0.9, pic.y + pic.height * 0.95, { steps: 4 });
+  await pg.mouse.up();
+  await pg.click('[data-g="foal"]');
+  await sum(/765 kr 12 hästar, 3 föl/, "tillagt föl med en ram");
+  if (!/^20 Föl/.test(await text("#qm-edit"))) fail(`numret fortsätter inte: ${await text("#qm-edit")}`);
+  await pg.click('[data-g=""]'); // en egen figur försvinner helt
+  if (await n('#qm-list [data-id="0.20"]')) fail("den tillagda figuren togs inte bort");
+  await pg.check("#qm-ok");
+  await pg.click("#qm-next");
+  if (!/Jämförelse. Kalkylen räknar på bild 1/.test(await text("#qm-basis"))) fail(`jämförelsebilden är inte märkt: ${await text("#qm-basis")}`);
+  await pg.click("[data-basis]");
+  await sum(/värde 90 kr 2 hästar/, "byte av bild att räkna på");
+  await pg.click("#qm-prev");
+  await pg.click("[data-basis]");
+  await sum(/740 kr 12 hästar, 2 föl, 2 ryttare/, "tillbaka till systemets bild");
+  await pg.click("#qm-close");
+  if (!/740 kr/.test(await text("#q-head")) || !(await pg.isChecked("#q-checked")) || !/Systemet sa: 12 hästar, 2 föl, 1 ryttare/.test(await text("#q-counts"))) fail(`kalkylen följer inte rättelserna: ${await text("#q-counts")}`);
+  await pg.click('[data-plus="horses"]');
+  if (!/Markeringarna på bilden ger 12 hästar/.test(await text("#q-counts"))) fail("skillnaden mot markeringarna visas inte");
+  await wide("markeringar");
+  await shot("markerat");
+  await pg.click("[data-restore]");
+  if (!/665 kr/.test(await text("#q-head"))) fail("återställningen tog inte bort rättelserna");
+  await pg.click("[data-marks]");
+  await pg.click('#qm-list [data-id="0.18"]');
+  await pg.click('[data-g="person"]');
+  await pg.click('[data-g="other"]'); // tillbaka till systemets svar: ingen rättelse kvar
+  await pg.click('[data-g="other"]'); // en gång till: bekräftad
+  if (!/Bekräftad av dig/.test(await text("#qm-edit")) || (await n("#qm-layer .unsure")) !== 3) fail(`en osäker figur går inte att bekräfta: ${await text("#qm-edit")}`);
+  await pg.click('#qm-list [data-id="0.17"]');
+  await pg.click('[data-g="other"]');
+  await pg.click("#qm-close");
+  await pg.click('[data-minus="unknown"]');
+  await pg.click('[data-plus="people"]');
 
   // Rätta direkt, utan ny analys.
   await pg.fill('#q-result [data-q="price"]', "150");
@@ -1537,6 +1616,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await until(() => /sparad.*2 bilder sparade/.test(document.querySelector("#q-note").textContent), null, "värderingen sparades inte");
   const saved = sql("SELECT agent, mine FROM quick_lots WHERE saved = 1")[0];
   if (JSON.parse(saved.agent).counts.horses !== 12 || JSON.parse(saved.mine).counts.horses !== 11) fail("systemets bedömning skrevs över");
+  if (JSON.parse(saved.agent).figures[16].g !== "person" || JSON.stringify(JSON.parse(saved.mine).marks) !== '{"basis":null,"reviewed":[],"edits":[{"id":"0.18","g":"other"},{"id":"0.17","g":"other"}]}') fail(`rättelsen på bilden sparades fel: ${JSON.stringify(JSON.parse(saved.mine).marks)}`);
   await pg.click("[data-buy]");
   if ((await pg.inputValue('#q-buy [name="price"]')) !== "150" || (await pg.inputValue('#q-buy [name="item_count"]')) !== "18" || (await pg.inputValue('#q-buy [name="shipping"]')) !== "0") fail("köpet är inte förifyllt");
   await wide("köp");
@@ -1555,7 +1635,78 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.waitForSelector("#q-head .q-max");
   if (!/Köpt för 150 kr/.test(await text("#q-result"))) fail("köpet syns inte i den öppnade värderingen");
   await pg.click("[data-photos]");
-  await until(() => document.querySelectorAll("#q-saved-photos img").length === 2, null, "de sparade bilderna visas inte");
+  await until(() => document.querySelectorAll("#q-photos [data-marks] img").length === 2, null, "de sparade bilderna visas inte");
+  await pg.click('#q-photos [data-marks="0"]');
+  if (!/17 Övrigt.*Systemet sa människa/.test((await pg.click('#qm-list [data-id="0.17"]'), await text("#qm-edit")))) fail(`rättelsen syns inte i den öppnade värderingen: ${await text("#qm-edit")}`);
+  await pg.click("#qm-close");
+
+  // Arbete på en preliminär bild står kvar när en senare bild visar fler figurer.
+  const early = async (mode) => {
+    let release;
+    globalThis.Q_GATE = [null, new Promise((ok) => (release = ok))];
+    globalThis.Q_GROUPS = [["horse", "horse", "person"], [...Array(6).fill("horse"), "foal"]];
+    await pg.click("#q-new");
+    await pg.setInputFiles("#q-files", files.slice(0, 2));
+    await thumbs(2);
+    if (mode) await pg.check(`[name="q-mode"][value="${mode}"]`);
+    await pg.click("#q-go");
+    await until(() => /Preliminärt: 1 av 2/.test(document.querySelector("#q-head")?.textContent), null, "det preliminära svaret");
+    await pg.click('#q-photos [data-marks="0"]');
+    return async () => {
+      release();
+      await until(() => document.querySelector("#q-keepcard")?.hidden === false, null, "det färdiga svaret");
+    };
+  };
+  const has = async (sel, re, what) => { const t = await text(sel); if (!re.test(t)) fail(`${what}: ${t}`); };
+  let finish = await early();
+  await pg.click('#qm-list [data-id="0.3"]');
+  await pg.click('[data-g="rider"]');
+  await sum(/165 kr 2 hästar, 1 ryttare/, "rättelse på preliminär bild");
+  await finish(); // vyn är öppen när slutsvaret kommer
+  await sum(/165 kr 2 hästar, 1 ryttare/, "rättelsen försvann ur kalkylen när en större bild lästs");
+  await pg.click("#qm-close");
+  await has("#q-head", /165 kr/, "kalkylen bytte bild");
+  await has("#q-seen", /räknar på bild 1.*Systemet hade valt bild 2/s, "bytet redovisas inte");
+  if (await pg.isChecked("#q-checked")) fail("en enstaka rättelse gjorde antalen kontrollerade");
+  await wide("låst bild");
+  await shot("last");
+  await pg.click('#q-seen .q-warn [data-marks="1"]');
+  await pg.click("[data-basis]");
+  await sum(/295 kr 6 hästar, 1 föl/, "eget byte till den större bilden");
+  await pg.click("#qm-prev");
+  await pg.click("[data-basis]");
+  await sum(/165 kr 2 hästar, 1 ryttare/, "rättelsen finns inte kvar efter byte tillbaka");
+  await pg.click("#qm-close");
+
+  finish = await early();
+  await pg.check("#qm-ok");
+  await pg.click("#qm-close");
+  if (await pg.isChecked("#q-checked")) fail("antalen blev kontrollerade innan alla bilder lästs");
+  await finish();
+  if (!(await pg.isChecked("#q-checked"))) fail("genomgången bild gav inte kontrollerade antal i slutsvaret");
+  await has("#q-level", /du har kontrollerat antalen/, "säkerheten");
+  await has("#q-head", /90 kr/, "den genomgångna bilden räknas inte");
+  await pg.click('#q-photos [data-marks="0"]');
+  if (!(await pg.isChecked("#qm-ok"))) fail("genomgången försvann");
+  await pg.click("#qm-close");
+  await pg.fill("#q-title", "Genomgången");
+  await pg.click("[data-save]");
+  await until(() => /sparad/.test(document.querySelector("#q-note").textContent), null, "genomgången sparades inte");
+  const looked = JSON.parse(sql("SELECT mine FROM quick_lots WHERE title = 'Genomgången'")[0].mine);
+  if (!looked.checked || JSON.stringify(looked.marks) !== '{"basis":0,"reviewed":[0],"edits":[]}') fail(`genomgången sparades fel: ${JSON.stringify(looked)}`);
+
+  // Summerade grupper: kontrollerat först när båda bilderna är genomgångna.
+  finish = await early("olika");
+  await pg.check("#qm-ok");
+  await finish();
+  await pg.click("#qm-close");
+  await has("#q-head", /385 kr/, "summan");
+  if (await pg.isChecked("#q-checked")) fail("summan blev kontrollerad med en bild kvar att gå igenom");
+  await pg.click('#q-photos [data-marks="1"]');
+  await pg.check("#qm-ok");
+  await pg.click("#qm-close");
+  if (!(await pg.isChecked("#q-checked"))) fail("summan blev inte kontrollerad när båda är genomgångna");
+  globalThis.Q_GATE = globalThis.Q_GROUPS = null;
 
   // Bildtjänsten nere: besked, och antalen går att fylla i själv.
   globalThis.Q_DOWN = true;

@@ -1,5 +1,5 @@
 // Kön för Snabbvärdera: dina uppladdade bilder, i bildtjänstens egen lagring (privat, ingen länk).
-// Varje bild raderas så fort den är läst eller har misslyckats. Bara antalen blir kvar, i ett dygn.
+// Varje bild raderas så fort den är läst eller har misslyckats. Bara antalen och ramarnas lägen blir kvar, i ett dygn.
 const MAX_BYTES = 1_500_000; // lagringen tar högst 2 MB per värde
 const MAX_WAITING = 30;
 const WARM_MS = 60_000;
@@ -60,7 +60,7 @@ export class ManualQueue {
   }
 
   async done({ key, id, index }, answer) {
-    const result = answer.error ? { error: answer.error } : { counts: answer.counts, figures: answer.figures, models: answer.models ?? [] };
+    const result = answer.error ? { error: answer.error } : { counts: answer.counts, figures: answer.figures, models: answer.models ?? [], size: answer.size, boxes: answer.boxes };
     await this.storage.put(`res:${id}:${index}`, result);
     await this.storage.delete(key);
     await this.storage.delete("strikes");

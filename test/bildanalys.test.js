@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { catalogD1, fakeD1 } from "./helpers/fake-d1.js";
-import { DETECT_SIZE, combineImages, countImage, mergeVision, readBoxes, vote } from "../lib/lotvision.js";
+import { DETECT_SIZE, combineImages, countImage, drawable, labelBoxes, mergeVision, readBoxes, vote } from "../lib/lotvision.js";
 import { evaluate, mayNotify } from "../lib/lotvalue.js";
 import { analysis, analysisStatus, calcFor, estimates, forecasts, runQueue } from "../worker/src/analysis.js";
 import { IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_SESSION_SECONDS } from "../worker/src/limits.js";
@@ -30,6 +30,24 @@ test("Ryttare räknas bara till häst: stående människor och händer blir aldr
   assert.deepEqual(n(horse, box(110, 40, 130, 120, 0, { human: 0.9 })), [1, 0, 1]); // bredvid
   assert.deepEqual(n(horse, box(80, 80, 140, 160, 0, { human: 0.1 }, 0.3)), [1, 0, 0]); // en hand
   assert.deepEqual(n(box(0, 0, 50, 90, 0, { equine: 0.95 })), [1, 0, 0]); // liggande häst som modellen kallar människa
+});
+
+test("Ramarna märks med samma regler som räknar: summan blir alltid antalen", () => {
+  const field = { horse: "horses", foal: "foals", rider: "riders", person: "people", other: "other" };
+  let s = 5;
+  const r = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let k = 0; k < 300; k++) {
+    const boxes = Array.from({ length: 12 }, () => {
+      const [x, y, e] = [r() * 100, r() * 100, r()];
+      return box(x, y, x + 10 + r() * 60, y + 10 + r() * 60, [0, 0, 16, HORSE][(r() * 4) | 0], { equine: e, foal: r(), human: (1 - e) * r() }, 0.2 + r() * 0.8);
+    });
+    const n = { horses: 0, foals: 0, riders: 0, people: 0, other: 0 };
+    for (const b of labelBoxes(boxes)) n[field[b.g]]++;
+    assert.deepEqual(countImage(boxes), n);
+    assert.equal(Object.values(n).reduce((a, b) => a + b), 12);
+  }
+  const [a] = drawable([{ ...box(-5, 20, 50, 120, HORSE, { equine: 0.9, foal: 0.1 }), model: "13773", like: 0.61234 }], { width: 200, height: 100 });
+  assert.deepEqual(a, { b: [0, 0.2, 0.25, 1], g: "horse", s: 0.8, v: 0.81, m: "13773", ms: 0.612 });
 });
 
 test("Modellens svar blir rutor i bildens mått, utan dubbletter", () => {

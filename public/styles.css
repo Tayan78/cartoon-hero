@@ -1104,3 +1104,41 @@ body[data-view="home"] > .top { display: none; }
 .q-crop-acts + .q-crop-acts { margin-top: 8px; }
 .q-crop-acts > :has(+ [hidden]):first-child { grid-column: 1 / -1; }
 #q-crop-note { margin: 10px 0 0; }
+/* Markeringarna: egen färg och bokstav per grupp, streckat när systemet är osäkert. */
+.g-horse { --g: #ffb020; } .g-foal { --g: #6ee36e; } .g-rider { --g: #ff6bd6; } .g-person { --g: #4fd8ff; } .g-other { --g: #fff; } .g-gone { --g: #9aa; }
+.q-marks { width: min(100vw, 900px); max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0 auto; border: 0; padding: calc(env(safe-area-inset-top) + 8px) 10px calc(env(safe-area-inset-bottom) + 8px); background: var(--bg); color: var(--text); }
+.q-marks[open] { display: flex; flex-direction: column; gap: 6px; }
+.q-marks::backdrop { background: #000; }
+.qm-top { display: grid; grid-template-columns: 48px 1fr 48px auto; align-items: center; gap: 8px; text-align: center; }
+.qm-top button, .qm-tools button { min-height: 44px; padding: 8px 14px; }
+.qm-basis { font-size: 14px; color: var(--muted); }
+.qm-basis.on { color: var(--green); }
+.qm-basis .link { padding: 6px 0; min-height: 36px; }
+.qm-scroll { flex: 1 1 0; min-height: 140px; overflow: auto; background: #000; border-radius: 8px; display: flex; touch-action: pan-x pan-y; overscroll-behavior: contain; position: relative; }
+.qm-inner { position: relative; flex: none; margin: auto; }
+.qm-inner img { display: block; width: 100%; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none; }
+.qm-layer { position: absolute; inset: 0; }
+.qm-layer.adding { touch-action: none; cursor: crosshair; }
+.qm-layer.adding .qm-box { pointer-events: none; opacity: .5; }
+.qm-box { position: absolute; padding: 0; margin: 0; background: none; border: 2px solid var(--g); border-radius: 3px; box-shadow: 0 0 0 1px rgb(0 0 0 / .6); font: inherit; }
+.qm-box.unsure { border-style: dashed; }
+.qm-box.g-gone { border-style: dotted; }
+.qm-box.on { border-width: 3px; background: color-mix(in srgb, var(--g) 22%, transparent); }
+.qm-box span { position: absolute; left: -2px; top: -2px; padding: 0 3px; font-size: 11px; line-height: 15px; font-weight: 700; color: #000; background: var(--g); border-radius: 3px 0 3px 0; white-space: nowrap; }
+.qm-new { position: absolute; border: 2px dashed #fff; pointer-events: none; z-index: 1000; }
+.qm-tools { display: grid; grid-template-columns: 52px 52px 1fr; gap: 8px; }
+.qm-list { display: flex; gap: 6px; overflow-x: auto; flex: none; padding: 2px; }
+.qm-chip { flex: none; min-width: 48px; min-height: 40px; padding: 4px 8px; border: 2px solid var(--g); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+.qm-chip.unsure { border-style: dashed; }
+.qm-chip.g-gone { text-decoration: line-through; opacity: .7; }
+.qm-chip.on { background: var(--g); color: #000; }
+.qm-edit { min-height: 122px; }
+.qm-edit p { margin: 2px 0 6px; font-size: 15px; }
+.qm-groups { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.qm-groups .chip { min-height: 40px; padding: 6px; justify-content: center; text-align: center; }
+.qm-del { color: var(--red); }
+.qm-sum { border-top: 1px solid var(--line); padding-top: 6px; font-size: 15px; }
+.q-rows { border: 0; margin: 0; padding: 0; min-width: 0; }
+.q-rows:disabled { opacity: .5; }
+.q-wide { width: 100%; padding: 12px; margin: 6px 0 2px; }
+.q-thumb.counts { outline: 3px solid var(--green); outline-offset: -3px; }
