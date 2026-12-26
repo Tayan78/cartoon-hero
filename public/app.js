@@ -3142,14 +3142,22 @@ function analysisCard(a) {
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
   const c = el("div", { className: "metric wide ops-run", id: "o-analysis" });
   const note = el("span", { className: "metric-note" });
-  c.append(el("span", { className: "metric-label", textContent: "Inköparen · Analyskön" }), note);
+  c.append(el("span", { className: "metric-label", textContent: "Inköparen · Automatisk värdering" }), note);
   if (a.error) {
     note.textContent = `Kunde inte läsas: ${a.error}`;
     return [c];
   }
   const j = a.jobs;
-  note.textContent = [
-    a.enabled ? "Igång" : "Avstängd",
+  const rest = a.resting ? `${nf(a.resting)} äldre köjobb vilar` : null;
+  note.textContent = !a.enabled ? [
+    `Pausad${a.paused_at ? ` sedan ${fmtTime(a.paused_at)}` : ""}`,
+    "bevakning, vanliga notiser och Snabbvärdera fortsätter",
+    rest,
+    `${nf(a.forecasts)} sparade värderingar finns kvar`,
+    "när du slår på den värderas bara annonser som hittas därefter",
+  ].filter(Boolean).join(" · ") : [
+    "Igång",
+    rest,
     a.full ? "⚠️ Vilar: dygnets skrivtak är nått" : a.today.used >= a.today.max ? "⚠️ Vilar: dygnets tak är nått" : null,
     `senaste två dygnen: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel`,
     `${nf(a.calculated)} med kalkyl, ${nf(a.no_count)} utan antal`,
@@ -3172,7 +3180,7 @@ function analysisCard(a) {
     }
   };
   const row = el("div", { className: "chips ext-ctl" });
-  const onoff = el("button", { type: "button", className: `chip${a.enabled ? " on" : ""}`, textContent: a.enabled ? "Analys på" : "Analys av" });
+  const onoff = el("button", { type: "button", className: `chip${a.enabled ? " on" : ""}`, id: "an-auto", textContent: a.enabled ? "Automatisk värdering på" : "Automatisk värdering av" });
   onoff.setAttribute("aria-pressed", String(a.enabled));
   onoff.addEventListener("click", () => save({ enabled: !a.enabled }, onoff));
   row.append(onoff);

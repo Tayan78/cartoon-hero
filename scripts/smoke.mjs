@@ -1276,7 +1276,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (!/Inköparen · Blocket[\s\S]*Igång[\s\S]*ingen notis:[\s\S]*Inköparen · Vinted[\s\S]*Avstängd[\s\S]*1 manuella/.test(ops)) fail(`Drift är fel: ${ops}`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Drift ger vågrät rullning");
   // Analyskön: läget syns och schablonerna går att ändra.
-  if (!/Analyskön[\s\S]*Igång[\s\S]*\d+ klara[\s\S]*\d+ med kalkyl/.test(ops)) fail(`Analyskön visas inte i Drift: ${ops}`);
+  if (!/Automatisk värdering[\s\S]*Igång[\s\S]*\d+ klara[\s\S]*\d+ med kalkyl/.test(ops)) fail(`Analyskön visas inte i Drift: ${ops}`);
   await pg.click("#o-analysis summary");
   if ((await pg.inputValue('#o-analysis input[name="horse"]')) !== "45") fail("fel startvärde för häst");
   if (process.env.SHOT_SC) await pg.locator("#o-runs").screenshot({ path: process.env.SHOT_SC.replace(".png", "-drift.png") });
@@ -1289,8 +1289,24 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (JSON.parse(SC_ENV.DB.sqlite.prepare("SELECT data FROM analysis_settings").get().data).horse !== 50 || (await pg.inputValue('#o-analysis input[name="horse"]')) !== "50") fail("schablonen sparades inte");
   await pg.click("#an-vision");
   await pg.waitForFunction(() => /bildanalysen avstängd/.test(document.querySelector("#o-analysis").textContent), null, { timeout: 5000 }).catch(() => fail("bildanalysen gick inte att stänga av"));
-  await pg.click('#o-analysis button[aria-pressed]');
-  await pg.waitForFunction(() => /Analyskön[\s\S]*Avstängd/.test(document.querySelector("#o-analysis").textContent), null, { timeout: 5000 }).catch(() => fail("analyskön gick inte att stänga av"));
+  await saveForecasts(SC_ENV);
+  await pg.click("#an-auto");
+  await pg.waitForFunction(() => /Pausad sedan[\s\S]*Snabbvärdera fortsätter[\s\S]*Automatisk värdering av/.test(document.querySelector("#o-analysis").textContent), null, { timeout: 5000 }).catch(() => fail("den automatiska värderingen gick inte att pausa"));
+  if (process.env.SHOT_SC) await pg.locator("#o-analysis").screenshot({ path: process.env.SHOT_SC.replace(".png", "-paus-drift.png") });
+  // Pausad: en ny annons visas utan att kallas väntande, och den sparade värderingen märks när priset ändrats.
+  await recordPage(SC_ENV.DB, [{ id: 768000002, shortDescription: "Schleich 6 hästar", itemType: "PureBuyItNow", buyItNowPrice: 150 }]);
+  SC_ENV.DB.sqlite.exec("UPDATE scout_hits SET buy_now = 170 WHERE id = 768000001");
+  await runQueue(SC_ENV, { get: async () => fail("analys under pausen") });
+  await pg.evaluate(() => (location.hash = "#scout"));
+  await pg.click('#sc-filter [data-filter="open"]').catch(() => {});
+  await pg.click('#sc-source [data-source="tradera"]').catch(() => {});
+  await pg.waitForFunction(() => /Automatisk värdering pausad/.test(document.querySelector('.sc-row[data-key="tradera:768000002"]')?.textContent ?? ""), null, { timeout: 5000 }).catch(() => fail("den nya annonsen visas inte som pausad"));
+  const old = '.sc-row[data-key="tradera:768000001"]';
+  if (await pg.$(`${old} .sc-calc summary`)) await pg.click(`${old} .sc-calc summary`);
+  const paused = await pg.textContent(old);
+  if (!/äldre pris[\s\S]*räknad på 200 kr, nu 170 kr/.test(paused.replace(/\u00a0/g, " "))) fail(`den äldre kalkylen märks inte: ${paused}`);
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("pausade kort ger vågrät rullning");
+  if (process.env.SHOT_SC) await pg.locator("#sc-list").screenshot({ path: process.env.SHOT_SC.replace(".png", "-paus.png"), style: SHOT_STYLE });
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("schablonerna ger vågrät rullning");
   await pg.close();
 }

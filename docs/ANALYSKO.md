@@ -57,7 +57,7 @@ ROI        = vinst / (pris + köparskydd + frakt)
 | Köparskydd när källan inte anger det (Blocket) | 7 % |
 | Minst antal sålda för ett modellpris | 3 |
 
-Ändras i Drift → Inköparen · Analyskön → Schabloner. En ändring gäller direkt, utan ny analys.
+Ändras i Drift → Inköparen · Automatisk värdering → Schabloner. En ändring gäller direkt, utan ny analys.
 
 - Tradera: köparskydd 2 kr + 5 %. Vinted: priset inklusive avgift från kortet.
 - Rubriken går före beskrivningen. Fler modellnummer än antalet figurer: de billigaste räknas.
@@ -76,9 +76,42 @@ Katalogens `People` är alla människor. Bara figurer som heter ryttare (rider, 
 `/data/scout` med `op`: `analysis_status`, `analysis_list` (`limit`), `analysis_forecasts` (`limit`, `bought`),
 `analysis_save` (`enabled`, `vision`, `values`), `analysis_correct` (`key`, `counts`) och `analysis_eval`.
 
-## Stänga av och återställa
+## Pausa och slå på (Drift → Inköparen → Automatisk värdering)
 
-Drift → Analys av. Tabellerna tas bort med `worker/rollback/0033_lot_analysis.down.sql`. Då försvinner bara
+En inställning styr allt: `analysis_settings.enabled`. Den ligger i databasen och gäller därför även efter omstart
+och driftsättning. Den kontrolleras innan `Analyzer` väcks, före varje annons, i varje fråga mot bildkön och innan containern startar.
+
+| Pausat | Fortsätter |
+|---|---|
+| nya köjobb, textanalys, bildhämtning, bildanalys, återförsök och containerstarter för annonser | bevakningen av Tradera, Vinted och Blocket med samma intervall och urval |
+| kalkyler, omräkning vid nytt pris, nya sparade värderingar och modellpristabellen | annonser, prisändringar, dubblettkontroll och vanliga notiser |
+| provlägets notiser (de bygger på nya värderingar) | Snabbvärdera, inköp, produktregister, lager och försäljning |
+
+- En annons som redan läses blir klar. Nästa påbörjas inte.
+- Kort utan sparad värdering visar "Automatisk värdering pausad". Sparade värderingar visas oförändrade, med
+  priset de räknades på och en markering när priset har ändrats.
+- Snabbvärdera startar containern bara när du väljer egna bilder. Under en paus rör den inte annonsernas kö.
+- **Bilder av** är en annan inställning. Den stänger även bildläsningen i Snabbvärdera.
+- Inget raderas under pausen. Även den dagliga gallringen (180 dagar) vilar.
+
+**Slå på:** tryck på samma knapp. Bara annonser som upptäcks efter det (`resumed_at`) analyseras. Äldre köjobb och
+annonser från pausen ligger kvar och tas inte om. Kortet visar då "Inte värderad: låg i kön under pausen".
+Att analysera dem kräver ett eget beslut och en egen ändring.
+
+**Kontrollera efter 10 minuter:** Drift visar "Igång", antalet vilande jobb är oförändrat och nästa relevanta annons får en kalkyl.
+Stiger antalet analyser utan nya annonser: pausa igen med samma knapp.
+
+**Att känna till efter en lång paus**
+- Ett köat bildjobb har kvar sina länkar, men källan kan ta bort bilden när annonsen är borta. Vinteds länkar är signerade och kan sluta gälla.
+- Rubrik och bildlänk för Vinted och Blocket töms efter 90 dagar utan ändring. Den regeln är oförändrad och gäller även under pausen.
+- Den första dagen efter en paus gallras köjobb som inte ändrats på 180 dagar. Sparade värderingar gallras aldrig.
+
+**Referenserna:** det veckovisa GitHub-jobbet `figure-index.yml` lägger till bildvektorer i `figure_refs`. Det pausas och
+startas för sig under Actions → Figurindex → Disable/Enable workflow. Inga befintliga vektorer påverkas.
+
+## Återställa
+
+Tabellerna tas bort med `worker/rollback/0033_lot_analysis.down.sql`. Då försvinner bara
 kön, schablonerna och pristabellen.
 Klassen `Analyzer` ligger kvar i Cloudflare tills en egen migrering tar bort den; utan kod som väcker den gör den inget.
 
