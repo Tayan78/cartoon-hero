@@ -146,6 +146,6 @@ ryttare bara när en godkänd modell är närmast med marginal. Mät på dina r�
 
 - Deployas av `.github/workflows/deploy-bild.yml`, skilt från bevakningen. Cloudflare-nyckeln i GitHub behöver
   även behörigheten **Containers: Edit**. Saknas den går bara den här deployen fel.
-- Drift → Inköparen · Analyskön → Bilder av stänger bildanalysen. Texten analyseras som förut.
+- Drift → Inköparen · Automatisk värdering → Bilder av stänger bildanalysen. Texten analyseras som förut.
 - Tabellerna tas bort med `worker/rollback/0034_lot_images.down.sql`. Exportera `analysis_forecasts` först:
   den går inte att räkna fram i efterhand.

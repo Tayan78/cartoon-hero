@@ -39,7 +39,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node --test test/analysis.test.js test/bildanalys.test.js
+      - run: node --test test/analysis.test.js test/bildanalys.test.js test/varderingspaus.test.js
       - name: Bygg och deploya
         working-directory: worker-bild
         env:
