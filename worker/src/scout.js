@@ -145,6 +145,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 
 // ---------- Data-API (/data/scout) ----------
 export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts", "analysis_correct", "analysis_eval", "analysis_interest", "analysis_notify", "quick_open", "quick_start", "quick_image", "quick_status", "quick_save", "quick_photo", "quick_photos", "quick_buy", "quick_get", "quick_list", "quick_delete"];
+export const GEMINI_OPS = ["quick_gemini_reserve", "quick_gemini_settle"]; // bara från lib/quickgemini.js
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
 // de nya namnen tas emot som alias.
@@ -265,7 +266,7 @@ async function traderaPage(db, { filter, oldest, limit, after }) {
 export async function scout(env, body = {}, now = Date.now()) {
   const db = env.DB;
   const op = body.op ?? "scout_status";
-  if (!SCOUT_OPS.includes(op)) throw new Error("Okänd åtgärd för försöket");
+  if (!SCOUT_OPS.includes(op) && !GEMINI_OPS.includes(op)) throw new Error("Okänd åtgärd för försöket");
   const enabled = scoutEnabled(env);
 
   if (op.startsWith("quick_")) return quick(env, body, now);

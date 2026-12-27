@@ -9,6 +9,7 @@ import { VISION_VERSION, mergeVision } from "../../lib/lotvision.js";
 import { itemUrl } from "../../lib/external/contract.js";
 import { cardState } from "../../lib/cardstate.js";
 import { DEFAULT_RULES, interestEval, matchRules, readRules, realizedEval } from "../../lib/notifyrules.js";
+import { geminiStatus, setGemini } from "./gemini.js";
 import { addUsage } from "./monitor.js";
 import { ANALYSIS_DAILY_JOBS, ANALYSIS_DAILY_ROWS, DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_MIN_SECONDS, IMAGE_WAIT_MS } from "./limits.js";
 import { soldAt } from "./soldat.js";
@@ -543,8 +544,9 @@ export async function analysisStatus(env, now = Date.now()) {
   const db = env.DB;
   const set = await settingsOf(db);
   const since = from(now - WINDOW_MS, set);
-  const [today, jobs, prices, last, recent, images, saved, answers, rest] = await Promise.all([
+  const [today, gemini, jobs, prices, last, recent, images, saved, answers, rest] = await Promise.all([
     usageToday(db, now),
+    geminiStatus(db, now),
     all(db, "SELECT status, COUNT(*) AS n FROM analysis_jobs WHERE first_seen >= ?1 GROUP BY status", since),
     one(db, "SELECT COUNT(*) AS n FROM model_prices"),
     one(db, "SELECT MAX(updated_at) AS at FROM analysis_jobs WHERE status = 'klar'"),
@@ -558,18 +560,20 @@ export async function analysisStatus(env, now = Date.now()) {
   const mine = recent.filter((r) => r.first_seen >= since);
   return {
     vision: { enabled: set.vision, jobs: Object.fromEntries(images.map((r) => [r.status, r.n])), error: images.find((r) => r.error)?.error ?? null, seconds: today.image_seconds, max_seconds: IMAGE_DAILY_SECONDS, starts: today.image_starts, start_seconds: today.image_start_seconds, answers },
-    forecasts: saved.n, resting: rest.n, paused_at: set.enabled ? null : set.paused_at,
+    gemini, forecasts: saved.n, resting: rest.n, paused_at: set.enabled ? null : set.paused_at,
     enabled: set.enabled, values: set.values, jobs: Object.fromEntries(jobs.map((r) => [r.status, r.n])),
     calculated: mine.filter((r) => r.estimate.status === "klar").length, no_count: mine.filter((r) => r.estimate.status === "antal_saknas").length,
     today: { used: today.jobs, max: ANALYSIS_DAILY_JOBS }, full: rowsLeft(env, today) <= ROWS_PER_JOB, model_prices: prices.n, prices_day: set.prices_day, last_at: last.at,
   };
 }
 
-async function save(env, { enabled, vision, values, rules }, now) {
-  if (enabled == null && vision == null && values == null && rules == null) throw new Error("Inget att ändra");
+async function save(env, { enabled, vision, values, rules, gemini }, now) {
+  if (enabled == null && vision == null && values == null && rules == null && gemini == null) throw new Error("Inget att ändra");
   if (enabled != null && typeof enabled !== "boolean") throw new Error("enabled ska vara sant eller falskt");
   if (vision != null && typeof vision !== "boolean") throw new Error("vision ska vara sant eller falskt");
+  if (gemini != null && typeof gemini !== "boolean") throw new Error("gemini ska vara sant eller falskt");
   const db = env.DB;
+  if (gemini != null) await setGemini(db, gemini, now);
   if (rules != null) await db.prepare("UPDATE analysis_settings SET rules = ?1, updated_at = ?2 WHERE id = 1").bind(JSON.stringify(readRules(rules)), iso(now)).run();
   if (vision != null) await db.prepare("UPDATE analysis_settings SET vision = ?1, updated_at = ?2 WHERE id = 1").bind(vision ? 1 : 0, iso(now)).run();
   if (values != null) {

@@ -15,6 +15,9 @@ const GROUPS = { horse: "häst", foal: "föl", rider: "ryttare", person: "männi
 const WORK = { side: 2400, maxBytes: 3e6, steps: [[2400, 0.9], [2000, 0.85]] };
 const SEND = { side: 1600, maxBytes: 1.1e6, steps: [[1600, 0.88], [1600, 0.75], [1200, 0.75]] };
 const KEEP = { side: 1200, maxBytes: 420e3, steps: [[1200, 0.8], [1000, 0.7], [800, 0.6]] };
+// Till Gemini går alla bilder i ett anrop, och Vercel tar emot högst 4,5 MB. Tecknen delas lika mellan bilderna.
+const GEMINI_CHARS = 4e6;
+const geminiProfile = (n) => ({ side: 1600, maxBytes: Math.min(SEND.maxBytes, (GEMINI_CHARS / n) * 0.75), steps: [[1600, 0.88], [1600, 0.75], [1400, 0.75], [1200, 0.75], [1200, 0.6], [1000, 0.6], [800, 0.55]] });
 const HINT = "Högst tio bilder. De raderas så fort de är lästa, om du inte väljer att spara dem.";
 const GIVE_UP_MS = 150_000; // utan att en enda bild blivit läst
 
@@ -26,6 +29,7 @@ let input = {};
 // { id, agent, marks, counts, extra_ore, extra_note, title, checked, saved, purchase, photos, partial }
 // marks = rättelserna på bilden (marks.js). partial = bilder återstår: agent är preliminär och går inte att spara.
 let lot = null;
+let gemini = null; // läget från servern: { enabled, spent_ukr, cap_ukr, full }
 let values = null; // schablonerna just nu, för platshållare
 let run = 0; // höjs när en analys inte längre gäller
 let busy = false;
@@ -95,6 +99,10 @@ function inspect(img) {
 }
 const resize = async (url, profile) => shrink(await (await fetch(url)).blob(), profile);
 
+const engine = () => document.querySelector('[name="q-engine"]:checked').value;
+// Bara den lokala bildanalysen har en container att starta.
+const warm = () => engine() === "lokal" && api("open", { warm: true }).catch(() => {});
+
 async function addFiles(files) {
   const list = [...files].filter((f) => f.type.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp)$/i.test(f.name ?? ""));
   if (!list.length) return say("Välj en bild: HEIC, JPEG, PNG eller WebP.");
@@ -103,7 +111,7 @@ async function addFiles(files) {
   let added = 0;
   const fresh = [];
   // Starta bildtjänsten medan du väljer och beskär, så att svaret kommer snabbare.
-  api("open", { warm: true }).catch(() => {});
+  warm();
   for (const f of list.slice(0, room)) {
     say(`Läser in bild ${added + failed + 1} av ${Math.min(list.length, room)}…`);
     try {
@@ -147,6 +155,8 @@ function drawPhotos() {
   // När svaret finns ligger bilderna kvar att jämföra med, men urvalet är klart.
   for (const id of ["q-pick", "q-msg", "q-go"]) $(id).hidden = Boolean(lot);
   $("q-mode").hidden = photos.length < 2 || Boolean(lot);
+  $("q-engine").hidden = Boolean(lot);
+  $("q-engine").disabled = busy;
   if (lot?.agent.figures) return drawRead();
   $("q-photos").innerHTML = photos.map((p, i) => `<li><button type="button" class="q-thumb" data-crop="${i}" aria-label="${lot ? "Visa" : "Visa och beskär"} bild ${i + 1}${lot ? "" : `. ${photoState(p)}`}"><img src="${p.url}" alt="Bild ${i + 1}">${lot ? "" : `<span>${photoState(p)}</span>`}</button>${lot ? "" : `<button type="button" class="q-x" data-remove="${i}" aria-label="Ta bort bild ${i + 1}">×</button>`}</li>`).join("");
   $("q-go").disabled = !photos.length || busy;
@@ -287,7 +297,46 @@ function answer(id, agent, partial) {
   refreshMarks();
 }
 
-async function analyse() {
+const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const UNKNOWN_SOURCE = "Bilderna skickas till Google och kan lagras där i upp till 55 dagar.\n\nPlattform är inte vald. Bilder från Tradera får inte skickas.\n\nBekräfta att bilderna inte kommer från Tradera.";
+
+// Alla bilder i ett anrop. id väljs här, så att ett tappat svar går att hämta och ett dubbeltryck blir ett anrop.
+async function askGemini(current, sec, fresh) {
+  const id = newId();
+  const images = [];
+  for (const p of photos) images.push(await resize(p.url, geminiProfile(photos.length)));
+  const tick = setInterval(() => current() && progress(0.5, `Gemini läser ${count(images.length, "bilden", "bilder")} · ${sec()}`), 500);
+  try {
+    const mode = document.querySelector('[name="q-mode"]:checked').value;
+    return await api("gemini", { id, mode, input, images, fresh, confirm: input.platform === "annat" }).catch(async (err) => {
+      // Tappades svaret på vägen finns det kanske ändå. Annars gäller det första felet.
+      for (let i = 0; i < 40 && current(); i++) {
+        const s = await api("status", { id, engine: "gemini" }).catch(() => null);
+        if (!s) throw err;
+        if (s.done) return { id, agent: s.agent };
+        await sleep(2000);
+      }
+      throw err;
+    });
+  } finally {
+    clearInterval(tick);
+  }
+}
+
+// Hela väntan i telefonen, från tryck till svar.
+function took(t0) {
+  lot.ms = Date.now() - t0;
+  paint();
+}
+
+async function analyse({ fresh = false } = {}) {
+  const withGemini = engine() === "gemini";
+  if (withGemini && input.platform === "tradera") return progress(0, "Bilder från Tradera får inte skickas till Gemini. Välj Lokal bildanalys.");
+  if (withGemini && input.platform === "annat" && !confirm(UNKNOWN_SOURCE)) return;
+  if (lot) {
+    lot = null;
+    draw();
+  }
   const my = ++run;
   const n = photos.length;
   const current = () => my === run;
@@ -299,6 +348,14 @@ async function analyse() {
   const sec = () => `${Math.round((Date.now() - t0) / 1000)} s`;
   try {
     progress(0.05, "Skickar bilderna…");
+    if (withGemini) {
+      const r = await askGemini(current, sec, fresh);
+      if (!current()) return;
+      answer(r.id, r.agent, false);
+      took(t0);
+      $("q-progress").hidden = true;
+      return;
+    }
     const { id } = await api("start", { count: n, mode: document.querySelector('[name="q-mode"]:checked').value, input });
     let sent = 0;
     const send = async (i) => {
@@ -324,6 +381,7 @@ async function analyse() {
       if (!current()) return;
       if (s?.done) {
         answer(id, s.agent, false);
+        took(t0);
         break;
       }
       const p = s?.progress;
@@ -382,7 +440,7 @@ function headHtml({ estimate: e, max }) {
 const countRow = (k) => {
   const n = lot.counts[k];
   const act = moving === null ? `<button type="button" class="chip" data-move="${k}" ${n ? "" : "disabled"} aria-label="Flytta från ${NAMES[k]}">Flytta</button>` : moving === k ? `<button type="button" class="chip on" data-move="${k}">Klar</button>` : `<button type="button" class="chip q-to" data-to="${k}" ${lot.counts[moving] ? "" : "disabled"}>Hit</button>`;
-  return `<div class="q-count"><span>${NAMES[k]}</span><button type="button" class="q-step" data-minus="${k}" ${n ? "" : "disabled"} aria-label="En mindre: ${NAMES[k]}">−</button><output>${n}</output><button type="button" class="q-step" data-plus="${k}" aria-label="En till: ${NAMES[k]}">+</button>${act}</div>`;
+  return `<div class="q-count"><span>${k === "unknown" && isGemini() ? "Övriga djur" : NAMES[k]}</span><button type="button" class="q-step" data-minus="${k}" ${n ? "" : "disabled"} aria-label="En mindre: ${NAMES[k]}">−</button><output>${n}</output><button type="button" class="q-step" data-plus="${k}" aria-label="En till: ${NAMES[k]}">+</button>${act}</div>`;
 };
 
 const countText = (n) => QUICK_COUNTS.filter((k) => n[k] > 0).map((k) => `${n[k]} ${NAMES[k].toLowerCase()}`).join(", ") || "inga figurer";
@@ -405,10 +463,27 @@ function paint() {
   $("q-seen").innerHTML = seenHtml();
   $("q-keepcard").hidden = lot.partial;
   $("q-counts").innerHTML = countsHtml();
-  $("q-level").innerHTML = `${lv ? `<p><b>Säkerhet:</b> ${LEVEL_TEXT[lv]} <span class="muted">(${lv === "medel" ? "antalet kommer bara från bilderna" : lv === "manuell" ? "du har kontrollerat antalen" : LEVEL_WHY[lv]})</span></p>` : ""}${lot.checked ? "" : lot.agent.warnings.map((w) => `<p class="q-warn">${esc(w)}</p>`).join("")}`;
+  $("q-level").innerHTML = `${lv ? `<p><b>Säkerhet:</b> ${LEVEL_TEXT[lv]} <span class="muted">(${isGemini() && lv !== "manuell" ? "Geminis egen bedömning" : lv === "medel" ? "antalet kommer bara från bilderna" : lv === "manuell" ? "du har kontrollerat antalen" : LEVEL_WHY[lv]})</span></p>` : ""}${lot.checked ? "" : lot.agent.warnings.map((w) => `<p class="q-warn">${esc(w)}</p>`).join("")}`;
+  $("q-facts").innerHTML = factsHtml(v.estimate);
   $("q-models").innerHTML = modelsHtml();
   $("q-table").innerHTML = v.estimate.lines ? calcRows(v.estimate) : "";
   return v;
+}
+
+const isGemini = () => lot.agent.engine?.name === "gemini";
+const secText = (ms) => `${(ms / 1000).toLocaleString("sv-SE", { maximumFractionDigits: 1 })} s`;
+const costText = (ukr) => `${(ukr / 1e6).toLocaleString("sv-SE", { maximumFractionDigits: 3 })} kr`;
+
+// Vilken motor som svarade, vad den kostade och vad den såg.
+function factsHtml(e) {
+  const g = isGemini() ? lot.agent.engine : null;
+  if (!lot.agent.images.of) return "";
+  const row = (name, value) => (value ? `<div><dt>${name}</dt><dd>${value}</dd></div>` : "");
+  const time = g?.cached ? "0 s, sparat svar" : [lot.ms ? secText(lot.ms) : "", g ? `${lot.ms ? "varav " : ""}Gemini ${secText(g.ms)}` : ""].filter(Boolean).join(", ");
+  const cost = !g ? "0 kr" : g.cached ? "0 kr, sparat svar" : g.cost_known ? costText(g.cost_ukr) : `högst ${costText(g.cost_ukr)}`;
+  return `<dl class="q-facts">${row("Motor", g ? "Gemini" : "Lokal bildanalys")}${row("Försäljningsvärde", e.revenue_ore == null ? "" : ore(e.revenue_ore))}${row("Svarstid", time)}${row("Kostnad", cost)}</dl>
+    ${lot.agent.notes?.length ? `<p><b>Observationer</b></p><ul class="q-notes">${lot.agent.notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+    ${g ? `<p class="muted">${esc(g.model_version ?? g.model)}, prompt ${g.prompt_version}${g.cached && photos.length && !lot.saved ? `. <button type="button" class="link" data-fresh>Fråga Gemini på nytt</button>` : ""}</p>` : ""}`;
 }
 
 // Vad kalkylen bygger på, och vägen till markeringarna.
@@ -456,7 +531,7 @@ const marksHere = {
 
 const modelsHtml = () => {
   const m = lot.agent.models;
-  if (!lot.agent.images.read) return "";
+  if (!lot.agent.images.read || isGemini()) return "";
   if (!m.length) return `<p class="muted">Ingen modell gick att peka ut säkert.</p>`;
   return `<p><b>Troliga modeller</b> <span class="muted">Jämför själv. De ändrar inte priset.</span></p><ul class="q-models">${m.map((x) => `<li><button type="button" class="link" data-product="${esc(x.number)}">${esc(x.number)}</button> <span class="muted">${esc(GROUPS[x.group] ?? "")}${x.count > 1 ? `, ${x.count} st` : ""}, likhet ${Math.round(x.score * 100)} %</span></li>`).join("")}</ul>`;
 };
@@ -482,7 +557,7 @@ function draw() {
     </div>
     <div class="q-card" id="q-seen"></div>
     <div class="q-card" id="q-counts"></div>
-    <div class="q-card"><div id="q-level"></div><div id="q-models"></div></div>
+    <div class="q-card"><div id="q-facts"></div><div id="q-level"></div><div id="q-models"></div></div>
     <details class="q-card" open><summary>Hela kalkylen</summary><div id="q-table"></div></details>
     <div class="q-card" id="q-keepcard">
       <label class="field"><span>Namn</span><input id="q-title" type="text" maxlength="200" value="${esc(lot.title)}" placeholder="t.ex. Parti Marketplace, 20 hästar"></label>
@@ -577,7 +652,7 @@ async function loadHistory() {
         <p>${what}${x.level === "lag" ? ` <span class="sc-control">Osäkert</span>` : ""}${x.purchase ? ` · köpt för ${ore(x.purchase.total_cost * 100)}${x.purchase.sold ? `, ${x.purchase.sold} sålda för ${ore(x.purchase.sold_kr * 100)}` : ""}` : ""}</p>
         <button type="button" class="link" data-open="${x.id}">Öppna</button>${x.purchase ? "" : ` <button type="button" class="link" data-delete="${x.id}">Ta bort</button>`}</li>`;
     }).join("") || `<li class="hint">Inget sparat än.</li>`;
-    $("q-eval").innerHTML = evalHtml(r.evaluation, { what: "manuella värderingar", id: "q-eval-box" });
+    $("q-eval").innerHTML = `${evalHtml(r.evaluation, { what: "manuella värderingar", id: "q-eval-box" })}${r.gemini_evaluation?.n ? `<p><b>Gemini</b></p>${evalHtml(r.gemini_evaluation, { what: "manuella värderingar med Gemini", id: "q-eval-gemini" })}` : ""}`;
   } catch (err) {
     $("q-list").innerHTML = `<li class="hint">Kunde inte hämta värderingarna: ${esc(err.message)}</li>`;
   }
@@ -608,11 +683,24 @@ function reset() {
   draw();
 }
 
+// Gemini går bara att välja när den är påslagen i Drift och pengar finns kvar.
+function drawEngine() {
+  const on = Boolean(gemini?.enabled && !gemini.full);
+  const radio = document.querySelector('[name="q-engine"][value="gemini"]');
+  radio.disabled = !on;
+  if (!on && radio.checked) document.querySelector('[name="q-engine"][value="lokal"]').checked = true;
+  $("q-engine-note").textContent = !gemini?.enabled ? "Gemini är avstängd. Den slås på i Drift."
+    : gemini.full ? "Månadens kostnadstak för Gemini är nått."
+    : engine() === "gemini" ? "Bilderna skickas till Google och kan lagras där i upp till 55 dagar. Skicka inte bilder från Tradera." : "Inga bilder skickas till extern AI.";
+}
+
 export function openQuick() {
   api("open").then((r) => {
     values = r.values;
+    gemini = r.gemini ?? null;
+    drawEngine();
     syncFields(document.activeElement);
-    if (!r.vision) say("Bildanalysen är avstängd i Drift. Du kan fylla i antalen själv.");
+    if (!r.vision) say("Den lokala bildanalysen är avstängd i Drift. Du kan fylla i antalen själv.");
     if (!r.vision && !lot) $("q-byhand").hidden = false;
   }, () => {});
   loadHistory();
@@ -669,7 +757,13 @@ export function setupQuick(deps) {
   $("q-crop-whole").addEventListener("click", () => setBox(WHOLE));
   $("q-crop-auto").addEventListener("click", () => setBox(photos[crop.i].auto));
   $("q-crop-ok").addEventListener("click", () => applyCrop().catch(() => ($("q-crop").close(), say("Bilden kunde inte beskäras."))));
-  $("q-go").addEventListener("click", analyse);
+  $("q-go").addEventListener("click", () => analyse());
+  drawEngine();
+  $("q-engine").addEventListener("change", () => {
+    drawEngine();
+    $("q-progress").hidden = true;
+    if (photos.length) warm();
+  });
   $("q-byhand").addEventListener("click", byHand);
   $("q-new").addEventListener("click", () => {
     if (lot && !lot.saved && !confirm("Värderingen är inte sparad. Börja om ändå?")) return;
@@ -704,6 +798,7 @@ export function setupQuick(deps) {
     if (!b || !lot) return;
     const { minus, plus, move, to, product, marks } = b.dataset;
     if (marks) return openMarks(marksHere, Number(marks));
+    if ("fresh" in b.dataset) return analyse({ fresh: true });
     const add = (k, n) => (lot.counts[k] = Math.min(500, Math.max(0, lot.counts[k] + n)));
     if (minus) add(minus, -1);
     else if (plus) add(plus, 1);

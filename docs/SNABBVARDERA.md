@@ -6,7 +6,8 @@ Marketplace, en loppis eller en skärmdump. Svaret är antal, försäljningsvär
 
 ## Samma motor
 
-- Bilderna läses av den befintliga bildtjänsten (`worker-bild/`, [BILDANALYS.md](BILDANALYS.md)). Ingen extern AI.
+- Bilderna läses av den befintliga bildtjänsten (`worker-bild/`, [BILDANALYS.md](BILDANALYS.md)) utan extern AI. Väljer du
+  Gemini som motor läser den dem i stället, se [Gemini](#gemini-experiment).
 - Kalkylen är `valuate` i `public/lotcalc.js`, samma kod för annonserna, servern och telefonen. Därför räknas
   rättelser om direkt, även utan täckning. Schablonerna ändras i Drift och gäller båda.
 - Maxbudet är det högsta pris i hela kronor som ger minst vald ROI, efter avgifter, riskreserv, frakt och köparskydd.
@@ -144,11 +145,47 @@ andelar, så de stämmer även i den nerskalade kopian.
 Manuella värderingar ligger i egna tabeller, blir aldrig annonser i bevakningen och läses inte av notiserna.
 `mayNotify` svarar dessutom alltid nej för dem.
 
+## Gemini (experiment)
+
+Ett val av analysmotor, för att pröva om Gemini räknar figurer bättre än den lokala bildanalysen. **Avstängd från början.**
+Den slås på i Drift under **Snabbvärdera · Gemini** och används bara när du trycker på Värdera. Köer, bevakning och notiser
+kan inte anropa den.
+
+1. Telefonen skickar alla bilder i ett anrop, så att modellen ser hela partiet och vet om det är samma parti eller olika
+   grupper. Vercel tar emot högst 4,5 MB, så många bilder komprimeras hårdare än för den lokala motorn.
+2. `lib/quickgemini.js` (Vercel, där nyckeln finns) ber workern reservera kostnaden. Säger den nej lämnar inga bilder servern.
+3. Ett anrop till `gemini-3.5-flash-lite` med prompten i `lib/geminiprompt.js` och ett JSON-schema. Ingen reservmodell och
+   inget nytt försök.
+4. Workern kontrollerar svaret mot schemat (`readAnswer` i `lib/lotgemini.js`) och räknar med samma kalkyl och schabloner.
+   Ett ogiltigt eller uteblivet svar visas som ett fel och ger aldrig några antal. Modellen sätter inga priser.
+
+Containern startar inte när Gemini är vald. Gemini ger inga ramar på bilden, så rättelser görs med plus, minus och Flytta.
+
+**Vad som får skickas.** Plattformen Tradera och länkar till Tradera stoppas på servern. Är plattformen inte vald måste du
+bekräfta källan varje gång. En Tradera-bild som anges komma från något annat kan inte upptäckas. Google kan lagra bilderna i
+upp till 55 dagar för att upptäcka missbruk. Appen sparar dem inte, om du inte väljer **Spara även bilderna**.
+
+**Taket på 50 kr per månad** (`MONTHLY_CAP_UKR`, UTC-månad). Före varje anrop reserveras den högsta möjliga kostnaden i samma
+SQL-sats som prövar taket, så samtidiga anrop kan inte passera det tillsammans. Verklig kostnad ersätter reservationen när
+svaret kommer. Uteblir svaret räknas hela reservationen. Priset och dollarkursen (11 kr, högt räknat) står i
+`lib/lotgemini.js`. Taket gäller bara Snabbvärdera, inte appens övriga Gemini-anrop.
+
+**Sparat svar.** Exakt samma bilder i samma ordning, med samma prompt och inställningar, ger det tidigare svaret utan kostnad.
+**Fråga Gemini på nytt** gör ett nytt anrop.
+
+**Spåret för jämförelser** (migration 0039). `gemini_runs` har en rad per anrop: modell, version enligt Google,
+promptversion, schemaversion, svar, token, kostnad, svarstid och fel, men inga bilder. Raderna gallras inte. En sparad
+värdering har samma uppgifter i `quick_lots.agent.engine`. Träffsäkerheten mäts för sig för varje motor.
+
+Ändras prompten eller schemat ska `PROMPT_VERSION` eller `SCHEMA_VERSION` höjas.
+
 ## Bildformat
 
 HEIC, JPEG, PNG och WebP. iPhone öppnar HEIC själv. Andra webbläsare laddar `public/vendor/libheif.mjs` (2 MB, LGPL-3.0),
 bara när det behövs.
 
 ## Återställa
+
+Gemini: stäng av den i Drift. `worker/rollback/0039_gemini_quick.down.sql` tar bort tabellen och inställningen.
 
 `worker/rollback/0036_quick_lots.down.sql` tar bort tabellerna. Exportera `quick_lots` först. Inköpen ligger kvar.

@@ -5,7 +5,9 @@ import { MAX_QUICK_IMAGES, MODES, assess, evaluateQuick, readInput, readMine } f
 import { ANALYSIS_VERSION } from "../../lib/lotvalue.js";
 import { VISION_VERSION } from "../../lib/lotvision.js";
 import { quickValue } from "../../public/lotcalc.js";
+import { assessGemini, mayAnalyse } from "../../lib/lotgemini.js";
 import { settingsOf } from "./analysis.js";
+import { fromCache, geminiStatus, pending, reserve, settle } from "./gemini.js";
 import { DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS } from "./limits.js";
 import { addUsage } from "./monitor.js";
 import { insertPurchase } from "./purchases.js";
@@ -43,11 +45,16 @@ async function usage(db, now) {
 
 // Schablonerna och om bilder kan läsas just nu. warm = du har valt en bild: starta containern i förväg.
 async function open(env, { warm }, now) {
-  const [set, used] = await Promise.all([settingsOf(env.DB), usage(env.DB, now)]);
+  const [set, used, gemini] = await Promise.all([settingsOf(env.DB), usage(env.DB, now), geminiStatus(env.DB, now)]);
   const left = Math.max(0, IMAGE_DAILY_SECONDS - (used.bild_sek ?? 0));
   if (warm && set.vision && left >= WARM_SECONDS) await service(env).quickWarm();
-  return { values: set.values, vision: set.vision, seconds_left: left, max_images: MAX_QUICK_IMAGES };
+  return { gemini, values: set.values, vision: set.vision, seconds_left: left, max_images: MAX_QUICK_IMAGES };
 }
+
+function roomToWrite(env, used) {
+  if ((used.d1_rows ?? 0) >= (Number(env.DAILY_WRITE_BUDGET) || DAILY_WRITE_BUDGET)) throw new Error("Databasens dygnstak är nått. Försök igen i morgon.");
+}
+const newLot = (db, { id, mode, input }, now) => db.prepare("INSERT INTO quick_lots (id, created_at, updated_at, mode, input) VALUES (?1, ?2, ?2, ?3, ?4)").bind(id, iso(now), mode, JSON.stringify(input)).run();
 
 // count = 0: räkna utan bilder, till exempel när bildtjänsten inte svarar. Du fyller i antalen själv.
 async function start(env, body, now) {
@@ -58,9 +65,9 @@ async function start(env, body, now) {
   const input = readInput(body.input);
   const [set, used] = await Promise.all([settingsOf(db), usage(db, now)]);
   if (count && !set.vision) throw new Error("Bildanalysen är avstängd i Drift");
-  if ((used.d1_rows ?? 0) >= (Number(env.DAILY_WRITE_BUDGET) || DAILY_WRITE_BUDGET)) throw new Error("Databasens dygnstak är nått. Försök igen i morgon.");
+  roomToWrite(env, used);
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  await db.prepare("INSERT INTO quick_lots (id, created_at, updated_at, mode, input) VALUES (?1, ?2, ?2, ?3, ?4)").bind(id, iso(now), mode, JSON.stringify(input)).run();
+  await newLot(db, { id, mode, input }, now);
   await countRows(db, 4, now);
   if (!count) return { id, agent: await setAgent(db, { id, mode, input }, [], 0, now) };
   await service(env).quickStart(id, count);
@@ -77,10 +84,11 @@ async function image(env, body) {
 
 // Hur långt analysen kommit. När alla bilder är lästa sparas systemets bedömning, en enda gång.
 // have = så många bilder telefonen redan har svar för. Finns fler följer ett preliminärt resultat med.
-async function status(env, { id, have = Infinity }, now) {
+async function status(env, { id, have = Infinity, engine }, now) {
   const db = env.DB;
   const lot = await lotOf(db, id);
   if (lot.agent) return { done: true, agent: lot.agent };
+  if (engine === "gemini") return pending(db, lot.id, now);
   const s = await service(env).quickStatus(lot.id);
   if (!s) throw new Error("Analysen avbröts. Försök igen.");
   if (s.done < s.count) {
@@ -101,9 +109,52 @@ async function setAgent(db, lot, images, seconds, now) {
   const agent = {
     version: `${ANALYSIS_VERSION}.${VISION_VERSION}`, at: iso(now), mode: lot.mode, input: lot.input, ...judge(images, lot, values), per_image: images.map((i) => i.counts ?? null), seconds,
   };
+  return keepAgent(db, lot, agent, now);
+}
+
+async function keepAgent(db, lot, agent, now) {
   await db.prepare("UPDATE quick_lots SET agent = ?2, updated_at = ?3 WHERE id = ?1 AND agent IS NULL").bind(lot.id, JSON.stringify(agent), iso(now)).run();
   await countRows(db, 1, now);
   return (await lotOf(db, lot.id)).agent;
+}
+
+// ---------- Gemini ----------
+// Samma kalkyl och schabloner som för den lokala bildanalysen. engine är spåret för jämförelser.
+async function geminiAgent(db, lot, run, now) {
+  const { values } = await settingsOf(db);
+  const found = assessGemini(run.result, run.images);
+  const engine = {
+    name: "gemini", model: run.model, model_version: run.model_version, prompt_version: run.prompt_version, schema_version: run.schema_version, cached: run.status === "cache",
+    ms: run.ms, cost_ukr: run.cost_ukr ?? run.reserved_ukr, cost_known: run.cost_ukr != null, tokens: { in: run.tokens_in, out: run.tokens_out, thought: run.tokens_thought }, result: run.result,
+  };
+  return keepAgent(db, lot, { version: `gemini.${run.prompt_version}.${run.schema_version}`, at: iso(now), mode: lot.mode, input: lot.input, ...found, values, ...quickValue({ counts: found.counts, input: lot.input }, values), engine }, now);
+}
+
+// Körs innan någon bild lämnar servern. Spärrarna för Tradera och okänd källa ligger först.
+async function geminiReserve(env, body, now) {
+  const db = env.DB;
+  const { count, mode, key, confirm, fresh } = body;
+  const id = lotId(body.id);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_QUICK_IMAGES || !MODES.includes(mode) || !/^[0-9a-f]{64}$/.test(key ?? "")) throw new Error("Analysen gick inte att starta");
+  const input = readInput(body.input);
+  mayAnalyse(input, confirm);
+  const [set, used] = await Promise.all([geminiStatus(db, now), usage(db, now)]);
+  if (!set.enabled) throw new Error("Gemini är avstängd. Slå på den i Drift.");
+  roomToWrite(env, used);
+  const ask = { id, mode, count, key };
+  const cached = fresh === true ? null : await fromCache(db, ask, now);
+  if (!cached) await reserve(db, ask, now);
+  const lot = { id, mode, input };
+  await newLot(db, lot, now);
+  await countRows(db, 6, now);
+  return cached ? { agent: await geminiAgent(db, lot, cached, now) } : {};
+}
+
+async function geminiSettle(env, body, now) {
+  const db = env.DB;
+  const run = await settle(db, { ...body, id: lotId(body.id) });
+  await countRows(db, 2, now);
+  return run.result ? { agent: await geminiAgent(db, await lotOf(db, run.id), run, now) } : { error: run.error };
 }
 
 // Dina siffror räknas om på servern med schablonerna från värderingen, så att originalet och
@@ -200,7 +251,10 @@ async function list(env, { limit = 30 }) {
   const small = rows.map(row).map((r) => ({
     id: r.id, created_at: r.created_at, title: r.title, photos: r.photos, purchase: r.purchase, platform: r.mine.input.platform, counts: r.mine.counts, level: r.mine.checked ? "manuell" : r.agent.level, estimate: r.mine.estimate,
   }));
-  return { rows: small, evaluation: evaluateQuick(checked.map((r) => ({ agent: json(r.agent), mine: json(r.mine) })), values) };
+  // Motorerna mäts var för sig.
+  const lots = checked.map((r) => ({ agent: json(r.agent), mine: json(r.mine) }));
+  const of = (gemini) => evaluateQuick(lots.filter((l) => (l.agent.engine?.name === "gemini") === gemini), values);
+  return { rows: small, evaluation: of(false), gemini_evaluation: of(true) };
 }
 
 async function remove(env, { id }, now) {
@@ -223,6 +277,11 @@ export async function quick(env, body, now = Date.now()) {
     case "quick_start":
       await dropDrafts(db, now);
       return start(env, body, now);
+    case "quick_gemini_reserve":
+      await dropDrafts(db, now);
+      return geminiReserve(env, body, now);
+    case "quick_gemini_settle":
+      return geminiSettle(env, body, now);
     case "quick_image":
       return image(env, body);
     case "quick_status":

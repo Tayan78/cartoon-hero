@@ -3206,7 +3206,36 @@ function analysisCard(a) {
   });
   box.append(el("summary", { textContent: "Schabloner" }), form);
   c.append(row, box);
-  return [c];
+  return a.gemini ? [c, geminiCard(a.gemini)] : [c];
+}
+
+// Gemini i Snabbvärdera: av/på och månadens kostnad mot taket.
+function geminiCard(g) {
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  const c = el("div", { className: "metric wide ops-run", id: "o-gemini" });
+  const kr = (ukr) => (ukr / 1e6).toLocaleString("sv-SE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const share = g.spent_ukr / g.cap_ukr;
+  const note = el("span", { className: "metric-note", textContent: [
+    g.full ? "⚠️ Månadens tak är nått" : share >= 0.8 ? "⚠️ Över 80 % av månadens tak" : g.enabled ? "På, används bara när du själv startar en analys" : "Avstängd",
+    `${g.month}: ${kr(g.spent_ukr)} av ${kr(g.cap_ukr)} kr`, `${nf(g.runs)} anrop${g.failed ? `, ${nf(g.failed)} fel` : ""}`, `${g.model}, prompt ${g.prompt_version}`,
+  ].join(" · ") });
+  const row = el("div", { className: "chips ext-ctl" });
+  const b = el("button", { type: "button", className: `chip${g.enabled ? " on" : ""}`, id: "an-gemini", textContent: g.enabled ? "Gemini på" : "Gemini av" });
+  b.setAttribute("aria-pressed", String(g.enabled));
+  b.addEventListener("click", async () => {
+    if (!g.enabled && !confirm("Slå på Gemini i Snabbvärdera?\n\nBilder du själv startar en analys av skickas då till Google och kan lagras där i upp till 55 dagar. Kontrollera först att Google-projektet har aktiv fakturering.")) return;
+    b.disabled = true;
+    try {
+      const r = await marketApi({ action: "scout", op: "analysis_save", gemini: !g.enabled });
+      c.replaceWith(geminiCard(r.analysis.gemini));
+    } catch (err) {
+      b.disabled = false;
+      note.textContent = `Ändringen sparades inte: ${err.message}`;
+    }
+  });
+  row.append(b);
+  c.append(el("span", { className: "metric-label", textContent: "Snabbvärdera · Gemini" }), note, row);
+  return c;
 }
 
 function renderOps(d) {
