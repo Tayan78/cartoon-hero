@@ -1,6 +1,7 @@
 // Röktest: startar appen i en riktig webbläsare (Chromium via Playwright) med
 // låtsade API-svar och kontrollerar att den startar utan fel och att flikarna
 // och inställningarna går att öppna. Körs i GitHub Actions på varje PR.
+import { quickGemini } from "../lib/quickgemini.js";
 import { scoutPreview } from "../lib/scoutpreview.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -284,6 +285,7 @@ const handler = async (route) => {
     if (body.action === "scout") {
       try {
         const { action, ...rest } = body;
+        if (rest.op === "quick_gemini") return route.fulfill({ json: { ok: true, ...(await quickGemini(rest, { call: (b) => scout(Q_ENV, b), configured: () => true, ask: (...a) => globalThis.Q_GEMINI(...a) })) } });
         if (String(rest.op).startsWith("quick_")) return route.fulfill({ json: { ok: true, ...(await scout(Q_ENV, rest)) } });
         if (rest.op === "scout_preview") return route.fulfill({ json: { ok: true, ...(await scoutPreview(rest.ids, { reserve: (ids) => scout(SC_ENV, { op: "scout_preview", ids }), get: scItem })) } });
         return route.fulfill({ json: { ok: true, ...(await scout(SC_ENV, rest)), ...(rest.watcher ? { last_poll: new Date(Date.now() - scAge).toISOString(), paused: false } : {}) } });
@@ -1287,6 +1289,12 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.click('#o-analysis button[type="submit"]');
   await pg.waitForFunction(() => !document.querySelector('#o-analysis button[type="submit"]').disabled, null, { timeout: 5000 }).catch(() => fail("schablonerna gick inte att spara"));
   if (JSON.parse(SC_ENV.DB.sqlite.prepare("SELECT data FROM analysis_settings").get().data).horse !== 50 || (await pg.inputValue('#o-analysis input[name="horse"]')) !== "50") fail("schablonen sparades inte");
+  // Gemini: avstängd från början, slås på efter bekräftelse, och pausen rörs inte.
+  if (!/Snabbvärdera · Gemini[\s\S]*Avstängd[\s\S]*0,00 av 50,00 kr/.test(await pg.textContent("#o-gemini"))) fail(`Gemini är fel i Drift: ${await pg.textContent("#o-gemini")}`);
+  pg.once("dialog", (d) => (/fakturering/.test(d.message()) ? d.accept() : d.dismiss()));
+  await pg.click("#an-gemini");
+  await pg.waitForFunction(() => /Gemini på/.test(document.querySelector("#an-gemini").textContent), null, { timeout: 5000 }).catch(() => fail("Gemini gick inte att slå på"));
+  if (process.env.SHOT_SC) await pg.locator("#o-gemini").screenshot({ path: process.env.SHOT_SC.replace(".png", "-gemini-drift.png") });
   await pg.click("#an-vision");
   await pg.waitForFunction(() => /bildanalysen avstängd/.test(document.querySelector("#o-analysis").textContent), null, { timeout: 5000 }).catch(() => fail("bildanalysen gick inte att stänga av"));
   await saveForecasts(SC_ENV);
@@ -1762,6 +1770,61 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.click('[data-plus="horses"]');
   if (!/45 kr/.test(await text("#q-head"))) fail("det går inte att räkna för hand");
   globalThis.Q_DOWN = false;
+
+  // Gemini: avstängd tills den slås på. Alla bilder i ett anrop, containern rörs inte, och ett dåligt svar ger inga antal.
+  await pg.click("#q-new");
+  if (!(await pg.isDisabled('[name="q-engine"][value="gemini"]')) || !/slås på i Drift/.test(await text("#q-engine-note"))) fail("Gemini går att välja fast den är avstängd");
+  Q_ENV.DB.sqlite.exec("UPDATE analysis_settings SET gemini = 1");
+  await pg.click("#btn-back");
+  await pg.click("#sc-quick");
+  await until(() => !document.querySelector('[name="q-engine"][value="gemini"]').disabled, null, "Gemini går inte att välja");
+  await pg.check('[name="q-engine"][value="gemini"]');
+  if (!/skickas till Google/.test(await text("#q-engine-note"))) fail("det framgår inte att bilderna skickas till Google");
+  const vision = Q_ENV.VISION;
+  let touched = 0;
+  Q_ENV.VISION = { ...vision, get: (...a) => (touched++, vision.get(...a)) };
+  const asked = [];
+  const google = (x) => async (model, body) => {
+    asked.push(body.contents[0].parts.filter((p) => p.inline_data).map((p) => p.inline_data.data.length));
+    await new Promise((ok) => setTimeout(ok, 700));
+    return { candidates: [{ content: { parts: [{ text: x }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 5200, candidatesTokenCount: 240 }, modelVersion: model };
+  };
+  globalThis.Q_GEMINI = google("inte json");
+  await pg.setInputFiles("#q-files", Array.from({ length: 10 }, (_, i) => ({ name: `s${i}.png`, mimeType: "image/png", buffer: Buffer.from(shots[1], "base64") })));
+  await thumbs(10);
+  await shot("gemini-val");
+  const dialogs = [];
+  pg.removeAllListeners("dialog");
+  pg.on("dialog", (dl) => (dialogs.push(dl.message()), dialogs.length === 1 ? dl.dismiss() : dl.accept()));
+  await pg.click("#q-go");
+  if (asked.length || dialogs.length !== 1) fail("bilder skickades utan att källan bekräftats");
+  await pg.click("#q-go");
+  await until(() => /inte JSON.*Inga antal är registrerade/.test(document.querySelector("#q-step").textContent), null, "felet från Gemini visas inte");
+  if (await pg.isVisible("#q-result")) fail("ett ogiltigt svar gav ett resultat");
+  if (asked[0].length !== 10 || asked[0].reduce((a, b) => a + b) > 4.2e6) fail(`bilderna ryms inte i ett anrop: ${asked[0]}`);
+  await pg.evaluate(() => (document.querySelector("#q-info").open = true));
+  await pg.selectOption("#q-platform", "tradera");
+  await pg.click("#q-go");
+  if (!/Tradera får inte skickas/.test(await text("#q-step")) || asked.length !== 1) fail("Tradera spärrades inte");
+  await pg.selectOption("#q-platform", "facebook");
+  await pg.fill("#q-info [data-q='price']", "150");
+  for (let i = 9; i > 1; i--) await pg.click(`[data-remove="${i}"]`);
+  globalThis.Q_GEMINI = google(JSON.stringify({ counts: { horses: 8, foals: 2, riders: 3, people: 1, other: 1 }, confidence: "medium", notes: ["Två lösa ryttare ligger till höger om hästarna.", "Bild 2 är en närbild av samma parti <b>x</b>."], flags: ["lying_or_sitting_rider", "multiple_views"] }));
+  await pg.click("#q-go");
+  await pg.waitForSelector("#q-facts dl", { timeout: 10000 }).catch(() => fail("inget svar från Gemini"));
+  if ((await pg.locator("#q-counts output").allTextContents()).join() !== "8,2,3,1,1") fail("Geminis antal visas inte");
+  await has("#q-counts", /Övriga djur/, "Geminis kategorier");
+  await has("#q-facts", /Motor\s*Gemini.*Försäljningsvärde\s*635 kr.*Svarstid.*Gemini 0,\d s.*Kostnad\s*0,024 kr.*Två lösa ryttare.*<b>x<\/b>.*prompt 1/s, "fakta om analysen");
+  await has("#q-level", /Medel.*Geminis egen bedömning.*Lösa ryttare/s, "Geminis säkerhet");
+  await wide("Gemini");
+  await shot("gemini");
+  await pg.click('[data-plus="riders"]');
+  await has("#q-head", /ROI/, "kalkylen efter rättning");
+  await pg.fill("#q-title", "Med Gemini");
+  await pg.click("[data-save]");
+  await until(() => /sparad/.test(document.querySelector("#q-note").textContent), null, "Geminis värdering sparades inte");
+  if (touched) fail("bildtjänsten användes fast bara Gemini var vald");
+  Q_ENV.VISION = vision;
   await pg.click("#btn-back");
   if (!(await pg.isVisible("#view-scout"))) fail("Tillbaka leder inte till Inköparen från Snabbvärdera");
   if (sql("SELECT COUNT(*) AS n FROM scout_outbox")[0].n || sql("SELECT COUNT(*) AS n FROM scout_external")[0].n) fail("en manuell värdering hamnade bland annonserna");

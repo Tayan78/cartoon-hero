@@ -1012,6 +1012,12 @@
         <label><input type="radio" name="q-mode" value="samma" checked> Samma parti från olika håll</label>
         <label><input type="radio" name="q-mode" value="olika"> Olika grupper som ska summeras</label>
       </fieldset>
+      <fieldset id="q-engine" class="q-mode">
+        <legend>Analysmotor</legend>
+        <label><input type="radio" name="q-engine" value="lokal" checked> Lokal bildanalys</label>
+        <label><input type="radio" name="q-engine" value="gemini" disabled> Gemini</label>
+        <p id="q-engine-note" class="hint"></p>
+      </fieldset>
       <details id="q-info" class="fold">
         <summary>Pris och uppgifter (frivilligt)</summary>
         <div class="p-grid">
