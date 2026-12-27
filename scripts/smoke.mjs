@@ -2,6 +2,7 @@
 // låtsade API-svar och kontrollerar att den startar utan fel och att flikarna
 // och inställningarna går att öppna. Körs i GitHub Actions på varje PR.
 import { quickGemini } from "../lib/quickgemini.js";
+import { adGemini } from "../lib/adgemini.js";
 import { scoutPreview } from "../lib/scoutpreview.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -286,7 +287,8 @@ const handler = async (route) => {
       try {
         const { action, ...rest } = body;
         if (rest.op === "quick_gemini") return route.fulfill({ json: { ok: true, ...(await quickGemini(rest, { call: (b) => scout(Q_ENV, b), configured: () => true, ask: (...a) => globalThis.Q_GEMINI(...a) })) } });
-        if (String(rest.op).startsWith("quick_")) return route.fulfill({ json: { ok: true, ...(await scout(Q_ENV, rest)) } });
+        if (rest.op === "ad_gemini") return route.fulfill({ json: { ok: true, ...(await adGemini(rest, { call: (b) => scout(SC_ENV, b), configured: () => true, get: (path) => globalThis.AD_ITEM(path), fetchImpl: globalThis.AD_FETCH, ask: (...a) => globalThis.AD_GEMINI(...a) })) } });
+        if (String(rest.op).startsWith("quick_")) return route.fulfill({ json: { ok: true, ...(await scout(globalThis.AD_ON ? SC_ENV : Q_ENV, rest)) } });
         if (rest.op === "scout_preview") return route.fulfill({ json: { ok: true, ...(await scoutPreview(rest.ids, { reserve: (ids) => scout(SC_ENV, { op: "scout_preview", ids }), get: scItem })) } });
         return route.fulfill({ json: { ok: true, ...(await scout(SC_ENV, rest)), ...(rest.watcher ? { last_poll: new Date(Date.now() - scAge).toISOString(), paused: false } : {}) } });
       } catch (err) {
@@ -1117,6 +1119,13 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.goto("http://app.local/#lots");
   await pg.waitForTimeout(600);
   await pg.waitForSelector("#sc-list .sc-row");
+  // Partier visas först, med prio och skäl. Resten finns under Små och bortsorterade.
+  const parts = await pg.textContent("#sc-list");
+  if (!/Prio [ABC][\s\S]*figurer enligt annonstexten/.test(parts) || (await pg.locator("#sc-list .sc-row").count()) !== 1) fail(`Partier är fel: ${parts}`);
+  if (!(await pg.locator('#sc-filter .on[data-filter="partier"]').count()) || !/Alla 1/.test(await pg.textContent("#sc-prio"))) fail("Partier är inte förvalt");
+  if ((await pg.locator("[data-gemini]:not([disabled])").count()) || !/Gemini är avstängd/.test(parts)) fail("Gemini går att trycka på fast den är avstängd");
+  await pg.click('#sc-filter [data-filter="open"]');
+  await pg.waitForFunction(() => !document.querySelector(".sc-gate") && document.querySelector("#sc-list .sc-row"));
   await pg.waitForSelector("#sc-list .sc-img img");
   await pg.waitForFunction(() => !/Hämtar rubrik/.test(document.querySelector("#sc-list").textContent));
   const all = await pg.textContent("#sc-list");
@@ -1290,10 +1299,20 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.waitForFunction(() => !document.querySelector('#o-analysis button[type="submit"]').disabled, null, { timeout: 5000 }).catch(() => fail("schablonerna gick inte att spara"));
   if (JSON.parse(SC_ENV.DB.sqlite.prepare("SELECT data FROM analysis_settings").get().data).horse !== 50 || (await pg.inputValue('#o-analysis input[name="horse"]')) !== "50") fail("schablonen sparades inte");
   // Gemini: avstängd från början, slås på efter bekräftelse, och pausen rörs inte.
-  if (!/Snabbvärdera · Gemini[\s\S]*Avstängd[\s\S]*0,00 av 50,00 kr/.test(await pg.textContent("#o-gemini"))) fail(`Gemini är fel i Drift: ${await pg.textContent("#o-gemini")}`);
+  if (!/Inköparen · Gemini[\s\S]*Avstängd[\s\S]*0,00 av 50,00 kr/.test(await pg.textContent("#o-gemini"))) fail(`Gemini är fel i Drift: ${await pg.textContent("#o-gemini")}`);
   pg.once("dialog", (d) => (/fakturering/.test(d.message()) ? d.accept() : d.dismiss()));
   await pg.click("#an-gemini");
   await pg.waitForFunction(() => /Gemini på/.test(document.querySelector("#an-gemini").textContent), null, { timeout: 5000 }).catch(() => fail("Gemini gick inte att slå på"));
+  // En brytare per marknadsplats och eget tak. Tradera är av tills du slår på.
+  if (!/Tradera av[\s\S]*Vinted på[\s\S]*Blocket på/.test(await pg.textContent("#o-gemini"))) fail("brytarna per marknadsplats är fel från början");
+  await pg.click("#an-gemini-blocket");
+  await pg.waitForFunction(() => /Blocket av/.test(document.querySelector("#an-gemini-blocket").textContent), null, { timeout: 5000 }).catch(() => fail("Blocket gick inte att stänga av"));
+  await pg.click("#an-gemini-blocket");
+  await pg.waitForFunction(() => /Blocket på/.test(document.querySelector("#an-gemini-blocket").textContent), null, { timeout: 5000 }).catch(() => fail("Blocket gick inte att slå på"));
+  await pg.fill('#an-gemini-cap input[name="cap"]', "20");
+  await pg.click('#an-gemini-cap [type="submit"]');
+  await pg.waitForFunction(() => /av 20,00 kr/.test(document.querySelector("#o-gemini").textContent), null, { timeout: 5000 }).catch(() => fail("taket gick inte att ändra"));
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("reglagen för Gemini ger vågrät rullning");
   if (process.env.SHOT_SC) await pg.locator("#o-gemini").screenshot({ path: process.env.SHOT_SC.replace(".png", "-gemini-drift.png") });
   await pg.click("#an-vision");
   await pg.waitForFunction(() => /bildanalysen avstängd/.test(document.querySelector("#o-analysis").textContent), null, { timeout: 5000 }).catch(() => fail("bildanalysen gick inte att stänga av"));
@@ -1314,6 +1333,37 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   const paused = await pg.textContent(old);
   if (!/äldre pris[\s\S]*räknad på 200 kr, nu 170 kr/.test(paused.replace(/\u00a0/g, " "))) fail(`den äldre kalkylen märks inte: ${paused}`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("pausade kort ger vågrät rullning");
+  // Räkna med Gemini på kortet: avstängt för Tradera, sedan ett anrop, facit och ingen ny kostnad.
+  {
+    globalThis.AD_ON = true;
+    const ad = '.sc-row[data-key="tradera:768000001"]';
+    const wait = (fn, msg) => pg.waitForFunction(fn, ad, { timeout: 5000 }).catch(async () => fail(`${msg}: ${await pg.textContent(ad).catch(() => "kortet saknas")}`));
+    await pg.click('#sc-filter [data-filter="partier"]');
+    await wait((s) => document.querySelector(`${s} .sc-prio`), "kortet saknas i Partier");
+    if (!(await pg.isDisabled(`${ad} [data-gemini]`)) || !/avstängt för Tradera/.test(await pg.textContent(ad))) fail("Tradera är inte spärrat på kortet");
+    SC_ENV.DB.sqlite.exec("UPDATE analysis_settings SET gemini_tradera = 1");
+    await pg.click("#sc-refresh");
+    await wait((s) => document.querySelector(`${s} [data-gemini]:not([disabled])`), "knappen går inte att trycka på");
+    if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-partier.png"), fullPage: true, style: SHOT_STYLE });
+    let calls = 0;
+    globalThis.AD_ITEM = async () => ({ id: 768000001, imageLinks: ["https://img.tradera.net/a.jpg"] });
+    globalThis.AD_FETCH = async () => new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2, 1, 0xff, 0xd9]));
+    globalThis.AD_GEMINI = async (model) => (calls++, { candidates: [{ content: { parts: [{ text: JSON.stringify({ counts: { horses: 7, foals: 1, riders: 4, people: 0, other: 0 }, confidence: "medium", notes: ["En ryttare ligger <b>ned</b>."], flags: [] }) }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 5200, candidatesTokenCount: 240 }, modelVersion: `${model}-001` });
+    await pg.click(`${ad} [data-gemini]`);
+    await wait((s) => /Gemini: 7 hästar, 1 föl, 4 ryttare/i.test(document.querySelector(s)?.textContent ?? ""), "Geminis antal visas inte");
+    const shown = (await pg.textContent(ad)).replace(/\u00a0/g, " ");
+    if (!/12 figurer enligt Gemini/.test(shown) || !/<b>ned<\/b>/.test(shown) || !/1 bild · 0,\d{3} kr · gemini[\w.-]+-001/.test(shown) || !/Räkna igen/.test(shown)) fail(`svaret från Gemini är ofullständigt: ${shown}`);
+    if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("kortet med Gemini ger vågrät rullning");
+    if (process.env.SHOT_SC) await pg.locator(ad).screenshot({ path: process.env.SHOT_SC.replace(".png", "-partier-gemini.png"), style: SHOT_STYLE });
+    await pg.fill(`${ad} .sc-gfix [name="riders"]`, "5");
+    await pg.click(`${ad} .sc-gfix [type="submit"]`);
+    await wait((s) => /Dina antal: 7 hästar, 1 föl, 5 ryttare[\s\S]*Gemini sa: 7 hästar, 1 föl, 4 ryttare/i.test(document.querySelector(s)?.textContent ?? ""), "facit sparades inte");
+    if (/Räkna igen/.test(await pg.textContent(ad))) fail("ett kontrollerat parti går att räkna igen");
+    if (calls !== 1) fail(`Gemini anropades ${calls} gånger`);
+    globalThis.AD_ON = false;
+    await pg.click('#sc-filter [data-filter="open"]');
+    await pg.waitForFunction(() => document.querySelector('.sc-row[data-key="tradera:768000002"]') && !document.querySelector(".sc-gate"));
+  }
   if (process.env.SHOT_SC) await pg.locator("#sc-list").screenshot({ path: process.env.SHOT_SC.replace(".png", "-paus.png"), style: SHOT_STYLE });
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("schablonerna ger vågrät rullning");
   await pg.close();
@@ -1805,7 +1855,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await pg.evaluate(() => (document.querySelector("#q-info").open = true));
   await pg.selectOption("#q-platform", "tradera");
   await pg.click("#q-go");
-  if (!/Tradera får inte skickas/.test(await text("#q-step")) || asked.length !== 1) fail("Tradera spärrades inte");
+  if (!/avstängt för bilder från Tradera/.test(await text("#q-step")) || asked.length !== 1) fail("Tradera spärrades inte");
   await pg.selectOption("#q-platform", "facebook");
   await pg.fill("#q-info [data-q='price']", "150");
   for (let i = 9; i > 1; i--) await pg.click(`[data-remove="${i}"]`);

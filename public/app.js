@@ -3209,7 +3209,8 @@ function analysisCard(a) {
   return a.gemini ? [c, geminiCard(a.gemini)] : [c];
 }
 
-// Gemini i Snabbvärdera: av/på och månadens kostnad mot taket.
+// Gemini: huvudbrytaren, en brytare per marknadsplats och månadens kostnad mot taket du själv sätter.
+const GEMINI_SOURCES = { tradera: "Tradera", vinted: "Vinted", blocket: "Blocket" };
 function geminiCard(g) {
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
   const c = el("div", { className: "metric wide ops-run", id: "o-gemini" });
@@ -3222,19 +3223,44 @@ function geminiCard(g) {
   const row = el("div", { className: "chips ext-ctl" });
   const b = el("button", { type: "button", className: `chip${g.enabled ? " on" : ""}`, id: "an-gemini", textContent: g.enabled ? "Gemini på" : "Gemini av" });
   b.setAttribute("aria-pressed", String(g.enabled));
-  b.addEventListener("click", async () => {
-    if (!g.enabled && !confirm("Slå på Gemini i Snabbvärdera?\n\nBilder du själv startar en analys av skickas då till Google och kan lagras där i upp till 55 dagar. Kontrollera först att Google-projektet har aktiv fakturering.")) return;
-    b.disabled = true;
+  const save = async (change, ctl) => {
+    ctl.disabled = true;
     try {
-      const r = await marketApi({ action: "scout", op: "analysis_save", gemini: !g.enabled });
+      const r = await marketApi({ action: "scout", op: "analysis_save", ...change });
       c.replaceWith(geminiCard(r.analysis.gemini));
     } catch (err) {
-      b.disabled = false;
+      ctl.disabled = false;
       note.textContent = `Ändringen sparades inte: ${err.message}`;
     }
+  };
+  b.addEventListener("click", () => {
+    if (!g.enabled && !confirm("Slå på Gemini?\n\nBilder du själv startar en analys av skickas då till Google och kan lagras där i upp till 55 dagar. Kontrollera först att Google-projektet har aktiv fakturering.")) return;
+    save({ gemini: !g.enabled }, b);
   });
   row.append(b);
-  c.append(el("span", { className: "metric-label", textContent: "Snabbvärdera · Gemini" }), note, row);
+  const sources = el("div", { className: "chips ext-ctl" });
+  for (const [k, name] of Object.entries(g.sources ? GEMINI_SOURCES : {})) {
+    const on = g.sources[k];
+    const s = el("button", { type: "button", className: `chip${on ? " on" : ""}`, id: `an-gemini-${k}`, textContent: `${name} ${on ? "på" : "av"}` });
+    s.setAttribute("aria-pressed", String(on));
+    s.setAttribute("aria-label", `Gemini för bilder från ${name}`);
+    s.addEventListener("click", () => {
+      if (k === "tradera" && !on && !confirm("Låta bilder från Tradera skickas till Gemini?\n\nTraderas villkor tillåter det bara när du själv ber om det för en annons, och bara om Google inte använder bilderna för träning. Det kräver att Google-projektet har aktiv fakturering.")) return;
+      save({ gemini_sources: { [k]: !on } }, s);
+    });
+    sources.append(s);
+  }
+  const form = el("form", { className: "chips ext-ctl", id: "an-gemini-cap" });
+  const field = el("label", { className: "field" });
+  const [min, max] = g.cap_kr ?? [1, 500];
+  field.append(el("span", { textContent: "Högst per månad, kr" }), el("input", { type: "number", name: "cap", min: String(min), max: String(max), step: "1", required: true, inputMode: "numeric", value: String(Math.round(g.cap_ukr / 1e6)) }));
+  const ok = el("button", { type: "submit", className: "chip", textContent: "Spara tak" });
+  form.append(field, ok);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    save({ gemini_cap_kr: Number(form.elements.cap.value) }, ok);
+  });
+  c.append(el("span", { className: "metric-label", textContent: "Inköparen · Gemini" }), note, row, sources, form);
   return c;
 }
 

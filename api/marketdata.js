@@ -41,6 +41,7 @@ import { collectSeller, discoverSellers, listSellers, runStatus, runStep, startR
 import { runSweep, sweepStatus } from "../lib/sweep.js";
 import { detailStep } from "../lib/detail.js";
 import { quickGemini } from "../lib/quickgemini.js";
+import { adGemini } from "../lib/adgemini.js";
 import { scoutPreview } from "../lib/scoutpreview.js";
 import { connectInfo, fetchUserToken, syncOwnOrders } from "../lib/traderauser.js";
 import { snapshotOwnStats } from "../lib/campaign.js";
@@ -170,6 +171,7 @@ export async function POST(request) {
         const { action, ...rest } = body;
         if (rest.op === "scout_preview") return json({ ok: true, ...(await scoutPreview(rest.ids)) });
         if (rest.op === "quick_gemini") return json({ ok: true, ...(await quickGemini(rest)) });
+        if (rest.op === "ad_gemini") return json({ ok: true, ...(await adGemini(rest)) });
         return json({ ok: true, ...(await scoutCall(rest)) });
       }
       case "vinted": {

@@ -9,7 +9,7 @@ import { VISION_VERSION, mergeVision } from "../../lib/lotvision.js";
 import { itemUrl } from "../../lib/external/contract.js";
 import { cardState } from "../../lib/cardstate.js";
 import { DEFAULT_RULES, interestEval, matchRules, readRules, realizedEval } from "../../lib/notifyrules.js";
-import { geminiStatus, setGemini } from "./gemini.js";
+import { dropDrafts, geminiStatus, setGemini } from "./gemini.js";
 import { addUsage } from "./monitor.js";
 import { ANALYSIS_DAILY_JOBS, ANALYSIS_DAILY_ROWS, DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS, IMAGE_MANUAL_RESERVE, IMAGE_MIN_SECONDS, IMAGE_WAIT_MS } from "./limits.js";
 import { soldAt } from "./soldat.js";
@@ -301,7 +301,7 @@ export async function daily(env, now = Date.now()) {
       ON CONFLICT(model_number) DO UPDATE SET n = excluded.n, p25 = excluded.p25, median = excluded.median, updated_at = excluded.updated_at`).bind(JSON.stringify(changed), at),
     db.prepare("DELETE FROM model_prices WHERE model_number IN (SELECT value FROM json_each(?1))").bind(JSON.stringify([...old.keys()])),
     db.prepare("DELETE FROM analysis_jobs WHERE updated_at < ?1").bind(iso(now - KEEP_DAYS * 24 * HOUR)),
-    db.prepare("DELETE FROM quick_lots WHERE saved = 0 AND created_at < ?1").bind(iso(now - 24 * HOUR)), // utkast i Snabbvärdera
+    dropDrafts(db, now), // utkast i Snabbvärdera
     db.prepare("DELETE FROM image_jobs WHERE updated_at < ?1").bind(iso(now - KEEP_DAYS * 24 * HOUR)),
   ]);
   await countRows(db, changed.length + old.size + 1, now);
@@ -567,13 +567,13 @@ export async function analysisStatus(env, now = Date.now()) {
   };
 }
 
-async function save(env, { enabled, vision, values, rules, gemini }, now) {
-  if (enabled == null && vision == null && values == null && rules == null && gemini == null) throw new Error("Inget att ändra");
+async function save(env, { enabled, vision, values, rules, gemini, gemini_sources, gemini_cap_kr }, now) {
+  const forGemini = [gemini, gemini_sources, gemini_cap_kr].some((x) => x != null);
+  if (enabled == null && vision == null && values == null && rules == null && !forGemini) throw new Error("Inget att ändra");
   if (enabled != null && typeof enabled !== "boolean") throw new Error("enabled ska vara sant eller falskt");
   if (vision != null && typeof vision !== "boolean") throw new Error("vision ska vara sant eller falskt");
-  if (gemini != null && typeof gemini !== "boolean") throw new Error("gemini ska vara sant eller falskt");
   const db = env.DB;
-  if (gemini != null) await setGemini(db, gemini, now);
+  if (forGemini) await setGemini(db, { gemini, gemini_sources, gemini_cap_kr }, now);
   if (rules != null) await db.prepare("UPDATE analysis_settings SET rules = ?1, updated_at = ?2 WHERE id = 1").bind(JSON.stringify(readRules(rules)), iso(now)).run();
   if (vision != null) await db.prepare("UPDATE analysis_settings SET vision = ?1, updated_at = ?2 WHERE id = 1").bind(vision ? 1 : 0, iso(now)).run();
   if (values != null) {

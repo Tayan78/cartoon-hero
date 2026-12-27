@@ -5,14 +5,14 @@ import { MAX_QUICK_IMAGES, MODES, assess, evaluateQuick, readInput, readMine } f
 import { ANALYSIS_VERSION } from "../../lib/lotvalue.js";
 import { VISION_VERSION } from "../../lib/lotvision.js";
 import { quickValue } from "../../public/lotcalc.js";
-import { assessGemini, mayAnalyse } from "../../lib/lotgemini.js";
+import { adSource, assessGemini, mayAnalyse } from "../../lib/lotgemini.js";
 import { settingsOf } from "./analysis.js";
-import { fromCache, geminiStatus, pending, reserve, settle } from "./gemini.js";
+import { dropDrafts, fromCache, geminiStatus, pending, reserve, settle } from "./gemini.js";
 import { DAILY_WRITE_BUDGET, IMAGE_DAILY_SECONDS } from "./limits.js";
+import { adLots, adOf, adRun } from "./lots.js";
 import { addUsage } from "./monitor.js";
 import { insertPurchase } from "./purchases.js";
 
-const DAY = 24 * 3600_000;
 const WARM_SECONDS = 400; // med mindre tid än så kvar i dag startas containern inte i förväg
 const MAX_UPLOAD_CHARS = 2_000_000; // data-URL, ungefär 1,5 MB bild
 const MAX_PHOTO_CHARS = 600_000; // sparad bild, långt under D1:s 2 MB per rad
@@ -54,7 +54,7 @@ async function open(env, { warm }, now) {
 function roomToWrite(env, used) {
   if ((used.d1_rows ?? 0) >= (Number(env.DAILY_WRITE_BUDGET) || DAILY_WRITE_BUDGET)) throw new Error("Databasens dygnstak är nått. Försök igen i morgon.");
 }
-const newLot = (db, { id, mode, input }, now) => db.prepare("INSERT INTO quick_lots (id, created_at, updated_at, mode, input) VALUES (?1, ?2, ?2, ?3, ?4)").bind(id, iso(now), mode, JSON.stringify(input)).run();
+const newLot = (db, { id, mode, input, ad = null }, now) => db.prepare("INSERT INTO quick_lots (id, created_at, updated_at, mode, input, ad_key) VALUES (?1, ?2, ?2, ?3, ?4, ?5)").bind(id, iso(now), mode, JSON.stringify(input), ad).run();
 
 // count = 0: räkna utan bilder, till exempel när bildtjänsten inte svarar. Du fyller i antalen själv.
 async function start(env, body, now) {
@@ -130,23 +130,50 @@ async function geminiAgent(db, lot, run, now) {
   return keepAgent(db, lot, { version: `gemini.${run.prompt_version}.${run.schema_version}`, at: iso(now), mode: lot.mode, input: lot.input, ...found, values, ...quickValue({ counts: found.counts, input: lot.input }, values), engine }, now);
 }
 
-// Körs innan någon bild lämnar servern. Spärrarna för Tradera och okänd källa ligger först.
+// Räkna med Gemini på ett annonskort, steg ett: finns svaret redan, och får bilderna skickas? Inget anrop görs här.
+async function geminiAd(env, body, now) {
+  const db = env.DB;
+  const id = lotId(body.id);
+  const ad = await adOf(db, body.key);
+  if (body.fresh !== true) {
+    const old = (await adLots(db, [ad.key])).get(ad.key);
+    if (old) return { existed: true };
+    // Raderade du värderingen finns svaret ändå kvar i bokföringen och kostar inget.
+    const run = await adRun(db, ad.key);
+    if (run) {
+      await newLot(db, { id, mode: "samma", input: ad.input, ad: ad.key }, now);
+      await countRows(db, 3, now);
+      await geminiAgent(db, await lotOf(db, id), run, now);
+      return { existed: true };
+    }
+  }
+  const set = await geminiStatus(db, now);
+  if (!set.enabled) throw new Error("Gemini är avstängd. Slå på den i Drift.");
+  mayAnalyse(ad.input, false, set.sources);
+  if (set.full) throw new Error("Månadens kostnadstak för Gemini är nått. Taket ändras i Drift.");
+  if (ad.source === "tradera") await addUsage(db, { tradera_item: 1 }, now);
+  return { source: ad.source, external_id: ad.external_id, images: ad.images };
+}
+
+// Körs innan någon bild lämnar servern. Spärrarna för marknadsplats och okänd källa ligger först.
+// ad = annonsens nyckel: då kommer pris och källa från databasen, aldrig från anropet.
 async function geminiReserve(env, body, now) {
   const db = env.DB;
   const { count, mode, key, confirm, fresh } = body;
+  const ad = body.ad == null ? null : await adOf(db, body.ad, body.shipping_ore);
   const id = lotId(body.id);
   if (!Number.isInteger(count) || count < 1 || count > MAX_QUICK_IMAGES || !MODES.includes(mode) || !/^[0-9a-f]{64}$/.test(key ?? "")) throw new Error("Analysen gick inte att starta");
-  const input = readInput(body.input);
-  mayAnalyse(input, confirm);
+  const input = readInput(ad ? ad.input : body.input);
   const [set, used] = await Promise.all([geminiStatus(db, now), usage(db, now)]);
   if (!set.enabled) throw new Error("Gemini är avstängd. Slå på den i Drift.");
+  const source = mayAnalyse(input, confirm, set.sources);
   roomToWrite(env, used);
-  const ask = { id, mode, count, key };
+  const ask = { id, mode, count, key, source, ad: ad?.key ?? null, fresh: fresh === true };
   const cached = fresh === true ? null : await fromCache(db, ask, now);
   if (!cached) await reserve(db, ask, now);
-  const lot = { id, mode, input };
+  const lot = { id, mode, input, ad: ask.ad };
   await newLot(db, lot, now);
-  await countRows(db, 6, now);
+  await countRows(db, 7, now);
   return cached ? { agent: await geminiAgent(db, lot, cached, now) } : {};
 }
 
@@ -181,6 +208,7 @@ async function photo(env, body, now) {
   const db = env.DB;
   const lot = await lotOf(db, body.id);
   if (!lot.saved) throw new Error("Spara värderingen först");
+  if (lot.ad_key || adSource(lot.mine?.input ?? lot.input) === "tradera") throw new Error("Bilder från annonser och från Tradera sparas inte");
   const index = Number(body.index);
   if (!Number.isInteger(index) || index < 0 || index >= MAX_QUICK_IMAGES) throw new Error("Okänd bild");
   if (String(body.image ?? "").length > MAX_PHOTO_CHARS || !IMAGE.test(body.image)) throw new Error("Bilden är för stor eller är inte en JPEG");
@@ -251,8 +279,8 @@ async function list(env, { limit = 30 }) {
   const small = rows.map(row).map((r) => ({
     id: r.id, created_at: r.created_at, title: r.title, photos: r.photos, purchase: r.purchase, platform: r.mine.input.platform, counts: r.mine.counts, level: r.mine.checked ? "manuell" : r.agent.level, estimate: r.mine.estimate,
   }));
-  // Motorerna mäts var för sig.
-  const lots = checked.map((r) => ({ agent: json(r.agent), mine: json(r.mine) }));
+  // Motorerna mäts var för sig. Tradera tillåter inte att annonserna används för att utvärdera AI, så de räknas aldrig med.
+  const lots = checked.map((r) => ({ agent: json(r.agent), mine: json(r.mine) })).filter((l) => adSource(l.mine.input) !== "tradera");
   const of = (gemini) => evaluateQuick(lots.filter((l) => (l.agent.engine?.name === "gemini") === gemini), values);
   return { rows: small, evaluation: of(false), gemini_evaluation: of(true) };
 }
@@ -266,8 +294,6 @@ async function remove(env, { id }, now) {
   return {};
 }
 
-// Utkast du inte sparat raderas efter ett dygn. Körs vid varje ny värdering och en gång per dygn.
-export const dropDrafts = (db, now) => db.prepare("DELETE FROM quick_lots WHERE saved = 0 AND created_at < ?1").bind(iso(now - DAY)).run();
 
 export async function quick(env, body, now = Date.now()) {
   const db = env.DB;
@@ -275,11 +301,13 @@ export async function quick(env, body, now = Date.now()) {
     case "quick_open":
       return open(env, body, now);
     case "quick_start":
-      await dropDrafts(db, now);
+      await dropDrafts(db, now).run();
       return start(env, body, now);
     case "quick_gemini_reserve":
-      await dropDrafts(db, now);
+      await dropDrafts(db, now).run();
       return geminiReserve(env, body, now);
+    case "quick_gemini_ad":
+      return geminiAd(env, body, now);
     case "quick_gemini_settle":
       return geminiSettle(env, body, now);
     case "quick_image":

@@ -147,8 +147,10 @@ Manuella värderingar ligger i egna tabeller, blir aldrig annonser i bevakningen
 
 ## Gemini (experiment)
 
+Samma väg används av knappen **Räkna med Gemini** på annonskorten, se [GALLRING.md](GALLRING.md).
+
 Ett val av analysmotor, för att pröva om Gemini räknar figurer bättre än den lokala bildanalysen. **Avstängd från början.**
-Den slås på i Drift under **Snabbvärdera · Gemini** och används bara när du trycker på Värdera. Köer, bevakning och notiser
+Den slås på i Drift under **Inköparen · Gemini** och används bara när du trycker på Värdera. Köer, bevakning och notiser
 kan inte anropa den.
 
 1. Telefonen skickar alla bilder i ett anrop, så att modellen ser hela partiet och vet om det är samma parti eller olika
@@ -161,21 +163,23 @@ kan inte anropa den.
 
 Containern startar inte när Gemini är vald. Gemini ger inga ramar på bilden, så rättelser görs med plus, minus och Flytta.
 
-**Vad som får skickas.** Plattformen Tradera och länkar till Tradera stoppas på servern. Är plattformen inte vald måste du
+**Vad som får skickas.** Drift har en brytare per marknadsplats (migration 0040). Tradera är av från början, Vinted och
+Blocket på. Servern läser källan ur både plattformen och länken. Bilder från Tradera sparas aldrig som facit. Är plattformen inte vald måste du
 bekräfta källan varje gång. En Tradera-bild som anges komma från något annat kan inte upptäckas. Google kan lagra bilderna i
 upp till 55 dagar för att upptäcka missbruk. Appen sparar dem inte, om du inte väljer **Spara även bilderna**.
 
-**Taket på 50 kr per månad** (`MONTHLY_CAP_UKR`, UTC-månad). Före varje anrop reserveras den högsta möjliga kostnaden i samma
+**Taket per månad** (50 kr från början, UTC-månad). Du ändrar det i Drift, 1 till 500 hela kronor. Före varje anrop reserveras den högsta möjliga kostnaden i samma
 SQL-sats som prövar taket, så samtidiga anrop kan inte passera det tillsammans. Verklig kostnad ersätter reservationen när
 svaret kommer. Uteblir svaret räknas hela reservationen. Priset och dollarkursen (11 kr, högt räknat) står i
-`lib/lotgemini.js`. Taket gäller bara Snabbvärdera, inte appens övriga Gemini-anrop.
+`lib/lotgemini.js`. Taket gäller Snabbvärdera och annonskorten tillsammans, inte appens övriga Gemini-anrop.
 
 **Sparat svar.** Exakt samma bilder i samma ordning, med samma prompt och inställningar, ger det tidigare svaret utan kostnad.
 **Fråga Gemini på nytt** gör ett nytt anrop.
 
 **Spåret för jämförelser** (migration 0039). `gemini_runs` har en rad per anrop: modell, version enligt Google,
 promptversion, schemaversion, svar, token, kostnad, svarstid och fel, men inga bilder. Raderna gallras inte. En sparad
-värdering har samma uppgifter i `quick_lots.agent.engine`. Träffsäkerheten mäts för sig för varje motor.
+värdering har samma uppgifter i `quick_lots.agent.engine`. Träffsäkerheten mäts för sig för varje motor, utan partier
+från Tradera: deras villkor tillåter inte att annonser används för att utvärdera AI.
 
 Ändras prompten eller schemat ska `PROMPT_VERSION` eller `SCHEMA_VERSION` höjas.
 

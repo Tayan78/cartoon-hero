@@ -297,7 +297,7 @@ function answer(id, agent, partial) {
   refreshMarks();
 }
 
-const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const UNKNOWN_SOURCE = "Bilderna skickas till Google och kan lagras där i upp till 55 dagar.\n\nPlattform är inte vald. Bilder från Tradera får inte skickas.\n\nBekräfta att bilderna inte kommer från Tradera.";
 
 // Alla bilder i ett anrop. id väljs här, så att ett tappat svar går att hämta och ett dubbeltryck blir ett anrop.
@@ -308,20 +308,22 @@ async function askGemini(current, sec, fresh) {
   const tick = setInterval(() => current() && progress(0.5, `Gemini läser ${count(images.length, "bilden", "bilder")} · ${sec()}`), 500);
   try {
     const mode = document.querySelector('[name="q-mode"]:checked').value;
-    return await api("gemini", { id, mode, input, images, fresh, confirm: input.platform === "annat" }).catch(async (err) => {
-      // Tappades svaret på vägen finns det kanske ändå. Annars gäller det första felet.
-      for (let i = 0; i < 40 && current(); i++) {
-        const s = await api("status", { id, engine: "gemini" }).catch(() => null);
-        if (!s) throw err;
-        if (s.done) return { id, agent: s.agent };
-        await sleep(2000);
-      }
-      throw err;
-    });
+    return await orLater(api("gemini", { id, mode, input, images, fresh, confirm: input.platform === "annat" }), () => api("status", { id, engine: "gemini" }).then((s) => ({ ...s, id })), current);
   } finally {
     clearInterval(tick);
   }
 }
+
+// Tappades svaret på vägen finns det kanske ändå. Annars gäller det första felet. Delas med annonskorten (scout.js).
+export const orLater = (answer, status, current = () => true) => answer.catch(async (err) => {
+  for (let i = 0; i < 40 && current(); i++) {
+    const s = await status().catch(() => null);
+    if (!s) throw err;
+    if (s.done) return s;
+    await sleep(2000);
+  }
+  throw err;
+});
 
 // Hela väntan i telefonen, från tryck till svar.
 function took(t0) {
@@ -331,7 +333,7 @@ function took(t0) {
 
 async function analyse({ fresh = false } = {}) {
   const withGemini = engine() === "gemini";
-  if (withGemini && input.platform === "tradera") return progress(0, "Bilder från Tradera får inte skickas till Gemini. Välj Lokal bildanalys.");
+  if (withGemini && SOURCE_TEXT[input.platform] && gemini.sources?.[input.platform] === false) return progress(0, `Gemini är avstängt för bilder från ${SOURCE_TEXT[input.platform]}. Välj Lokal bildanalys eller ändra i Drift.`);
   if (withGemini && input.platform === "annat" && !confirm(UNKNOWN_SOURCE)) return;
   if (lot) {
     lot = null;
@@ -561,7 +563,7 @@ function draw() {
     <details class="q-card" open><summary>Hela kalkylen</summary><div id="q-table"></div></details>
     <div class="q-card" id="q-keepcard">
       <label class="field"><span>Namn</span><input id="q-title" type="text" maxlength="200" value="${esc(lot.title)}" placeholder="t.ex. Parti Marketplace, 20 hästar"></label>
-      ${photos.length && !lot.photos ? `<label class="q-check"><input type="checkbox" id="q-keep"> Spara även bilderna <span class="muted">(krävs för att se markeringarna senare)</span></label>` : ""}
+      ${photos.length && !lot.photos && $("q-platform").value !== "tradera" ? `<label class="q-check"><input type="checkbox" id="q-keep"> Spara även bilderna <span class="muted">(krävs för att se markeringarna senare)</span></label>` : ""}
       ${lot.photos && !photos.length ? `<button type="button" class="link" data-photos>Visa ${lot.photos} sparade bilder</button>` : ""}
       <div class="q-acts"><button type="button" class="secondary" data-save>${lot.saved ? "Spara ändringar" : "Spara värdering"}</button>${locked ? "" : `<button type="button" class="primary" data-buy>Registrera köp</button>`}</div>
       ${locked ? `<p>✓ Köpt för ${ore(lot.purchase.total_cost * 100)}${lot.purchase.sold ? `, ${lot.purchase.sold} sålda för ${ore(lot.purchase.sold_kr * 100)}` : ""}. Se Inköp.</p>` : ""}
@@ -691,7 +693,7 @@ function drawEngine() {
   if (!on && radio.checked) document.querySelector('[name="q-engine"][value="lokal"]').checked = true;
   $("q-engine-note").textContent = !gemini?.enabled ? "Gemini är avstängd. Den slås på i Drift."
     : gemini.full ? "Månadens kostnadstak för Gemini är nått."
-    : engine() === "gemini" ? "Bilderna skickas till Google och kan lagras där i upp till 55 dagar. Skicka inte bilder från Tradera." : "Inga bilder skickas till extern AI.";
+    : engine() === "gemini" ? `Bilderna skickas till Google och kan lagras där i upp till 55 dagar.${gemini.sources?.tradera ? "" : " Skicka inte bilder från Tradera."}` : "Inga bilder skickas till extern AI.";
 }
 
 export function openQuick() {
