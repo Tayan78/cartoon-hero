@@ -23,16 +23,18 @@ const HOSTS = /(^|\.)(vinted\.net|blocketcdn\.se|tradera\.net|tradera\.com)$/;
 const iso = (t) => new Date(t).toISOString();
 const all = async (db, sql, ...p) => (await db.prepare(sql).bind(...p).all()).results;
 const one = async (db, sql, ...p) => (await all(db, sql, ...p))[0] ?? null;
-const DUE = "status IN ('vantar', 'pagar') AND next_at <= ?1";
+// Kontrolleras i varje fråga: under en paus rörs inga jobb, inte ens av en omgång för Snabbvärdera, och efteråt
+// tas bara annonser som upptäckts sedan värderingen slogs på (docs/ANALYSKO.md).
+const OPEN = `EXISTS (SELECT 1 FROM analysis_settings WHERE id = 1 AND enabled = 1 AND vision = 1 AND image_jobs.first_seen >= COALESCE(resumed_at, ''))`;
+const DUE = `status IN ('vantar', 'pagar') AND next_at <= ?1 AND ${OPEN}`;
 
 // En annons som inte provats än får följa med innan dess egen väntan är slut, när containern ändå är igång.
-const TAKE = `(${DUE} OR (status = 'vantar' AND attempts = 0))`;
+const TAKE = `(${DUE} OR (status = 'vantar' AND attempts = 0 AND ${OPEN}))`;
 
 // Har någon annons väntat så länge den får, och är analysen på? Då startar containern.
 // Hur länge avgörs när annonsen läggs i kön (imageClass i worker/src/analysis.js).
 export async function pending(env, now = Date.now()) {
-  const on = await one(env.DB, "SELECT 1 AS x FROM analysis_settings WHERE id = 1 AND enabled = 1 AND vision = 1");
-  return Boolean(on && (await one(env.DB, `SELECT 1 AS x FROM image_jobs WHERE ${DUE} LIMIT 1`, iso(now))));
+  return Boolean(await one(env.DB, `SELECT 1 AS x FROM image_jobs WHERE ${DUE} LIMIT 1`, iso(now)));
 }
 
 // ---------- Containertiden ----------

@@ -128,7 +128,7 @@ const FROM_TEXT = { text: "annonstexten", bild: "bilden", modellnummer: "modelln
 const LINE_TEXT = { horse: "Hästar", foal: "Föl", rider: "Ryttare", person: "Övriga människor", unknown: "Okända figurer", accessory: "Tillbehör", extra: "Eget värde" };
 const FIELDS = [["horses", "Hästar"], ["foals", "Föl"], ["riders", "Ryttare"], ["people", "Övriga människor"]];
 // Statusen räknas ut på servern (lib/cardstate.js). Här finns bara orden.
-const STATE_TEXT = { vantar: "Väntar på bildanalys", pagar: "Bildanalys pågår", inga: "Inga hästar eller ryttare identifierade", otillrackligt: "Otillräckligt underlag", granska: "Kräver manuell granskning", klar: "Färdig värdering", dygnstak: "Dygnstak uppnått" };
+const STATE_TEXT = { vantar: "Väntar på bildanalys", pagar: "Bildanalys pågår", inga: "Inga hästar eller ryttare identifierade", otillrackligt: "Otillräckligt underlag", granska: "Kräver manuell granskning", klar: "Färdig värdering", dygnstak: "Dygnstak uppnått", pausad: "Automatisk värdering pausad", vilande: "Inte värderad: låg i kön under pausen" };
 const WHY_TEXT = { pris_saknas: "pris saknas", prisgrund_oklar: "oklart om priset gäller hela partiet", bild_saknas: "antalet framgår inte och ingen bild är läst", bild_olasbar: "bilden gick inte att läsa", analysen_misslyckades: "annonsen gick inte att analysera" };
 const BLOCKED_TEXT = { ingen_kalkyl: "ingen kalkyl", ingen_vinst: "ingen vinst", bud: "priset är ett bud", lag_sakerhet: "låg säkerhet", under_gransen: "under gränserna" };
 const RULE_LEVEL = { medel: "Medel eller hög", hog: "Bara hög" };
@@ -164,12 +164,22 @@ export function calcRows(e) {
   </tbody></table>`;
 }
 
+// Under en paus visas den sparade värderingen, med priset som gällde då.
+const savedHtml = (s) => {
+  if (!s) return "";
+  const moved = s.price_ore != null && s.now_ore != null && s.price_ore !== s.now_ore;
+  return `<p${moved ? "" : ` class="muted"`}>${moved ? `<b>Äldre pris:</b> räknad på ${ore(s.price_ore)}, nu ${ore(s.now_ore)}. ` : ""}Värderad ${clockText(s.at)}. Automatisk värdering är pausad.</p>`;
+};
+
 function calcHtml(r) {
   const c = r.calc;
   if (!c) return "";
   const open = openCalc.has(r.key);
   const from = [FROM_TEXT[c.count_source], c.images ? `${c.images.read} av ${c.images.of} bilder lästa` : null].filter(Boolean).join(", ");
-  return `<details class="sc-calc" ${open ? "open" : ""}><summary>${calcHead(c)}</summary>
+  // Inget att fälla ut.
+  if ((c.state === "pausad" || c.state === "vilande") && !c.estimate) return `<p class="sc-calc sc-rest">${calcHead(c)}</p>`;
+  return `<details class="sc-calc" ${open ? "open" : ""}><summary>${calcHead(c)}${c.saved && c.saved.now_ore != null && c.saved.price_ore !== c.saved.now_ore ? ` <span class="muted">äldre pris</span>` : ""}</summary>
+    ${savedHtml(c.saved)}
     ${c.level ? `<p><b>Säkerhet:</b> ${LEVEL_TEXT[c.level]} <span class="muted">(${LEVEL_WHY[c.level]})</span></p>` : ""}
     ${c.agent ? `<p><b>Systemet sa:</b> ${esc(countList(c.agent.counts))}${c.agent.profit_ore != null ? `, vinst ${ore(c.agent.profit_ore)}` : ""}</p>` : from ? `<p class="muted">Antalet kommer från ${esc(from)}.</p>` : ""}
     ${c.trial?.length ? `<p><b>Provläge:</b> hade gett en notis enligt ${esc(c.trial.join(" och "))}. Inget skickas.</p>` : ""}

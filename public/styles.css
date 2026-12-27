@@ -973,6 +973,7 @@ body[data-view="home"] > .top { display: none; }
 .sc-price { margin: 6px 0 8px; overflow-wrap: anywhere; }
 .sc-calc { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
 .sc-calc > summary { padding: 11px 12px; cursor: pointer; font-size: 15px; }
+p.sc-rest { padding: 9px 12px; }
 .sc-calc > :not(summary) { margin: 0 12px 8px; }
 .sc-calc > .sc-table { width: calc(100% - 24px); }
 .sc-profit { font-size: 18px; font-variant-numeric: tabular-nums; }
