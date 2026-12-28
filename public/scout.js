@@ -1,4 +1,5 @@
 // Inköparen – bedöm innehållet innan klassningen visas.
+import { newId, orLater } from "./quick.js";
 import { lookup, modelLines, numbersIn } from "./produkt.js";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -17,13 +18,18 @@ const GROUP_TEXT = { parti: "Möjligt häst-/ryttarparti", oklart: "Oklart", ens
 const COUNT_TEXT = { horses: "hästar", riders: "ryttare", accessories: "tillbehör", figures: "figurer", parts: "delar", unspecified: "ospecificerat" };
 
 let d = null; // { api }
-let filter = "open";
+let filter = "partier"; // partier | relevanta | sma (gallringen, lib/lotgate.js) | open | labeled | all | older
+let prio = null; // A, B eller C i Partier
+let prios = null;
+let gemini = null; // läget från servern: { enabled, full, sources }
+const counting = new Map(); // annonser som Gemini räknar just nu, eller felet: nyckel → text
 let source = "all";
 let order = "newest";
 let rows = [];
 let next = null; // markör till nästa sida
 let total = 0;
-const PAGE = 50;
+const PAGE = 60; // jämnt delbart med tre bilder per rad
+const opened = new Set(); // rutor i galleriet som är utfällda till hela kortet
 
 // Rubrik och bild hämtas från Tradera först när raden syns, och hålls bara i minnet.
 const previews = new Map(); // id → { title, image, image_large, ended } | { gone } | { error }
@@ -57,8 +63,9 @@ async function showModels() {
 }
 
 function paint(id) {
-  const box = document.querySelector(`#sc-list .sc-row[data-key="tradera:${id}"] .sc-preview`);
-  if (box) box.innerHTML = previewHtml({ id });
+  const el = document.querySelector(`#sc-list [data-key="tradera:${id}"]`);
+  if (el?.matches(".sc-tile")) el.outerHTML = tileHtml(rows.find((x) => x.key === el.dataset.key));
+  else if (el) el.querySelector(".sc-preview").innerHTML = previewHtml({ id });
 }
 
 function want(id) {
@@ -95,7 +102,7 @@ function observe() {
   seen = new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) want(Number(e.target.dataset.key.split(":")[1]));
   }, { rootMargin: "300px 0px" });
-  for (const li of document.querySelectorAll('#sc-list .sc-row[data-key^="tradera:"]')) seen.observe(li);
+  for (const li of document.querySelectorAll('#sc-list [data-key^="tradera:"]')) seen.observe(li);
 }
 
 const kr = (n) => (n == null ? "–" : `${Math.round(n).toLocaleString("sv-SE")} kr`);
@@ -173,7 +180,8 @@ const savedHtml = (s) => {
 
 function calcHtml(r) {
   const c = r.calc;
-  if (!c) return "";
+  // Gallringen och Gemini säger redan det viktiga: visa bara en gammal värdering om den finns och inget nyare gör det.
+  if (!c || r.gemini || (r.gate && (!c.estimate || (c.saved?.now_ore != null && c.saved.price_ore !== c.saved.now_ore)))) return "";
   const open = openCalc.has(r.key);
   const from = [FROM_TEXT[c.count_source], c.images ? `${c.images.read} av ${c.images.of} bilder lästa` : null].filter(Boolean).join(", ");
   // Inget att fälla ut.
@@ -191,6 +199,97 @@ function calcHtml(r) {
       <p class="hint" role="status"></p>
     </form>` : ""}
   </details>`;
+}
+
+// ---------- Gallringen och Gemini ----------
+const GEMINI_FIELDS = [...FIELDS, ["unknown", "Övriga"]];
+const allCounts = (c) => GEMINI_FIELDS.filter(([k]) => c[k] > 0).map(([k, t]) => `${c[k]} ${t.toLowerCase()}`).join(", ") || "inga figurer";
+const PRIO_TEXT = { A: "Minst sex kända figurer och lönsamt till priset just nu", B: "Tydliga tecken på ett parti, eller ett parti där priset inte är klart", C: "Svagare tecken, titta om du har tid" };
+
+function gateHtml(r) {
+  const g = r.gate;
+  if (!g) return "";
+  return `<div class="sc-gate"><b class="sc-prio p-${g.prio ? esc(g.prio) : "x"}" title="${esc(PRIO_TEXT[g.prio] ?? "Bortsorterad")}">${g.prio ? `Prio ${esc(g.prio)}` : "Bortsorterad"}</b>
+    <p>${esc(g.why.join(" "))}</p>${g.price.map((t) => `<p>${esc(t)}</p>`).join("")}</div>`;
+}
+
+const costText = (g) => (g.cached ? "0 kr, återanvänt svar" : `${g.cost_known ? "" : "högst "}${(g.cost_ukr / 1e6).toLocaleString("sv-SE", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kr`);
+function geminiHtml(r) {
+  const g = r.gemini;
+  const name = isTradera(r) ? "Tradera" : r.source_name;
+  const state = counting.get(r.key);
+  const off = !gemini?.enabled ? "Gemini är avstängd. Den slås på i Drift." : gemini.sources?.[r.source] !== true ? `Gemini är avstängt för ${name}. Det ändras i Drift.` : gemini.full ? "Månadens kostnadstak för Gemini är nått." : null;
+  const status = `<p class="hint" role="status">${esc(state?.text ?? "")}</p>`;
+  if (!g) {
+    return `<div class="sc-gemini"><button type="button" class="secondary" data-gemini ${off || state?.busy ? "disabled" : ""}>${state?.busy ? "Gemini räknar…" : "Räkna med Gemini"}</button>
+      ${state?.text ? status : `<p class="hint" role="status">${off ?? `${isTradera(r) ? "Annonsens bilder skickas, högst tio" : "Annonsens omslagsbild skickas"}, till Google.`}</p>`}</div>`;
+  }
+  const c = g.mine ?? g.counts;
+  const e = r.gate?.estimate;
+  return `<div class="sc-gemini"><p><b>${g.mine ? "Dina antal" : "Gemini"}:</b> ${esc(allCounts(c))}</p>
+    ${g.mine ? `<p class="muted">Gemini sa: ${esc(allCounts(g.counts))}.</p>` : `<p>Säkerhet: ${LEVEL_TEXT[g.level] ?? "saknas"}${g.warnings.length ? `. <span class="muted">${esc(g.warnings.join(" "))}</span>` : ""}</p>`}
+    <details class="sc-calc sc-gcalc" ${openCalc.has(r.key) ? "open" : ""}><summary>${e?.status === "klar" ? `<b class="sc-profit ${e.profit_ore > 0 ? "plus" : "minus"}">${e.profit_ore > 0 ? "+" : ""}${ore(e.profit_ore)}</b> ROI ${String(e.roi_percent).replace("-", "−")} %${e.preliminary ? ` <span class="muted">vid nuvarande bud</span>` : ""}` : "Rätta antalen"}</summary>
+      ${e?.status === "klar" ? calcRows(e) : ""}
+      ${g.notes.length ? `<ul class="sc-trial">${g.notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+      <form class="sc-gfix" novalidate><p><b>Rätt antal</b> <span class="muted">Sparas som facit.${isTradera(r) ? " Annonser från Tradera räknas inte i träffsäkerheten." : ""}</span></p>
+        <div class="sc-fix-grid">${GEMINI_FIELDS.map(([k, t]) => `<label class="field"><span>${t}</span><input type="number" name="${k}" min="0" max="500" step="1" inputmode="numeric" value="${Number(c[k]) || 0}"></label>`).join("")}</div>
+        <div class="sc-labels"><button type="submit" class="chip">${g.mine ? "Spara nya antal" : "Antalen stämmer"}</button>${g.mine || off || state?.busy ? "" : `<button type="button" class="link" data-gemini-again>Räkna igen</button>`}</div></form>
+      <p class="muted">${esc(`${g.images} ${g.images === 1 ? "bild" : "bilder"} · ${costText(g)} · ${g.model_version ?? g.model} · ${clockText(g.at)}`)}</p></details>
+    ${state?.text ? status : ""}</div>`;
+}
+
+const repaint = (key) => {
+  const r = rows.find((x) => x.key === key);
+  const el = document.querySelector(`#sc-list [data-key="${key}"]`);
+  if (!r || !el) return;
+  el.outerHTML = rowHtml(r);
+  observe();
+  showModels();
+};
+const refreshCard = async (key) => {
+  const { row } = await d.api({ op: "scout_card", v: 2, key });
+  rows = rows.map((x) => (x.key === key ? withKey({ ...row, gate: x.gate ? row.gate : undefined }) : x));
+};
+
+// Ett tryck, en annons. Finns svaret redan visas det utan nytt anrop; det avgör servern.
+async function countWithGemini(key, fresh = false) {
+  if (counting.get(key)?.busy) return;
+  counting.set(key, { busy: true, text: "Hämtar bilderna och räknar. Det tar oftast några sekunder." });
+  repaint(key);
+  try {
+    const id = newId();
+    await orLater(d.api({ op: "ad_gemini", id, key, fresh }), () => d.api({ op: "quick_status", id, engine: "gemini" }));
+    await refreshCard(key);
+    counting.delete(key);
+    openCalc.add(key);
+  } catch (err) {
+    counting.set(key, { busy: false, text: err.message });
+  }
+  repaint(key);
+}
+
+async function saveFacit(key, form) {
+  const r = rows.find((x) => x.key === key);
+  const button = form.querySelector("[type=submit]");
+  button.disabled = true;
+  try {
+    const counts = Object.fromEntries(GEMINI_FIELDS.map(([k]) => [k, form.elements[k].value.trim() === "" ? null : Number(form.elements[k].value)]));
+    const title = isTradera(r) ? `Tradera ${r.id}` : r.title;
+    await d.api({ op: "quick_save", id: r.gemini.id, title, input: r.gemini.input, counts, checked: true });
+    await refreshCard(key);
+    counting.set(key, { text: "Sparat." });
+  } catch (err) {
+    counting.set(key, { text: `Antalen sparades inte: ${err.message}` });
+    button.disabled = false;
+  }
+  repaint(key);
+}
+
+function drawPrios() {
+  $("sc-prio").hidden = !prios;
+  if (!prios) return;
+  const all = prios.A + prios.B + prios.C;
+  $("sc-prio").innerHTML = [[null, `Alla ${all}`], ...["A", "B", "C"].map((p) => [p, `${p} ${prios[p]}`])].map(([p, t]) => `<button type="button" class="chip${prio === p ? " on" : ""}" data-prio="${p ?? ""}" aria-pressed="${prio === p}"${p ? ` title="${PRIO_TEXT[p]}"` : ""}>${t}</button>`).join("");
 }
 
 // Din köpbedömning till dagens pris. Den påverkar inte kalkylen, den mäter vad systemet missar.
@@ -261,7 +360,7 @@ function externalHtml(r) {
       <p class="sc-title sc-ext-title">${r.title ? esc(r.title_sv ?? r.title) : `<span class="muted">Rubriken är borttagen efter lång tid.</span>`}${originalText(r)}</p>
     </div>
     <p class="sc-price"><b>${esc(r.price_text)}</b>${r.cost_text ? ` <span class="muted">${esc(r.cost_text)}</span>` : ""}</p>
-    ${calcHtml(r)}${buyHtml(r)}
+    ${gateHtml(r)}${geminiHtml(r)}${calcHtml(r)}${buyHtml(r)}
     ${modelBox(r.title)}
     <p class="sc-open"><a href="${esc(r.url)}" target="_blank" rel="noopener">Öppna på ${esc(r.source_name)}</a></p>
     ${r.label ? "" : labelButtons(EXTERNAL_LABELS)}
@@ -277,11 +376,33 @@ function externalHtml(r) {
 
 function paintImage(key) {
   const r = rows.find((x) => x.key === key);
+  const tile = document.querySelector(`#sc-list .sc-tile[data-key="${key}"]`);
+  if (tile) tile.outerHTML = tileHtml(r);
   const el = document.querySelector(`#sc-list .sc-row[data-key="${key}"] :is(.sc-ext-img, .sc-noimg)`);
   if (r && el) el.outerHTML = externalImage(r);
 }
 
+// ---------- Galleriet ----------
+// Prio C i Partier: tre bilder per rad. Ett tryck på bilden fäller ut hela kortet på samma plats.
+const inGallery = (r) => filter === "partier" && r.gate?.prio === "C";
+const KIND_TEXT = { bud: "bud", utrop: "utrop", fast: "Köp nu" };
+function tileHtml(r) {
+  const p = isTradera(r) ? (previews.get(r.id) ?? { wait: !capped }) : { title: r.title_sv ?? r.title, image: broken.has(r.key) ? null : r.image };
+  const name = isTradera(r) ? "Tradera" : r.source_name;
+  const price = isTradera(r) ? `${kr(r.price ?? r.buy_now)}${KIND_TEXT[r.price_kind] ? ` <span class="muted">${KIND_TEXT[r.price_kind]}</span>` : ""}` : esc(r.price_text);
+  return `<li class="sc-tile" data-key="${esc(r.key)}">
+    <button type="button" class="sc-thumb" data-open aria-expanded="false" aria-label="Visa mer om ${esc(p.title ?? `annonsen på ${name}`)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="muted">${p.wait ? "Hämtar…" : p.gone ? "Borttagen" : "Ingen bild"}</span>`}</button>
+    <p class="sc-tprice">${price}</p>
+    <a href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Öppna annonsen på ${esc(name)}">${esc(name)} ↗</a>
+  </li>`;
+}
+
 function rowHtml(r) {
+  if (!inGallery(r)) return cardHtml(r);
+  return opened.has(r.key) ? cardHtml(r).replace(/<\/li>\s*$/, `<button type="button" class="secondary sc-fold" data-fold>Visa som liten bild</button></li>`) : tileHtml(r);
+}
+
+function cardHtml(r) {
   if (!isTradera(r)) return externalHtml(r);
   return `<li class="sc-row" data-key="${esc(r.key)}">
     <div class="sc-top">
@@ -291,7 +412,7 @@ function rowHtml(r) {
     </div>
     <div class="sc-preview">${previewHtml(r)}</div>
     <p class="sc-price">${priceLine(r)}</p>
-    ${calcHtml(r)}${buyHtml(r)}
+    ${gateHtml(r)}${geminiHtml(r)}${calcHtml(r)}${buyHtml(r)}
     ${r.label ? "" : labelButtons(LABEL_TEXT)}
     ${verdict(r)}
   </li>`;
@@ -302,7 +423,9 @@ function render() {
   list.innerHTML = rows.map(rowHtml).join("");
   observe();
   showModels();
+  drawPrios();
   $("sc-empty").hidden = rows.length > 0;
+  $("sc-empty").textContent = filter === "partier" ? "Inga partier just nu. Resten finns under Små och bortsorterade." : filter === "relevanta" ? "Du har inte märkt någon annons som relevant än." : "Inget att visa här.";
   $("sc-more").hidden = !next;
   $("sc-count").textContent = total ? `Visar ${rows.length} av ${total}` : "";
   for (const b of document.querySelectorAll("#sc-filter .chip")) b.classList.toggle("on", b.dataset.filter === filter);
@@ -371,12 +494,14 @@ async function load(more = false) {
   }
   try {
     if (!more) await loadStatus();
-    const r = await d.api({ op: "scout_list", v: 2, source, filter, order, limit: PAGE, after: more ? next : null });
+    const r = await d.api({ op: "scout_list", v: 2, source, filter, order, ...(filter === "partier" && prio ? { prio } : {}), limit: PAGE, after: more ? next : null });
     if (version !== loadVersion) return; // ett nyare filter har valts under tiden
     const got = (r.rows ?? []).map(withKey);
     rows = more ? [...rows, ...got.filter((x) => !rows.some((y) => y.key === x.key))] : got;
     next = r.next ?? null;
     total = r.total ?? rows.length;
+    prios = r.prios ?? null;
+    gemini = r.gemini ?? null;
     render();
   } catch (err) {
     $("sc-msg").textContent = `Kunde inte hämta bevakningen: ${err.message}`;
@@ -479,7 +604,7 @@ async function setLabel(key, label) {
   $("sc-msg").textContent = "";
   try {
     const r = await d.api({ op: "scout_label", v: 2, key, label, ...(isTradera(old) ? { id: old.id } : {}) });
-    rows = rows.map((x) => (x.key === key ? { ...withKey(r.row), calc: x.calc } : x));
+    rows = rows.map((x) => (x.key === key ? { ...withKey(r.row), calc: x.calc, gate: x.gate, gemini: x.gemini } : x));
     render();
     loadStatus().catch(() => {});
   } catch (err) {
@@ -522,6 +647,12 @@ export function setupScout({ api, openProduct, openQuick }) {
     filter = b.dataset.filter;
     load();
   });
+  $("sc-prio").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-prio]");
+    if (!b) return;
+    prio = b.dataset.prio || null;
+    load();
+  });
   $("sc-source").addEventListener("click", (e) => {
     const b = e.target.closest("[data-source]");
     if (!b) return;
@@ -551,11 +682,18 @@ export function setupScout({ api, openProduct, openQuick }) {
     saveRules(e.target);
   });
   $("sc-list").addEventListener("click", (e) => {
-    const li = e.target.closest(".sc-row");
+    const li = e.target.closest("[data-key]");
     if (!li) return;
     const { key } = li.dataset;
+    if (e.target.closest("[data-open], [data-fold]")) {
+      opened.has(key) ? opened.delete(key) : opened.add(key);
+      repaint(key);
+      return document.querySelector(`#sc-list [data-key="${key}"]`).scrollIntoView({ block: "nearest" });
+    }
     const model = e.target.closest("[data-product]");
     if (model) return openProduct(model.dataset.product);
+    if (e.target.closest("[data-gemini]")) return countWithGemini(key);
+    if (e.target.closest("[data-gemini-again]")) return confirm("Räkna annonsen en gång till? Det blir ett nytt betalt anrop, och det nya svaret ersätter det gamla på kortet.") && countWithGemini(key, true);
     const lb = e.target.closest("[data-label]");
     if (lb) return setLabel(key, lb.dataset.label);
     const buy = e.target.closest("[data-want]");
@@ -577,12 +715,17 @@ export function setupScout({ api, openProduct, openQuick }) {
     e.target.open ? openCalc.add(key) : openCalc.delete(key);
   }, true);
   $("sc-list").addEventListener("input", (e) => {
-    const form = e.target.closest(".sc-fix");
+    const form = e.target.closest(".sc-fix, .sc-gfix");
     if (!form) return;
-    const same = FIELDS.every(([k]) => form.elements[k].value === form.elements[k].defaultValue);
+    const same = [...form.querySelectorAll("input")].every(({ name: k }) => form.elements[k].value === form.elements[k].defaultValue);
     form.querySelector("[type=submit]").textContent = same ? "Antalen stämmer" : "Spara rättelse";
   });
   $("sc-list").addEventListener("submit", (e) => {
+    const facit = e.target.closest(".sc-gfix");
+    if (facit) {
+      e.preventDefault();
+      return saveFacit(facit.closest(".sc-row").dataset.key, facit);
+    }
     const form = e.target.closest(".sc-fix");
     if (!form) return;
     e.preventDefault();
@@ -591,8 +734,9 @@ export function setupScout({ api, openProduct, openQuick }) {
   });
   // Bildfel bubblar inte, därför fångas de på vägen ner.
   $("sc-list").addEventListener("error", (e) => {
-    const key = e.target.closest?.(".sc-ext-img") && e.target.closest(".sc-row")?.dataset.key;
-    if (!key) return;
+    const key = e.target.closest?.(".sc-ext-img, .sc-thumb") && e.target.closest("[data-key]")?.dataset.key;
+    if (!key || broken.has(key)) return;
+    if (key.startsWith("tradera:")) return e.target.remove();
     broken.add(key);
     paintImage(key);
   }, true);

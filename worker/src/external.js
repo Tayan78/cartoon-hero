@@ -34,6 +34,7 @@ export async function setSource(env, { source, mode, alerts }) {
 // ---------- Rader ----------
 const OWN = ["key", "source", "external_id", "first_seen", "changed_at", "origin", "tier", "title", "label", "labeled_at"];
 const toRow = (r) => ({ ...JSON.parse(r.data), key: `${r.source}:${r.external_id}`, source: r.source, external_id: r.external_id, first_seen: r.first_seen, changed_at: r.changed_at, origin: r.origin, tier: r.tier, title: r.title, label: r.label, labeled_at: r.labeled_at });
+export const cardOf = (r) => cardView(toRow(r));
 const toDb = (r) => ({ source: r.source, external_id: r.external_id, first_seen: r.first_seen, changed_at: r.changed_at, origin: r.origin, tier: r.tier, title: r.title, data: JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => !OWN.includes(k)))) });
 
 const j = (k) => `json_extract(value, '$.${k}')`;

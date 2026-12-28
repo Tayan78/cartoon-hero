@@ -1,8 +1,10 @@
 import { PRICE_MEANING, SCOUT_VERSION, classify, priceInfo } from "../../lib/lotscout.js";
-import { externalAdd, externalLabel, externalPage, externalStatus, setSource } from "./external.js";
+import { cardOf, externalAdd, externalLabel, externalPage, externalStatus, setSource } from "./external.js";
 import { SOURCES } from "../../lib/external/contract.js";
 import { SCOUT_DAILY_MAX } from "./limits.js";
-import { analysis, calcFor } from "./analysis.js";
+import { analysis, calcFor, settingsOf } from "./analysis.js";
+import { geminiStatus } from "./gemini.js";
+import { adLots, gated, judgeOne, lotView } from "./lots.js";
 import { quick } from "./quick.js";
 
 
@@ -144,8 +146,8 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 }
 
 // ---------- Data-API (/data/scout) ----------
-export const SCOUT_OPS = ["scout_status", "scout_list", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts", "analysis_correct", "analysis_eval", "analysis_interest", "analysis_notify", "quick_open", "quick_start", "quick_image", "quick_status", "quick_save", "quick_photo", "quick_photos", "quick_buy", "quick_get", "quick_list", "quick_delete"];
-export const GEMINI_OPS = ["quick_gemini_reserve", "quick_gemini_settle"]; // bara från lib/quickgemini.js
+export const SCOUT_OPS = ["scout_status", "scout_list", "scout_card", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts", "analysis_correct", "analysis_eval", "analysis_interest", "analysis_notify", "quick_open", "quick_start", "quick_image", "quick_status", "quick_save", "quick_photo", "quick_photos", "quick_buy", "quick_get", "quick_list", "quick_delete"];
+export const GEMINI_OPS = ["quick_gemini_ad", "quick_gemini_reserve", "quick_gemini_settle"]; // bara från lib/quickgemini.js
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
 // de nya namnen tas emot som alias.
@@ -222,11 +224,16 @@ async function scoutV2(env, body, op, now) {
   }
   if (op === "scout_add") return externalAdd(env, body, now);
   if (op === "scout_source") return setSource(env, body);
+  if (op === "scout_card") {
+    const r = await judgeOne(env.DB, body.key, { values: (await settingsOf(env.DB)).values, now });
+    return { row: lotRow(r, await extras(env, [r.key], now)) };
+  }
   if (op !== "scout_list") return scout(env, rest, now);
 
   const want = ["tradera", ...EXTERNAL].includes(body.source) ? [body.source] : ["tradera", ...EXTERNAL];
   const limit = Math.min(Math.max(Number(body.limit) || 60, 1), 200);
   const oldest = body.order === "oldest";
+  if (["partier", "sma", "relevanta"].includes(body.filter)) return lotsPage(env, body, { want, limit, oldest }, now);
   const a = body.after && typeof body.after === "object" ? { first_seen: String(body.after.first_seen ?? ""), source: String(body.after.source ?? "tradera"), id: String(body.after.id ?? "0") } : null;
   const sources = want.filter((s) => s !== "tradera");
   const none = { rows: [], total: 0 };
@@ -242,10 +249,36 @@ async function scoutV2(env, body, op, now) {
   const rows = all.slice(0, limit);
   const last = rows.at(-1);
   // Går kalkylen inte att läsa visas annonserna ändå.
-  const calc = await calcFor(env, rows.map((r) => r.key), now).catch((err) => (console.error("kalkylen", String(err?.message ?? err)), {}));
+  const more = await extras(env, rows.map((r) => r.key), now);
   return {
-    enabled: scoutEnabled(env), order: oldest ? "oldest" : "newest", total: t.total + e.total, rows: rows.map((r) => ({ ...r, calc: calc[r.key] ?? null })), external_error,
+    enabled: scoutEnabled(env), order: oldest ? "oldest" : "newest", total: t.total + e.total, rows: rows.map((r) => ({ ...r, ...more.of(r.key) })), gemini: more.gemini, external_error,
     next: all.length > limit && last ? { first_seen: last.first_seen, source: last.source, id: id(last) } : null,
+  };
+}
+
+// Kalkylen, Geminis svar och om Gemini får användas. Går något inte att läsa visas annonserna ändå.
+async function extras(env, keys, now) {
+  const soft = (p, name, or) => p.catch((err) => (console.error(name, String(err?.message ?? err)), or));
+  const [calc, lots, gemini] = await Promise.all([soft(calcFor(env, keys, now), "kalkylen", {}), soft(adLots(env.DB, keys), "gemini", new Map()), soft(geminiStatus(env.DB, now), "gemini", null)]);
+  return { gemini: gemini && { enabled: gemini.enabled, full: gemini.full, sources: gemini.sources }, of: (key) => ({ calc: calc[key] ?? null, gemini: lotView(lots.get(key)) }) };
+}
+
+const lotRow = (r, more) => ({ ...(r.source === "tradera" ? withKey(reviewRow(r.raw)) : cardOf(r.raw)), ...more.of(r.key), gate: r.gate });
+
+// Partier, Små och bortsorterade och Relevanta. Här visas skälen direkt, så märkningen är inte längre blind i de vyerna.
+async function lotsPage(env, body, { want, limit, oldest }, now) {
+  const { values } = await settingsOf(env.DB);
+  const prio = ["A", "B", "C"].includes(body.prio) ? body.prio : null;
+  const { rows: all, counts, order } = await gated(env.DB, { sources: want, filter: body.filter, prio, oldest, values, now });
+  const a = body.after && typeof body.after === "object" ? { first_seen: String(body.after.first_seen ?? ""), key: String(body.after.key ?? ""), gate: { prio: body.after.prio ?? null } } : null;
+  const left = a ? all.filter((r) => order(r, a) > 0) : all;
+  const page = left.slice(0, limit);
+  const last = page.at(-1);
+  const more = await extras(env, page.map((r) => r.key), now);
+  return {
+    enabled: scoutEnabled(env), order: oldest ? "oldest" : "newest", total: all.length, prios: body.filter === "partier" ? counts : null, gemini: more.gemini, external_error: null,
+    rows: page.map((r) => lotRow(r, more)),
+    next: left.length > limit && last ? { prio: last.gate.prio, first_seen: last.first_seen, key: last.key } : null,
   };
 }
 
@@ -283,7 +316,7 @@ export async function scout(env, body = {}, now = Date.now()) {
     return { enabled, hits: r.hits ?? 0, a: r.a ?? 0, b: r.b ?? 0, to_review: r.to_review ?? 0, since: r.since ?? null, last: r.last ?? null };
   }
 
-  if (op === "scout_add" || op === "scout_source") throw new Error("Uppdatera appen först");
+  if (op === "scout_add" || op === "scout_source" || op === "scout_card") throw new Error("Uppdatera appen först");
 
   if (op === "scout_list") {
     // Behåll alla tidigare märkningar, även utanför den nya kön.

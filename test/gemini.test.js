@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeD1 } from "./helpers/fake-d1.js";
-import { MODEL, MONTHLY_CAP_UKR, SCHEMA, costOf, mayAnalyse, readAnswer, requestFor, reserveFor } from "../lib/lotgemini.js";
+import { MODEL, DEFAULT_CAP_UKR, SCHEMA, costOf, mayAnalyse, readAnswer, requestFor, reserveFor } from "../lib/lotgemini.js";
 import { PROMPT } from "../lib/geminiprompt.js";
 import { mayNotify } from "../lib/lotvalue.js";
 import { quickGemini } from "../lib/quickgemini.js";
@@ -79,7 +79,7 @@ test("Tradera skickas aldrig, och en okänd källa kräver din bekräftelse", as
   assert.deepEqual([w.sent.length, runs(w).length], [0, 0]);
   await w.ask({ input: { platform: "annat" }, confirm: true });
   assert.equal(w.sent.length, 1);
-  mayAnalyse({ platform: "blocket", url: "https://www.blocket.se/tradera.com" });
+  assert.equal(mayAnalyse({ platform: "blocket", url: "https://www.blocket.se/tradera.com" }, false, { blocket: true }), "blocket");
 });
 
 test("Ogiltiga svar blir fel, aldrig noll figurer", async () => {
@@ -124,7 +124,7 @@ test("Fel från Google: ingen reservmodell, inget nytt försök, och okänd kost
 test("Taket på 50 kr håller, även när många anrop startar samtidigt", async () => {
   const w = await world();
   const cost = reserveFor(2);
-  w.env.DB.sqlite.prepare("INSERT INTO gemini_runs (id, created_at, month, status, cache_key, mode, images, model, prompt_version, schema_version, reserved_ukr, cost_ukr) VALUES ('x', '2026-12-01', '2026-12', 'klar', '', 'samma', 1, '', 1, 1, 0, ?)").run(MONTHLY_CAP_UKR - 3 * cost);
+  w.env.DB.sqlite.prepare("INSERT INTO gemini_runs (id, created_at, month, status, cache_key, mode, images, model, prompt_version, schema_version, reserved_ukr, cost_ukr) VALUES ('x', '2026-12-01', '2026-12', 'klar', '', 'samma', 1, '', 1, 1, 0, ?)").run(DEFAULT_CAP_UKR - 3 * cost);
   let open;
   const gate = new Promise((ok) => (open = ok));
   w.google = async () => (await gate, reply());
@@ -132,11 +132,11 @@ test("Taket på 50 kr håller, även när många anrop startar samtidigt", async
   const done = Promise.allSettled(all);
   await new Promise((ok) => setTimeout(ok, 100));
   assert.equal(w.sent.length, 3);
-  assert.equal((await w.api("open")).gemini.spent_ukr, MONTHLY_CAP_UKR);
+  assert.equal((await w.api("open")).gemini.spent_ukr, DEFAULT_CAP_UKR);
   open();
   const failed = (await done).filter((r) => r.status === "rejected");
   assert.deepEqual([failed.length, failed.every((r) => /kostnadstak/.test(r.reason.message))], [7, true]);
-  assert.equal((await w.api("open")).gemini.spent_ukr, MONTHLY_CAP_UKR - 3 * cost + 3 * COST); // verklig kostnad ersätter reservationen
+  assert.equal((await w.api("open")).gemini.spent_ukr, DEFAULT_CAP_UKR - 3 * cost + 3 * COST); // verklig kostnad ersätter reservationen
   w.t = Date.parse("2027-01-01T00:00:01Z");
   assert.equal((await w.api("open")).gemini.spent_ukr, 0);
   await w.ask({ images: [jpeg("ny")] });
