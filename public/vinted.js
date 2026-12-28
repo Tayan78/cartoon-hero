@@ -6,8 +6,11 @@
 // - Spara bilder skriver varans bilder till en vald rotmapp (File System Access API):
 //   <rotmapp>\S00342\01.jpg, 02.jpg … Huvudbilden är alltid 01. Saknas stödet blir det
 //   en ZIP per vara eller enskilda bilder. Inga publika länkar skapas.
+// - Förbered bilder sparar hela köns bilder i en gemensam undermapp med lager-ID i namnet
+//   (vinted-prep.js). Vad som är förberett gäller den här datorn och sparas i IndexedDB.
 // - Kopiering och bildhämtning ändrar ingen status. "Publicerad – nästa" registrerar
 //   annonsen en gång och går vidare först efter lyckat svar.
+import { SHARED_DIR, filesPresent, folderSink, isPrepared, paceText, pickLine, planPrep, runPrep, zipSink } from "./vinted-prep.js";
 import { VINTED_TITLE_MAX, priceText, vintedTitle } from "./vinted-ref.js";
 
 const $ = (id) => document.getElementById(id);
@@ -34,7 +37,14 @@ let cur = null; // aktuell vara
 let showQueue = false;
 let saveTimer = null;
 let saving = null;
-let confirming = false;
+let confirming = false; // en statusändring pågår: inget annat får byta vara
+let everything = []; // hela kön i alla lådor
+let prep = {}; // ad_id → { sig, item_id, files | zip }
+let prepAll = false; // hela kön i stället för vald låda
+let prepRun = null; // { stop } medan en körning pågår
+let prepFailed = [];
+let shownAt = 0;
+const paces = [];
 const openedHere = new Set(); // varor öppnade i den här sessionen (för "Redan publicerad?")
 
 // ---------- rotmappen (handtaget sparas i IndexedDB, sökvägen i localStorage) ----------
@@ -59,6 +69,8 @@ function idb(mode, fn) {
 }
 const getRoot = () => idb("readonly", (s) => s.get("root")).catch(() => null);
 const setRoot = (h) => idb("readwrite", (s) => s.put(h, "root")).catch(() => {});
+const loadPrep = () => idb("readonly", (s) => s.get("prep")).then((v) => (prep = v ?? {})).catch(() => {});
+const storePrep = () => idb("readwrite", (s) => s.put(prep, "prep")).catch(() => {});
 const canPickDir = () => typeof window.showDirectoryPicker === "function" && window.isSecureContext;
 
 async function permitted(handle, ask) {
@@ -68,10 +80,20 @@ async function permitted(handle, ask) {
   return ask && (await handle.requestPermission(opts)) === "granted";
 }
 
+function showRoot(h) {
+  $("vt-root-name").textContent = h.name;
+  $("vt-root-name").dataset.name = h.name;
+}
 async function pickRoot() {
   const h = await window.showDirectoryPicker({ id: "vinted", mode: "readwrite", startIn: "documents" });
+  const old = await getRoot();
+  // I en annan mapp finns inga förberedda bilder.
+  if (!(await old?.isSameEntry?.(h).catch(() => false))) {
+    prep = {};
+    await storePrep();
+  }
   await setRoot(h);
-  $("vt-root-name").textContent = h.name;
+  showRoot(h);
   return h;
 }
 
@@ -189,6 +211,187 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
+// ---------- förbered bilder för hela kön ----------
+const scopeItems = () => (prepAll ? everything : (q?.items ?? []));
+const isReady = (it) => isPrepared(prep[it.ad_id], it);
+const sharedPath = () => {
+  const root = String(ls.get("vinted_root_path", "") ?? "").replace(/[\\/]+$/, "");
+  return root ? `${root}\\${SHARED_DIR}` : "";
+};
+const remember = (it, rec) => ((prep[it.ad_id] = rec), storePrep());
+const forget = (it) => (delete prep[it.ad_id], storePrep());
+const prepFetch = async (it, n) => {
+  const r = await d.api({ op: "vq_image", ad_id: it.ad_id, n });
+  return asJpeg(b64bytes(r.data), r.type);
+};
+const latestSig = async (it) => (await d.api({ op: "vq_item", ad_id: it.ad_id })).item?.images_sig;
+
+function renderPrep() {
+  const box = $("vt-prep");
+  box.hidden = !everything.length;
+  if (box.hidden) return;
+  const loc = ls.get("vinted_box", "");
+  if (!loc) prepAll = false;
+  const mine = planPrep(q.items, everything);
+  const all = planPrep(everything, everything);
+  $("vt-prep-scope").hidden = !loc;
+  $("vt-prep-scope").innerHTML = loc
+    ? [[false, loc === "-" ? "Utan låda" : `Låda ${loc}`, mine], [true, "Hela kön", all]].map(([v, t, p]) => `<button type="button" class="chip${prepAll === v ? " on" : ""}" aria-pressed="${prepAll === v}" data-scope="${v ? 1 : 0}">${esc(t)} (${p.ready.length})</button>`).join("")
+    : "";
+  const plan = prepAll ? all : mine;
+  const left = plan.ready.filter((i) => !isReady(i));
+  const pics = (n) => `${n} ${n === 1 ? "bild" : "bilder"}`;
+  const ads = (n) => `${n} ${n === 1 ? "annons" : "annonser"}`;
+  // Allt klart: kortet krymper till en rad, så att annonsen får plats.
+  box.classList.toggle("done", Boolean(plan.ready.length) && !left.length && !prepRun);
+  $("vt-prep-count").textContent = `${ads(plan.ready.length)} · ${pics(plan.images)} · ${plan.ready.length - left.length} förberedda`;
+  const go = $("vt-prep-go");
+  go.hidden = Boolean(prepRun) || !left.length;
+  go.textContent = prepFailed.some((f) => left.some((i) => i.ad_id === f.ad_id)) ? `Försök igen (${ads(left.length)})` : `Förbered bilder (${ads(left.length)}, ${pics(left.reduce((s, i) => s + i.images.length, 0))})`;
+  $("vt-prep-zip").hidden = Boolean(prepRun) || !left.length || canPickDir() && !box.dataset.denied;
+  if (!canPickDir()) go.hidden = true;
+  $("vt-prep-stop").hidden = !prepRun;
+  $("vt-prep-bar").hidden = !prepRun;
+  const li = (t) => `<li>${t}</li>`;
+  const failed = prepFailed.filter((f) => left.some((i) => i.ad_id === f.ad_id));
+  $("vt-prep-issues").innerHTML = `${failed.length ? `<p class="small bad">Misslyckades:</p><ul class="small">${failed.map((f) => li(`${esc(f.item_id)}: ${esc(f.error)}`)).join("")}</ul>` : ""}
+    ${plan.issues.length ? `<details class="vt-more small"><summary class="warn">${ads(plan.issues.length)} behöver rättas</summary><ul>${plan.issues.map((i) => li(`<button type="button" class="link" data-fix="${esc(i.ad_id)}">${esc(i.item_id ?? "Utan lager-ID")}</button> ${esc(i.title)}: ${esc(i.why)}`)).join("")}</ul></details>` : ""}`;
+  const root = $("vt-root-name").dataset.name;
+  const p = sharedPath();
+  $("vt-prep-dir").innerHTML = root ? `Öppna i Vinteds filväljare: <b>${esc(p || `${root}\\${SHARED_DIR}`)}</b>${p ? ` <button type="button" class="link" data-copy="shared">Kopiera</button>` : ""} <button type="button" class="link" data-act="pick-root">Byt mapp</button>` : "";
+}
+
+// Den gemensamma undermappen. ask = får visa webbläsarens frågor.
+async function sharedDir(ask) {
+  let root = await getRoot();
+  if (!(await permitted(root, ask))) {
+    if (!ask) return null;
+    root = await pickRoot();
+    if (!(await permitted(root, true))) throw Object.assign(new Error("nekad"), { name: "NotAllowedError" });
+  }
+  return root.getDirectoryHandle(SHARED_DIR, { create: true });
+}
+
+async function prepare(items, { zip = false } = {}) {
+  if (prepRun || !items.length) return;
+  const msg = $("vt-prep-msg");
+  const run = (prepRun = { stop: false });
+  const t0 = Date.now();
+  try {
+    let sink;
+    if (zip) {
+      let part = 0;
+      sink = zipSink({ forget, remember, save: async (files) => download(await makeZip(files), `${SHARED_DIR}${++part > 1 ? `-${part}` : ""}.zip`) });
+    } else {
+      try {
+        sink = folderSink(await sharedDir(true), { forget, remember });
+      } catch (err) {
+        $("vt-prep").dataset.denied = "1";
+        msg.textContent = `${err.name === "AbortError" ? "Ingen mapp valdes" : err.name === "NotAllowedError" || err.name === "SecurityError" ? "Mappen kunde inte användas (behörighet nekades)" : `Mappen kunde inte användas: ${err.message}`}. Försök igen eller hämta en ZIP med samma filnamn.`;
+        return;
+      }
+      delete $("vt-prep").dataset.denied;
+    }
+    const total = items.reduce((s, i) => s + i.images.length, 0);
+    prepFailed = [];
+    renderPrep();
+    $("vt-prep-bar").max = total;
+    $("vt-prep-bar").value = 0;
+    const r = await runPrep(items, {
+      fetchImage: prepFetch,
+      latest: latestSig,
+      sink,
+      cancelled: () => run.stop,
+      onProgress: (p) => {
+        $("vt-prep-bar").value = p.images;
+        msg.textContent = `${p.done} av ${p.total} annonser klara · ${p.images} av ${total} bilder${p.failed ? ` · ${p.failed} misslyckades` : ""}`;
+      },
+    });
+    await sink.flush?.();
+    prepFailed = r.failed;
+    const s = Math.round((Date.now() - t0) / 1000);
+    msg.textContent =
+      `${r.cancelled ? "Avbrutet. " : r.failed.length ? "" : "✓ "}${r.done.length} av ${items.length} annonser ${zip ? "hämtade som ZIP" : "förberedda"} på ${s < 90 ? `${s} s` : `${Math.round(s / 60)} min`}.` +
+      (zip && r.done.length ? ` Packa upp ZIP-filen: högerklicka på den och välj Extrahera alla. Öppna sedan den uppackade mappen på Vinted.` : "");
+    // Bilder som ändrats under körningen: läs om kön så att nästa försök får rätt ordning.
+    if (r.failed.some((f) => /ändrades/.test(f.error))) await refreshItems();
+  } catch (err) {
+    msg.textContent = `⚠️ Förberedelsen avbröts: ${err.message}`;
+  } finally {
+    prepRun = null;
+    if (q) {
+      renderPrep();
+      renderQueue();
+      renderPick();
+    }
+  }
+}
+
+// Nya uppgifter om bilderna utan att röra det du skriver i utkastet.
+async function refreshItems() {
+  const fresh = new Map((await d.api({ op: "vq_list" })).items.map((i) => [i.ad_id, i]));
+  for (const it of new Set([...everything, ...(q?.items ?? [])])) {
+    const f = fresh.get(it.ad_id);
+    if (f) Object.assign(it, { images: f.images, images_sig: f.images_sig, images_saved: f.images_saved });
+  }
+  if (cur) renderImages();
+}
+
+function renderPick(note = "") {
+  const it = cur;
+  if (!it) return;
+  const n = it.images.length;
+  const bad = n ? planPrep([{ ...it, state: "redo" }], everything).issues[0]?.why : "saknar bilder";
+  const ok = !bad && isReady(it);
+  const btn = $("vt-pick");
+  delete btn.dataset.label;
+  clearTimeout(copyTimers.get(btn));
+  btn.classList.remove("ok");
+  btn.dataset.mode = ok ? "copy" : "prep";
+  btn.textContent = ok || bad ? `Kopiera bildval (${n})` : `Förbered ${n} ${n === 1 ? "bild" : "bilder"}`;
+  btn.disabled = Boolean(bad) || (!ok && Boolean(prepRun));
+  $("vt-pick-line").hidden = !ok;
+  $("vt-pick-line").value = ok ? pickLine(it) : "";
+  $("vt-img-state").innerHTML = ok ? `${prep[it.ad_id].zip ? "ZIP hämtad" : "✓ förberedda"}<span class="vt-wide"> · klistra in i Filnamn, Enter</span>` : "";
+  $("vt-pick-msg").textContent = note || (bad ? `Bilderna kan inte förberedas: ${bad}.` : ok ? (prep[it.ad_id].zip ? "Packa upp ZIP-filen först." : "") : "Bilderna är inte förberedda på den här datorn.");
+}
+
+// Filer som tagits bort ur mappen ska inte räknas som förberedda. Frågar aldrig om behörighet.
+async function verifyPrepared(it) {
+  const rec = prep[it.ad_id];
+  if (!isPrepared(rec, it) || rec.zip) return;
+  const dir = await sharedDir(false).catch(() => null);
+  if (!dir || (await filesPresent(dir, rec)) || prep[it.ad_id] !== rec) return;
+  await forget(it);
+  if (cur === it) renderPick("Filerna finns inte kvar i mappen. Förbered dem igen.");
+  renderPrep();
+}
+
+async function onPick() {
+  const it = cur;
+  const btn = $("vt-pick");
+  if (btn.dataset.mode === "prep") return prepare([it], { zip: !canPickDir() });
+  btn.disabled = true;
+  try {
+    // Bilderna kan ha ändrats på mobilen sedan kön lästes.
+    const sig = await latestSig(it);
+    if (cur !== it) return;
+    if (sig !== it.images_sig) {
+      await refreshItems();
+      renderPrep();
+      return renderPick("Bilderna har ändrats. Förbered dem igen innan du kopierar.");
+    }
+    await verifyPrepared(it);
+    if (cur !== it || !isReady(it)) return;
+  } catch (err) {
+    if (cur === it) $("vt-pick-msg").textContent = `⚠️ Kunde inte kontrollera bilderna: ${err.message}. Försök igen.`;
+    return;
+  } finally {
+    if (cur === it) btn.disabled = false;
+  }
+  return copy(btn, pickLine(it), $("vt-pick-line"));
+}
+
 async function saveImages() {
   const it = cur;
   if (!it?.images.length) return;
@@ -219,7 +422,6 @@ async function saveImages() {
     await d.api({ op: "vq_saved", ad_id: it.ad_id, sig: it.images_sig }).catch(() => {});
     it.images_saved = true;
     msg.textContent = `✓ ${n} av ${total} sparade i ${root.name}\\${folderOf(it)}`;
-    $("vt-img-state").textContent = "✓ sparade";
   } catch (err) {
     msg.innerHTML = `⚠️ Sparandet avbröts: ${esc(err.message)}. <button type="button" class="link" data-act="retry-imgs">Försök igen</button>`;
   } finally {
@@ -255,9 +457,12 @@ async function saveSingle(n) {
 function finalTitle() {
   return vintedTitle($("vt-title").value, cur?.item_id);
 }
+const copyTimers = new WeakMap();
 async function copy(btn, text, field) {
   const label = btn.dataset.label ?? btn.textContent;
   btn.dataset.label = label;
+  clearTimeout(copyTimers.get(btn)); // en äldre kopiering får inte släcka den här återkopplingen
+  let wait = 1600;
   try {
     if (!text) throw new Error("tomt");
     await navigator.clipboard.writeText(text);
@@ -267,16 +472,22 @@ async function copy(btn, text, field) {
     // Nekad åtkomst: markera texten så att Ctrl+C fungerar.
     field?.focus();
     field?.select?.();
+    if (!field && text) $("vt-img-msg").textContent = `Markera och kopiera själv: ${text}`;
+    wait = 6000;
     btn.textContent = text ? "Tryck Ctrl+C" : "Inget att kopiera";
   }
-  setTimeout(() => {
+  copyTimers.set(btn, setTimeout(() => {
+    if (btn.dataset.label !== label) return; // knappen gäller redan en annan vara
     btn.textContent = label;
     btn.classList.remove("ok");
-  }, 1600);
+  }, wait));
 }
 
 async function onCopy(btn) {
+  if (btn.dataset.copy === "shared") return copy(btn, sharedPath(), null);
+  const it = cur;
   await flushSave();
+  if (cur !== it) return;
   const kind = btn.dataset.copy;
   if (kind === "title") {
     const t = finalTitle();
@@ -309,16 +520,17 @@ function scheduleSave() {
 async function flushSave() {
   clearTimeout(saveTimer);
   saveTimer = null;
-  if (!cur || cur.state === "publicerad") return;
+  if (!cur || cur.state === "publicerad") return true;
   const body = { op: "vq_save", ad_id: cur.ad_id };
   if ($("vt-title").value !== cur.title) body.title = $("vt-title").value;
   if ($("vt-desc").value !== cur.description) body.description = $("vt-desc").value;
   if ($("vt-price").value !== "" && Number($("vt-price").value) !== Number(cur.price)) body.price = $("vt-price").value;
   if (Object.keys(body).length === 2) {
     $("vt-saved").textContent = "";
-    return;
+    return true;
   }
   const it = cur;
+  let ok = true;
   saving = d
     .api(body)
     .then((r) => {
@@ -326,9 +538,11 @@ async function flushSave() {
       if (cur === it) $("vt-saved").textContent = "✓ Sparat";
     })
     .catch((err) => {
+      ok = false;
       if (cur === it) $("vt-saved").textContent = `⚠️ Inte sparat: ${err.message}`;
     });
   await saving;
+  return ok;
 }
 
 // ---------- vyn ----------
@@ -357,7 +571,8 @@ function renderHead() {
   $("vt-box").innerHTML = [`<option value="">Alla lådor</option>`, ...q.boxes.map((b) => `<option value="${esc(b.location ?? "-")}">${b.location ? `Låda ${esc(b.location)}` : "Utan låda"} · ${b.left} kvar</option>`)].join("");
   $("vt-box").value = loc;
   $("vt-box-label").textContent = loc ? (loc === "-" ? "Utan låda" : `Låda ${loc}`) : "Vinted";
-  $("vt-progress").textContent = `· ${q.published} av ${q.total} publicerade · ${q.items.length} kvar${q.skipped ? ` (${q.skipped} överhoppade)` : ""}`;
+  const pos = cur ? q.items.indexOf(cur) + 1 : 0;
+  $("vt-progress").textContent = `${pos ? `· Annons ${pos} av ${q.items.length} ` : ""}· ${q.published} av ${q.total} publicerade · ${q.items.length} kvar${q.skipped ? ` (${q.skipped} överhoppade)` : ""}`;
   const n = q.items.length;
   const gn = document.getElementById("g-n-vinted");
   if (gn) gn.textContent = n ? `(${n})` : "";
@@ -372,7 +587,7 @@ function renderQueue() {
     const fl = flagsOf(it);
     return `<li><button type="button" class="vt-qrow${cur?.ad_id === it.ad_id ? " on" : ""}" data-open="${esc(it.ad_id)}">
       <span class="vt-qthumb">${it.images[0] ? `<img src="${esc(it.images[0].url)}" alt="" loading="lazy">` : "📷"}</span>
-      <span><b>${esc(it.item_id ?? "utan lager-ID")}</b> ${esc(it.title || "(ingen rubrik än)")}<br><span class="muted small">${[it.location ? `Låda ${esc(it.location)}` : "", STATE_TEXT[it.state] ?? "", `${it.images.length} ${it.images.length === 1 ? "bild" : "bilder"}`].filter(Boolean).join(" · ")}</span>
+      <span><b>${esc(it.item_id ?? "utan lager-ID")}</b> ${esc(it.title || "(ingen rubrik än)")}<br><span class="muted small">${[it.location ? `Låda ${esc(it.location)}` : "", STATE_TEXT[it.state] ?? "", `${it.images.length} ${it.images.length === 1 ? "bild" : "bilder"}`, it.images.length ? (isReady(it) ? "✓ förberedda" : "ej förberedda") : ""].filter(Boolean).join(" · ")}</span>
       ${fl.length ? `<br>${fl.map(([c, t]) => `<span class="${c} small">${esc(t)}</span>`).join(" · ")}` : ""}</span></button></li>`;
   };
   const ready = q.items.filter((i) => i.state === "redo");
@@ -380,6 +595,21 @@ function renderQueue() {
   box.innerHTML = `${ready.length ? `<ol class="vt-qlist">${ready.map(row).join("")}</ol>` : `<p class="muted small">Inga varor redo.</p>`}
     ${skipped.length ? `<p class="small"><b>Överhoppade</b></p><ol class="vt-qlist">${skipped.map(row).join("")}</ol>` : ""}
     ${q.recent.length ? `<p class="small"><b>Senast publicerade</b></p><ul class="vt-qlist">${q.recent.slice(0, 5).map((r) => `<li class="small">${esc(r.published_title)} · ${r.published_price} kr${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">annons</a>` : ""}</li>`).join("")}</ul>` : ""}`;
+}
+
+// Bilder i rätt ordning: huvudbilden först, numrerade.
+function renderImages() {
+  const it = cur;
+  $("vt-img-count").textContent = `· ${it.images.length}`;
+  $("vt-main").innerHTML = it.images[0] ? `<img src="${esc(it.images[0].url)}" alt="Omslagsbild"><figcaption class="small muted">Omslag (01)</figcaption>` : `<p class="muted">Inga bilder</p>`;
+  $("vt-thumbs").innerHTML = it.images.map((img) => `<span class="vt-thumb"><img src="${esc(img.url)}" alt="" loading="lazy"><i>${img.n + 1}</i></span>`).join("");
+  $("vt-save-imgs").textContent = `Spara ${it.images.length} ${it.images.length === 1 ? "bild" : "bilder"} i egen mapp`;
+  $("vt-save-imgs").disabled = !it.images.length;
+  $("vt-zip").disabled = !it.images.length;
+  $("vt-copy-path").hidden = !ls.get("vinted_root_path", "");
+  $("vt-img-msg").textContent = it.images_saved ? "Sparade i egen mapp tidigare." : "";
+  $("vt-singles").innerHTML = it.images.length ? `<p class="small">Enskilda bilder: ${it.images.map((img) => `<button type="button" class="link" data-single="${img.n}">${fileName(img.n)}</button>`).join(" ")}</p>` : "";
+  renderPick();
 }
 
 function renderItem() {
@@ -397,17 +627,7 @@ function renderItem() {
   }
   const fl = flagsOf(it);
   $("vt-flags").innerHTML = `${it.state === "överhoppad" ? `<p class="vt-flag warn">Överhoppad tidigare</p>` : ""}${fl.map(([c, t]) => `<p class="vt-flag ${c}">${esc(t)}</p>`).join("")}`;
-  // Bilder i rätt ordning: huvudbilden först, numrerade.
-  $("vt-img-count").textContent = `· ${it.images.length}`;
-  $("vt-img-state").textContent = it.images_saved ? "✓ sparade" : "";
-  $("vt-main").innerHTML = it.images[0] ? `<img src="${esc(it.images[0].url)}" alt="Huvudbild">` : `<p class="muted">Inga bilder</p>`;
-  $("vt-thumbs").innerHTML = it.images.map((img) => `<span class="vt-thumb"><img src="${esc(img.url)}" alt="" loading="lazy"><i>${img.n + 1}</i></span>`).join("");
-  $("vt-save-imgs").textContent = `Spara ${it.images.length} ${it.images.length === 1 ? "bild" : "bilder"}`;
-  $("vt-save-imgs").disabled = !it.images.length;
-  $("vt-zip").disabled = !it.images.length;
-  $("vt-copy-path").hidden = !ls.get("vinted_root_path", "");
-  $("vt-img-msg").textContent = "";
-  $("vt-singles").innerHTML = it.images.length ? `<p class="small">Enskilda bilder: ${it.images.map((img) => `<button type="button" class="link" data-single="${img.n}">${fileName(img.n)}</button>`).join(" ")}</p>` : "";
+  renderImages();
   $("vt-title").value = it.title;
   $("vt-product").hidden = !modelOf(it);
   $("vt-desc").value = it.description;
@@ -438,19 +658,24 @@ function renderItem() {
   const stop = it.blocked || it.other_vinted.length || !it.item_id;
   $("vt-confirm").disabled = Boolean(stop);
   $("vt-resume-confirm").disabled = Boolean(stop);
+  $("vt-prev").disabled = q.items.indexOf(it) <= 0;
 }
 
 function render() {
   renderHead();
+  renderPrep();
   renderQueue();
   renderItem();
 }
 
 async function select(it) {
-  await flushSave();
+  // Går ändringarna inte att spara stannar du kvar, så att de inte tappas.
+  if (!(await flushSave())) return ($("vt-msg").textContent = "⚠️ Ändringarna är inte sparade. Försök igen innan du byter vara.");
   cur = it;
   render();
+  shownAt = Date.now();
   if (it) {
+    verifyPrepared(it);
     d.api({ op: "vq_open", ad_id: it.ad_id }).catch(() => {});
     // Ny vara: bannern "Redan publicerad?" gäller bara varor öppnade i en tidigare session.
     setTimeout(() => openedHere.add(it.ad_id), 0);
@@ -460,7 +685,9 @@ async function select(it) {
 async function load(prefer) {
   const loc = ls.get("vinted_box", "");
   try {
+    const all = loc ? d.api({ op: "vq_list" }) : null;
     q = await d.api({ op: "vq_list", ...(loc && loc !== "-" ? { location: loc } : {}) });
+    everything = all ? (await all).items : q.items;
   } catch (err) {
     $("vt-off").hidden = false;
     $("vt-off").innerHTML = `<p>⚠️ ${esc(err.message)}</p>`;
@@ -482,6 +709,7 @@ async function confirmCurrent() {
   const price = priceText($("vt-price").value);
   if (!price) return ($("vt-msg").textContent = "⚠️ Ange priset");
   confirming = true;
+  const spent = Date.now() - shownAt;
   const btn = $("vt-confirm");
   btn.disabled = true;
   $("vt-resume-confirm").disabled = true;
@@ -496,6 +724,8 @@ async function confirmCurrent() {
       return;
     }
     const next = q.items[q.items.indexOf(it) + 1]?.ad_id;
+    if (!r.repeated) paces.push(spent);
+    forget(it); // bilderna behövs inte mer; filerna ligger kvar i mappen
     await load(next);
     // Ett sent andra klick (dubbelklick) får aldrig bekräfta nästa vara.
     if (cur) {
@@ -504,7 +734,7 @@ async function confirmCurrent() {
       b.disabled = true;
       setTimeout(() => (b.disabled = was || Boolean(cur?.blocked || cur?.other_vinted.length || !cur?.item_id)), 900);
     }
-    $("vt-msg").textContent = r.warning ?? (r.repeated ? `${it.item_id} var redan bekräftad – inget registrerades två gånger.` : `✓ ${it.item_id} publicerad.`);
+    $("vt-msg").textContent = r.warning ?? (r.repeated ? `${it.item_id} var redan bekräftad – inget registrerades två gånger.` : `✓ ${it.item_id} publicerad${paceText(paces) ? ` (${paceText(paces)})` : ""}.`);
   } catch (err) {
     // Nätverksfel: stanna kvar. Ett nytt tryck ger samma registrering (aldrig två).
     $("vt-msg").textContent = `⚠️ Inte bekräftad: ${err.message}. Försök igen.`;
@@ -518,15 +748,23 @@ async function confirmCurrent() {
 }
 
 async function skipCurrent() {
-  if (!cur) return;
-  await flushSave();
+  if (!cur || confirming) return;
+  confirming = true;
   const it = cur;
   try {
+    if (!(await flushSave())) throw new Error("Ändringarna är inte sparade. Försök igen.");
+    // Nästa i ordningen, annars den första som är kvar.
+    const ready = q.items.filter((i) => i.state === "redo" && i !== it);
+    const next = ready.find((i) => q.items.indexOf(i) > q.items.indexOf(it)) ?? ready[0];
     await d.api({ op: "vq_skip", ad_id: it.ad_id });
-    const next = q.items.filter((i) => i.ad_id !== it.ad_id && i.state === "redo")[0]?.ad_id;
-    await load(next ?? null);
+    await load(next?.ad_id ?? null);
+    $("vt-msg").textContent = `${it.item_id ?? "Varan"} hoppades över.`;
+    // Ett sent andra klick får inte hoppa över nästa vara också.
+    await new Promise((r) => setTimeout(r, 600));
   } catch (err) {
     $("vt-msg").textContent = `⚠️ ${err.message}`;
+  } finally {
+    confirming = false;
   }
 }
 
@@ -546,14 +784,28 @@ export function setupVinted(deps) {
   for (const id of ["vt-title", "vt-desc", "vt-price"]) $(id).addEventListener("input", scheduleSave);
   $("vt-save-imgs").addEventListener("click", saveImages);
   $("vt-zip").addEventListener("click", () => saveZip());
-  $("vt-root-pick").addEventListener("click", () => pickRoot().catch((err) => ($("vt-img-msg").textContent = err.name === "AbortError" ? "" : `⚠️ ${err.message}`)));
+  const changeRoot = () => pickRoot().then(() => q && render(), (err) => ($("vt-prep-msg").textContent = err.name === "AbortError" ? "" : `⚠️ ${err.message}`));
+  $("vt-root-pick").addEventListener("click", changeRoot);
   $("vt-root-path").value = ls.get("vinted_root_path", "") ?? "";
   $("vt-root-path").addEventListener("input", () => {
     ls.set("vinted_root_path", $("vt-root-path").value.trim());
     $("vt-copy-path").hidden = !$("vt-root-path").value.trim();
+    renderPrep();
   });
   if (!canPickDir()) $("vt-root-pick").hidden = true;
-  getRoot().then((h) => h && ($("vt-root-name").textContent = h.name));
+  getRoot().then((h) => h && showRoot(h));
+  $("vt-prep-go").addEventListener("click", () => prepare(planPrep(scopeItems(), everything).ready.filter((i) => !isReady(i))));
+  $("vt-prep-zip").addEventListener("click", () => prepare(planPrep(scopeItems(), everything).ready.filter((i) => !isReady(i)), { zip: true }));
+  $("vt-prep-stop").addEventListener("click", () => {
+    if (prepRun) prepRun.stop = true;
+    $("vt-prep-msg").textContent = "Avbryter …";
+  });
+  $("vt-pick").addEventListener("click", onPick);
+  $("vt-pick-line").addEventListener("focus", (e) => e.target.select());
+  $("vt-prev").addEventListener("click", () => {
+    const it = q.items[q.items.indexOf(cur) - 1];
+    if (it && !confirming) select(it);
+  });
   $("vt-confirm").addEventListener("click", confirmCurrent);
   $("vt-resume-confirm").addEventListener("click", confirmCurrent);
   $("vt-skip").addEventListener("click", skipCurrent);
@@ -561,7 +813,9 @@ export function setupVinted(deps) {
     showQueue = !showQueue;
     renderQueue();
   });
-  $("vt-box").addEventListener("change", () => {
+  $("vt-box").addEventListener("change", async () => {
+    if (confirming || !(await flushSave())) return ($("vt-box").value = ls.get("vinted_box", ""));
+    prepAll = false;
     ls.set("vinted_box", $("vt-box").value);
     load();
   });
@@ -574,6 +828,18 @@ export function setupVinted(deps) {
     const t = e.target.closest("button");
     if (!t) return;
     if (t.dataset.copy) return onCopy(t);
+    if (t.dataset.scope != null) {
+      prepAll = t.dataset.scope === "1";
+      return renderPrep();
+    }
+    if (t.dataset.act === "pick-root") return prepRun ? null : changeRoot();
+    if (confirming && (t.dataset.open || t.dataset.fix)) return;
+    if (t.dataset.fix) {
+      const it = q.items.find((i) => i.ad_id === t.dataset.fix);
+      if (it) return select(it);
+      ls.set("vinted_box", "");
+      return load(t.dataset.fix);
+    }
     if (t.dataset.open) {
       const it = q.items.find((i) => i.ad_id === t.dataset.open);
       return select(it);
@@ -588,7 +854,7 @@ export function setupVinted(deps) {
   });
 }
 
-export const openVinted = () => load();
+export const openVinted = () => loadPrep().then(() => load());
 
 // Antal i kön för Annonser-fliken (tyst om kön inte är aktiverad).
 export async function vintedCount() {

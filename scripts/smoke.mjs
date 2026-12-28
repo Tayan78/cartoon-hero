@@ -22,6 +22,7 @@ import { purchases } from "../worker/src/purchases.js";
 import { books } from "../worker/src/books.js";
 import { pricestep } from "../worker/src/pricestep.js";
 import { vinted } from "../worker/src/vinted.js";
+import { smokeVintedQueue } from "./smoke-vinted.mjs";
 import { saveForecasts, analysisStatus, runQueue } from "../worker/src/analysis.js";
 import { recordPage, scout } from "../worker/src/scout.js";
 import { externalStatus, ingest } from "../worker/src/external.js";
@@ -1046,6 +1047,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   await vw("#vt-title", /^Schleich Testihevonen Felix 13001$/, "titeln ur registret hamnar inte i utkastet");
   const vtAfter = await vt.evaluate(() => [document.querySelector("#vt-desc").value, document.querySelector("#vt-price").value, document.querySelectorAll("#vt-thumbs .vt-thumb").length]);
   if (JSON.stringify(vtBefore) !== JSON.stringify(vtAfter)) fail("titelvalet ändrade annat i utkastet");
+  await vt.click("#vt-img-more > summary");
   // Spara bilder: riktig JPEG i S000xx\01.jpg, gamla 05.jpg bort, andra filer orörda.
   await vt.click("#vt-save-imgs");
   await vw("#vt-img-msg", /1 av 1 sparade/, "bilderna sparas inte");
@@ -1087,6 +1089,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   // Nekad katalogåtkomst: ZIP i stället, med uppmaning att packa upp.
   await vt.evaluate(() => (window.__denyDir = true));
   const dl = vt.waitForEvent("download", { timeout: 5000 }).catch(() => null);
+  if (!(await vt.isVisible("#vt-save-imgs"))) await vt.click("#vt-img-more > summary");
   await vt.click("#vt-save-imgs");
   const zip = await dl;
   if (!zip || zip.suggestedFilename() !== `${vq[1]?.item_id}.zip`) fail("ZIP erbjuds inte när mappen nekas");
@@ -1108,6 +1111,8 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (process.env.SHOT_VT) await vt.screenshot({ path: process.env.SHOT_VT.replace(".png", "-960.png"), fullPage: true, style: SHOT_STYLE });
   await vtCtx.close();
 }
+
+await smokeVintedQueue({ browser, handler, fail, errors, shot: process.env.SHOT_VQ, style: SHOT_STYLE });
 
 // Partiförsöket: ingång i Inköparen, blind märkning, bedömningen visas först efter märkningen.
 {
