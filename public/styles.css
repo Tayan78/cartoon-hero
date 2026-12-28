@@ -363,6 +363,11 @@ button:disabled { opacity: .4; }
 .ops-chart { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-top: 10px; }
 .ops-chart .metric-label { margin: 0 0 4px; }
 .bars svg { display: block; width: 100%; height: auto; touch-action: manipulation; }
+.ops-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ops-table th, .ops-table td { padding: 4px 0; text-align: right; font-weight: 500; }
+.ops-table th:first-child { text-align: left; color: var(--muted); }
+.ops-table tr:first-child th { color: var(--muted); font-size: 12px; }
+#o-follow .bars { width: 100%; }
 .bars-bar { fill: var(--accent); }
 .bars-axis { stroke: var(--line); stroke-width: 1; }
 .bars-caption { margin: 0 0 6px; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; min-height: 1.3em; }

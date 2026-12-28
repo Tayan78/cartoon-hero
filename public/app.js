@@ -3075,7 +3075,7 @@ function dailySeries(rows, days = 30) {
 const EXT_MODE = { off: "Avstängd", import: "Import", shadow: "Provläge (fynden syns under Äldre)", live: "Igång" };
 const EXT_BUTTONS = { off: "Av", shadow: "Prov", live: "Igång" };
 const EXT_ERROR = { tom_sida: "sidan var tom", nekad: "källan nekade", for_manga_anrop: "för många anrop", timeout: "svarade inte i tid", lasfel: "gick inte att läsa", verifiering_eller_inloggning: "krävde verifiering eller inloggning", fel_adress: "fel adress", fel_sortering: "fel sortering", fel_filter: "fel filter", pris_bortfall: "priser saknades", for_stor_sida: "sidan var för stor" };
-const EXT_BLOCK = { notiser_av: "notiser avstängda", over_tak: "över pristaket", ej_tydlig: "inte tydligt parti", uppsamlad: "uppsamlad", betald_placering: "betald placering", lage_shadow: "provläge", lage_import: "import", timtak: "timtaket nått", tak_noll: "pristak 0" };
+const EXT_BLOCK = { notiser_av: "notiser avstängda", over_tak: "över pristaket", ej_tydlig: "inte tydligt parti", uppsamlad: "uppsamlad", aldre_annons: "äldre än ett dygn", betald_placering: "betald placering", lage_shadow: "provläge", lage_import: "import", timtak: "timtaket nått", tak_noll: "pristak 0" };
 function externalCards(ext) {
   const card = (label, text) => {
     const c = Object.assign(document.createElement("div"), { className: "metric wide ops-run" });
@@ -3129,6 +3129,41 @@ function externalCards(ext) {
     c.append(row);
     return c;
   });
+}
+
+// Drift: uppföljningen av Blockets sökning utan sortering, 14 dagar efter bytet.
+const minutes = (m) => (m == null ? "–" : m < 90 ? `${nf(m)} min` : m < 2880 ? `${nf(Math.round(m / 60))} h` : `${nf(Math.round(m / 1440))} dagar`);
+function followCard(f) {
+  if (!f) return [];
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  const c = el("div", { className: "metric wide ops-run", id: "o-follow" });
+  const day = (iso) => new Date(iso).toLocaleDateString("sv-SE", { day: "numeric", month: "short" });
+  const { before: b, after: a } = f;
+  c.append(
+    el("span", { className: "metric-label", textContent: "Inköparen · Blocket utan sortering" }),
+    el("span", { className: "metric-note", textContent: `${f.done ? "Uppföljningen är klar" : `Uppföljning ${nf(Math.floor(a.days))} av 14 dagar, klar ${day(f.until)}`} · bytt ${day(f.since)}` }),
+  );
+  const num = (x) => (x == null ? "–" : nf(x));
+  const change = (x, y) => (x == null || !y ? "–" : `${x >= y ? "+" : "−"}${nf(Math.abs(Math.round((x / y - 1) * 100)))} %`);
+  const table = el("table", { className: "ops-table" });
+  const row = (tag, cells) => {
+    const tr = el("tr", {});
+    tr.append(...cells.map((t, i) => el(i ? tag : "th", { textContent: t })));
+    return tr;
+  };
+  table.append(
+    row("th", ["Per dygn", `Före (${nf(b.days)} d)`, "Efter", "Skillnad"]),
+    row("td", ["Nya annonser", num(b.new_per_day), num(a.new_per_day), change(a.new_per_day, b.new_per_day)]),
+    row("td", ["Relevanta", num(b.relevant_per_day), num(a.relevant_per_day), change(a.relevant_per_day, b.relevant_per_day)]),
+  );
+  const notes = [
+    `Hittills ${nf(a.new)} nya, varav ${nf(a.relevant)} relevanta.`,
+    a.aged ? `Publicering till upptäckt: ${minutes(a.median_min)} i median. ${nf(a.fresh)} av ${nf(a.aged)} hittades inom ett dygn.` : "Tid från publicering till upptäckt visas när nya annonser har kommit in.",
+    ...(f.takeover ? [`${nf(f.takeover)} äldre annonser dök upp vid bytet och räknas inte med.`] : []),
+  ];
+  c.append(table, ...notes.map((t) => el("span", { className: "metric-note", textContent: t })));
+  if (f.days.length) c.append(barChart(f.days.map((d) => ({ label: d.day.slice(8), value: d.new })), { unit: " nya", labels: true }));
+  return [c];
 }
 
 // Drift: analyskön och schablonerna till Inköparens kalkyl (docs/ANALYSKO.md).
@@ -3304,7 +3339,7 @@ function renderOps(d) {
         : "Svarar inte.",
     }),
   );
-  $("o-runs").replaceChildren(...runCards, wc, ...externalCards(d.external), ...analysisCard(d.analysis));
+  $("o-runs").replaceChildren(...runCards, wc, ...externalCards(d.external), ...followCard(d.external?.follow), ...analysisCard(d.analysis));
 
   // Anrop i dag (mot gränsen) + summa senaste 7 dagarna.
   const today = new Date().toISOString().slice(0, 10);

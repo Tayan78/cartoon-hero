@@ -7,6 +7,7 @@ import { MAX_BYTES, checkBatch, joinBatches } from "../../lib/external/batch.js"
 import { cardView } from "../../lib/external/view.js";
 import { sourceName } from "../../lib/external/assess.js";
 import { HIDDEN_SQL, reviewOf } from "../../lib/review.js";
+import { followUp } from "./followup.js";
 import { DAILY_WRITE_BUDGET } from "./limits.js";
 
 export const EXTERNAL_DAILY_MAX = 6000; // skrivna rader per dygn för båda källorna tillsammans
@@ -225,7 +226,7 @@ export async function externalPage(db, { sources, filter = "open", oldest = fals
   return { rows: page.results.map(cardOf), total: total.results[0]?.n ?? 0 };
 }
 
-export async function externalStatus(env, now = Date.now()) {
+export async function externalStatus(env, now = Date.now(), { follow = false } = {}) {
   const db = env.DB;
   const [open, states, uses, rows, sent] = await db.batch([
     db.prepare(`SELECT source, COUNT(*) AS rows, SUM(CASE WHEN ${FILTER.open} AND ${UNSEEN} THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN ${FILTER.older} AND ${UNSEEN} THEN 1 ELSE 0 END) AS older, SUM(origin = 'manual') AS manual FROM scout_external GROUP BY source`),
@@ -255,7 +256,9 @@ export async function externalStatus(env, now = Date.now()) {
       stale: ["shadow", "live"].includes(mode) && h.interval_s != null && now - Date.parse(h.last_complete ?? 0) > limitMs,
     };
   });
-  return { to_review: sources.reduce((s, x) => s + x.open, 0), sources, budget: { used: uses.results[0]?.count ?? 0, max: EXTERNAL_DAILY_MAX, full: left <= 0 } };
+  const st = states.results.find((r) => r.source === "blocket");
+  const followed = follow && st ? await followUp(db, JSON.parse(st.state).searches, now) : null;
+  return { ...(followed ? { follow: followed } : {}), to_review: sources.reduce((s, x) => s + x.open, 0), sources, budget: { used: uses.results[0]?.count ?? 0, max: EXTERNAL_DAILY_MAX, full: left <= 0 } };
 }
 
 const get = async (db, source, id) => (await db.prepare("SELECT * FROM scout_external WHERE source = ?1 AND external_id = ?2").bind(source, id).all()).results[0];

@@ -276,7 +276,7 @@ export async function handleData(request, env, path, extra = {}) {
   if (!env.DB) return Response.json({ ok: false, error: "Databasen (DB) är inte kopplad" }, { status: 500 });
   try {
     if (path === "/data/status") return Response.json({ ok: true, ...(await dbStatus(env.DB)) });
-    if (path === "/data/dashboard") return Response.json({ ok: true, ...(await dashboard(env.DB)), watcher: extra.watcher ?? null, external: await externalStatus(env).catch((err) => ({ error: String(err?.message ?? err) })), analysis: await analysisStatus(env).catch((err) => ({ error: String(err?.message ?? err) })) });
+    if (path === "/data/dashboard") return Response.json({ ok: true, ...(await dashboard(env.DB)), watcher: extra.watcher ?? null, external: await externalStatus(env, Date.now(), { follow: true }).catch((err) => ({ error: String(err?.message ?? err) })), analysis: await analysisStatus(env).catch((err) => ({ error: String(err?.message ?? err) })) });
     if (request.method !== "POST") return Response.json({ ok: false, error: "POST krävs" }, { status: 405 });
     const body = await request.json();
     if (path === "/data/query") return Response.json({ ok: true, ...(await queryListings(env.DB, body)) });
