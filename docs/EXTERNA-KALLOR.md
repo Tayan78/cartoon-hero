@@ -54,6 +54,25 @@ Första läsningen är alltid tyst, och ett byte av läge skickar aldrig något 
   `SCOUT_MAX_SEK` (standard 500 kr). Blocket: 1 500 kr. Högst fem per timme och källa, giltiga i 15 minuter. `SCOUT_MAX_SEK=0` stänger av båda.
 - Migration `0031_scout_sources.sql` lägger bara till tabeller.
 
+## Blocket utan sortering
+
+Blockets robots.txt tillåter inte adresser med `sort=`. Därför läses söksidan utan sorteringsval,
+och Blocket väljer själv "Relevans". Det är samma sida och samma takt som förut.
+
+- **Följden:** en ny annons kan hamna på sida två och då missas eller hittas senare. Äldre annonser som
+  inte synts tidigare kan dyka upp som nya för oss.
+- **Bytet** tar vid där den gamla sökningen slutade (`continues` i `lib/external/contract.js`). Inga
+  annonser göms i en ny baslinje, och första läsningen ger inga notiser.
+- **Åldern** på kortet ("7 tim", "19 dec") sparas när annonsen upptäcks (`seen_age_min`). En annons
+  äldre än ett dygn ger aldrig notis.
+- **Uppföljning i 14 dagar** visas i Drift: nya och relevanta annonser per dygn före och efter bytet,
+  och tid från publicering till upptäckt. Relevant = märkt Räkna, eller sorterad som möjligt parti och
+  inte märkt Ointressant. Siffrorna räknas ur sparade annonser och skriver ingenting.
+- **Begränsningar:** åldern är avrundad av Blocket och räknas från senaste publiceringen, så en förnyad
+  annons ser ny ut. Åldern saknas för tiden före bytet. Annonser som aldrig når första sidan syns inte i
+  någon siffra; de märks bara som färre nya per dygn.
+- **Tillbaka:** den gamla sökningens läge ligger kvar, så en återställd version fortsätter utan notiser i efterhand.
+
 ## I appen
 
 - **Listan** blandar källorna i tidsordning. Filter: Alla källor, Tradera, Blocket, Vinted. Annonser som
@@ -114,7 +133,7 @@ Ingången behövs bara för en insamlare utanför Cloudflare och är stängd til
   priset, så att många små steg ändå upptäcks. Det visade priset kan därför skilja upp till 3 %.
 - **Uppsamlade annonser:** ingen notis om det gått över en timme sedan förra kompletta körningen,
   eller om inget ordinarie kort överlappar förra sidan (möjlig lucka).
-- **Notis kräver** nivån "Granska först", känt varupris under taket (Vinted 500 kr, Blocket 1 500 kr), ingen oklar prisgrund,
+- **Notis kräver** nivån "Granska först", en ålder på högst ett dygn (Blocket), känt varupris under taket (Vinted 500 kr, Blocket 1 500 kr), ingen oklar prisgrund,
   ingen betald placering och högst 5 per timme och källa. Alla skäl till utebliven notis räknas.
 - **Leverans:** läget sparas före och efter varje utskick. Avbryts det däremellan blir statusen
   `osaker` och notisen skickas inte om. Exakt en leverans kan inte garanteras.

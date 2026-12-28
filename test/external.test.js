@@ -54,7 +54,7 @@ test("Blocket: kortets fält, pris i rubriken och etiketter i rubriken påverkar
     { id: "21", title: "Schleich hästar 500 kr, Kan skickas", price: "Säljes", ship: false },
     { id: "22", title: "Ponny", price: "1&nbsp;500 kr", area: "Provort", age: "3 timmar" },
   ]));
-  assert.deepEqual([errors, skipped, sort], [[], 1, "PUBLISHED_DESC"]);
+  assert.deepEqual([errors, skipped, sort], [[], 1, "RELEVANCE"]);
   assert.deepEqual([cards[0].price_ore, cards[0].shipping_available, cards[0].promoted], [null, null, false]);
   assert.deepEqual([cards[1].price_ore, cards[1].brand, cards[1].area, cards[1].age_text, cards[1].shipping_available], [150000, "Schleich", "Provort", "3 timmar", true]);
 });
@@ -71,7 +71,7 @@ test("Blocket: fel id, fel värd eller rubrik utanför kortet stoppar baslinjen"
 });
 
 test("Blocket: samma annons betald och ordinarie blir ett kort, och bara betald ger ingen notis", () => {
-  const paid = { id: "41", title: "Schleich 10 hästar", price: "200 kr", age: "4 dagar", paid: true };
+  const paid = { id: "41", title: "Schleich 10 hästar", price: "200 kr", age: "4 tim", paid: true };
   let r = step(emptyState(), "blocket", bPage([base]), T0);
   r = step(r.state, "blocket", bPage([paid, paid, base]), T0 + MIN);
   assert.deepEqual([types(r), r.outbox.length, r.blocked], [["NEW_TO_US"], 0, { betald_placering: 1 }]);
@@ -274,9 +274,10 @@ test("Tom sida, ny layout, fel sortering, verifiering och 429 förstör aldrig b
   const many = Array.from({ length: 12 }, (_, i) => ({ id: String(300 + i), title: "Schleich 5 hästar", price: "Pris: fråga" }));
   const cases = [
     [p(bPage([])), "tom_sida", undefined],
-    [p({ url: BLOCKET_URL, html: "<main>Ny design</main>", sort: "PUBLISHED_DESC" }), "tom_sida", undefined],
+    [p({ url: BLOCKET_URL, html: "<main>Ny design</main>", sort: "RELEVANCE" }), "tom_sida", undefined],
     [p(bPage(many)), "pris_bortfall", undefined],
-    [p(bPage([lot], { sort: "RELEVANCE" })), "fel_sortering", false],
+    [p(bPage([lot], { sort: "PUBLISHED_DESC" })), "fel_sortering", false],
+    [p({ url: `${BLOCKET_URL}&sort=PUBLISHED_DESC`, html: blocketPage([lot]) }), "fel_sortering", false],
     [p({ url: "https://www.blocket.se/login", html: blocketPage([lot]) }), "fel_adress", true],
     [p({ url: BLOCKET_URL, html: "<h1>Verifiera att du är en människa</h1>" }), "verifiering_eller_inloggning", true],
     [p({ status: 403 }), "nekad", true],
