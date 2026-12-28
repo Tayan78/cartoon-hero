@@ -4,7 +4,7 @@ Inköparen öppnas i vyn **Partier**, i ordningen A, B och C. A och B visas som 
 per rad: pris, plattform och en länk till annonsen. Tryck på bilden för hela kortet med skälet, märkningen och Räkna med Gemini.
 
 **Mina relevanta** visar alla annonser du har märkt som relevanta, från alla källor, oavsett ålder och vad gallringen säger.
-Resten av de prövade annonserna ligger under **Små och bortsorterade**. Att granska, Märkta och Alla är oförändrade.
+Resten av de prövade annonserna ligger under **Små och bortsorterade**. Märkta och Alla visar allt.
 
 Gallringen läser det som redan är insamlat när vyn öppnas. Den sparar inget, anropar ingen AI och påverkar varken
 insamling, köer eller notiser. Reglerna finns i `lib/lotgate.js`, urvalet i `worker/src/lots.js`.
@@ -41,6 +41,38 @@ slutpriset, så där visas i stället hur högt priset får gå för att gå plu
 
 Schablonerna och kalkylen är desamma som i resten av appen (`public/lotcalc.js`).
 
+## Granskad
+
+Granskad betyder att du har sett annonsen. Det är skilt från Relevant och Irrelevant, som säger vad du tyckte: att märka en annons
+granskar den inte, och tvärtom.
+
+- **Markera som granskad** finns på varje kort, och **Markera alla visade annonser som granskade** under listan, med Ångra.
+- Granskade döljs i Partier, Små och bortsorterade, Att granska och Äldre. **Visa granskade** tar fram dem.
+  Mina relevanta, Märkta och Alla döljer aldrig något.
+- Sänks priset visas annonsen igen med det gamla och det nya priset. Köp nu jämförs med Köp nu och bud med bud. På Vinted räknas
+  ändringar från 3 %, som i insamlingen.
+
+Priset vid granskningen sparas på raden (migration 0041). Regeln finns i `lib/review.js`, en gång i SQL och en gång i JS.
+En sänkning syns bara om annonsen kommer med i en läsning igen. Vinted och Blocket läses bara på första sidan, nyast först.
+
+## Säljare med flera annonser
+
+Säljarens nummer följer med i Vinteds sida och i Traderas söksvar som redan hämtas, så det blir inga extra anrop. Bara numret
+sparas, aldrig namnet. Det rensas tillsammans med rubriken efter 90 dagar. Blockets söksida har ingen säljare.
+
+I C får en säljare med minst två aktiva annonser ett eget kort. Kortet har allt vi har sett från säljaren, även enstaka figurer.
+Annonser i A och B har dessutom egna kort: de märks ut hos säljaren, räknas en gång där och granskas bara på sitt eget kort.
+
+- **Aktiva** är på Tradera de som inte är avslutade, på Vinted de vi har sett de senaste 14 dagarna. En annons kan ha sålts sedan
+  dess. Märk den som såld, så räknas den inte med.
+- **Figurer** räknas för sig: kända antal, och i hur många annonser antalet är okänt.
+- **Paketbud** räknas på de valda annonsernas pris vid 20, 30, 40 och 50 % rabatt och på ditt eget bud, före köparskydd och frakt
+  (`public/bundle.js`). Auktioner är inte förvalda, eftersom budet inte är slutpriset. Appen kontaktar aldrig säljaren.
+- En granskad säljare visas igen när en ny annons hittas eller ett pris sänks.
+
+**Ordningen i C:** ryttare och fjordingar, säljare med flera annonser, övriga med nyast först, och sist de där märket är okänt.
+Har en säljare en ryttare eller fjording i C ligger säljarens kort i den första delen.
+
 ## Räkna med Gemini
 
 Knappen finns på varje annonskort och räknar en annons per tryck. Inget räknas automatiskt.
@@ -68,4 +100,5 @@ ska ha aktiv fakturering, och Traderas annonser räknas inte i träffsäkerheten
 
 ## Återställa
 
-Lägg tillbaka den äldre koden och kör `worker/rollback/0040_partier_gemini.down.sql`.
+Lägg tillbaka den äldre koden och kör först `worker/rollback/0041_granskad_saljare.down.sql` och sedan
+`worker/rollback/0040_partier_gemini.down.sql`. Med bara 0041 försvinner Granskad och säljarkorten.

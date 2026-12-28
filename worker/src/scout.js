@@ -6,7 +6,7 @@ import { analysis, calcFor, settingsOf } from "./analysis.js";
 import { geminiStatus } from "./gemini.js";
 import { adLots, gated, judgeOne, lotView } from "./lots.js";
 import { quick } from "./quick.js";
-
+import { HIDDEN_SQL, reviewOf } from "../../lib/review.js";
 
 export const scoutEnabled = (env) => String(env?.LOT_SCOUT ?? "") === "1";
 export const SCOUT_TIMEOUT_MS = 5000;
@@ -28,6 +28,7 @@ export function scoutRow(item) {
   const b = classify(item);
   const p = priceInfo(item);
   const end = pick(item, "endDate");
+  const seller = Number(pick(item, "sellerId"));
   return {
     id,
     end_at: typeof end === "string" ? end : null,
@@ -47,19 +48,20 @@ export function scoutRow(item) {
     ambiguous: b.ambiguous ? 1 : 0,
     model_numbers: b.model_numbers.join(",") || null,
     control: 0,
+    seller_id: Number.isSafeInteger(seller) && seller > 0 ? String(seller) : null, // följer med i söksvaret; aldrig namnet
     version: SCOUT_VERSION,
   };
 }
 
-const COLS = ["id", "first_seen", "changed_at", "end_at", "format", "price_kind", "price", "buy_now", "bids", "b_group", "b_reasons", "horses", "riders", "accessories", "figures", "parts", "unspecified", "ambiguous", "model_numbers", "control", "version"];
-const UPDATE = COLS.filter((c) => !["id", "first_seen", "control"].includes(c));
+const COLS = ["id", "first_seen", "changed_at", "end_at", "format", "price_kind", "price", "buy_now", "bids", "b_group", "b_reasons", "horses", "riders", "accessories", "figures", "parts", "unspecified", "ambiguous", "model_numbers", "control", "seller_id", "version"];
+const UPDATE = COLS.filter((c) => !["id", "first_seen", "control", "seller_id"].includes(c));
 // Skriver bara när något ändrats (D1 räknar inga rader för en uppdatering som inte görs).
 const UPSERT =
   `INSERT INTO scout_hits (${COLS.join(", ")}) VALUES (${COLS.map((_, i) => `?${i + 1}`).join(", ")}) ` +
-  `ON CONFLICT(id) DO UPDATE SET ${UPDATE.map((c) => `${c} = excluded.${c}`).join(", ")} ` +
-  `WHERE ${["price", "price_kind", "buy_now", "bids", "format", "b_group", "b_reasons", "version", "end_at"].map((c) => `scout_hits.${c} IS NOT excluded.${c}`).join(" OR ")}`;
+  `ON CONFLICT(id) DO UPDATE SET ${UPDATE.map((c) => `${c} = excluded.${c}`).join(", ")}, seller_id = COALESCE(excluded.seller_id, scout_hits.seller_id) ` +
+  `WHERE ${["price", "price_kind", "buy_now", "bids", "format", "b_group", "b_reasons", "version", "end_at"].map((c) => `scout_hits.${c} IS NOT excluded.${c}`).join(" OR ")} OR (scout_hits.seller_id IS NULL AND excluded.seller_id IS NOT NULL)`;
 
-const signature = (r) => [r.price, r.price_kind, r.buy_now, r.bids, r.format, r.b_group, r.b_reasons, r.version, r.end_at].join("|");
+const signature = (r) => [r.price, r.price_kind, r.buy_now, r.bids, r.format, r.b_group, r.b_reasons, r.version, r.end_at, r.seller_id].join("|");
 
 // Skriver sidans träffar. mem = id → signatur (i minnet), så att oförändrade annonser
 // inte ens skickas till databasen.
@@ -146,7 +148,7 @@ export async function scoutPoll(env, items, seen, state, { now = Date.now(), ini
 }
 
 // ---------- Data-API (/data/scout) ----------
-export const SCOUT_OPS = ["scout_status", "scout_list", "scout_card", "scout_label", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts", "analysis_correct", "analysis_eval", "analysis_interest", "analysis_notify", "quick_open", "quick_start", "quick_image", "quick_status", "quick_save", "quick_photo", "quick_photos", "quick_buy", "quick_get", "quick_list", "quick_delete"];
+export const SCOUT_OPS = ["scout_status", "scout_list", "scout_card", "scout_label", "scout_review", "scout_report", "scout_preview", "scout_add", "scout_source", "analysis_status", "analysis_list", "analysis_save", "analysis_forecasts", "analysis_correct", "analysis_eval", "analysis_interest", "analysis_notify", "quick_open", "quick_start", "quick_image", "quick_status", "quick_save", "quick_photo", "quick_photos", "quick_buy", "quick_get", "quick_list", "quick_delete"];
 export const GEMINI_OPS = ["quick_gemini_ad", "quick_gemini_reserve", "quick_gemini_settle"]; // bara från lib/quickgemini.js
 // Granskningsfrågan: "Är detta ett parti du skulle vilja köpa till rätt pris?"
 // Relevant / Irrelevant / Osäker. Databaskoderna är oförändrade (rakna, ointressant, oklar);
@@ -157,7 +159,7 @@ const B_SELECTED = "b_group IN ('parti','oklart')";
 
 // Systemets bedömning visas först när du märkt raden (blind granskning).
 function reviewRow(r) {
-  const base = { id: r.id, url: `https://www.tradera.com/item/${r.id}`, first_seen: r.first_seen, end_at: r.end_at, format: r.format, price_kind: r.price_kind, price_meaning: PRICE_MEANING[r.price_kind] ?? null, price: r.price, buy_now: r.buy_now, bids: r.bids, label: r.label ?? null };
+  const base = { id: r.id, url: `https://www.tradera.com/item/${r.id}`, first_seen: r.first_seen, end_at: r.end_at, format: r.format, price_kind: r.price_kind, price_meaning: PRICE_MEANING[r.price_kind] ?? null, price: r.price, buy_now: r.buy_now, bids: r.bids, label: r.label ?? null, review: reviewOf("tradera", r) };
   if (!r.label) return base;
   return {
     ...base,
@@ -222,6 +224,7 @@ async function scoutV2(env, body, op, now) {
     if (key.startsWith("tradera:")) return { row: withKey((await scout(env, { op, id: key.slice(8), label: body.label }, now)).row) };
     return { row: await externalLabel(env.DB, key, body.label === null ? null : (LABEL_ALIASES[body.label] ?? body.label), now) };
   }
+  if (op === "scout_review") return review(env.DB, body, now);
   if (op === "scout_add") return externalAdd(env, body, now);
   if (op === "scout_source") return setSource(env, body);
   if (op === "scout_card") {
@@ -236,11 +239,12 @@ async function scoutV2(env, body, op, now) {
   if (["partier", "sma", "relevanta"].includes(body.filter)) return lotsPage(env, body, { want, limit, oldest }, now);
   const a = body.after && typeof body.after === "object" ? { first_seen: String(body.after.first_seen ?? ""), source: String(body.after.source ?? "tradera"), id: String(body.after.id ?? "0") } : null;
   const sources = want.filter((s) => s !== "tradera");
+  const reviewed = body.reviewed === true; // visa även granskade
   const none = { rows: [], total: 0 };
   let external_error = null;
   const [t, e] = await Promise.all([
-    want.includes("tradera") && body.filter !== "older" ? traderaPage(env.DB, { filter: body.filter, oldest, limit: limit + 1, after: a }) : none,
-    sources.length ? externalPage(env.DB, { sources, filter: body.filter, oldest, limit: limit + 1, after: a }).catch((err) => ((external_error = String(err?.message ?? err)), none)) : none,
+    want.includes("tradera") && body.filter !== "older" ? traderaPage(env.DB, { filter: body.filter, oldest, limit: limit + 1, after: a, reviewed }) : none,
+    sources.length ? externalPage(env.DB, { sources, filter: body.filter, oldest, limit: limit + 1, after: a, reviewed }).catch((err) => ((external_error = String(err?.message ?? err)), none)) : none,
   ]);
   const id = (r) => r.key.slice(r.source.length + 1);
   const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
@@ -263,30 +267,53 @@ async function extras(env, keys, now) {
   return { gemini: gemini && { enabled: gemini.enabled, full: gemini.full, sources: gemini.sources }, of: (key) => ({ calc: calc[key] ?? null, gemini: lotView(lots.get(key)) }) };
 }
 
-const lotRow = (r, more) => ({ ...(r.source === "tradera" ? withKey(reviewRow(r.raw)) : cardOf(r.raw)), ...more.of(r.key), gate: r.gate });
+const viewOf = (r) => (r.source === "tradera" ? withKey(reviewRow(r.raw)) : cardOf(r.raw));
+const lotRow = (r, more) => ({ ...viewOf(r), ...more.of(r.key), gate: r.gate });
+// En säljare med flera annonser. Hela kortet för en enskild annons hämtas först när du öppnar den.
+const sellerRow = (g) => ({ type: "seller", key: g.key, source: g.source, source_name: SOURCES[g.source]?.name ?? "Tradera", first_seen: g.first_seen, ads: g.ads.map((r) => ({ ...viewOf(r), ...r.offer, gate: { prio: r.gate.prio, code: r.gate.code } })) });
+
+// Granskad: sätts eller tas bort för annonserna du har framför dig. Märkningen rörs inte.
+const REVIEW_MAX = 1000;
+async function review(db, body, now) {
+  const keys = [...new Set(Array.isArray(body.keys) ? body.keys.map(String) : [])];
+  if (!keys.length || keys.length > REVIEW_MAX || typeof body.reviewed !== "boolean") throw new Error("Inga annonser att granska");
+  const ids = Object.fromEntries(["tradera", ...EXTERNAL].map((s) => [s, []]));
+  for (const key of keys) {
+    const [, source, id] = /^(tradera|vinted|blocket):([1-9]\d{0,19})$/.exec(key) ?? [];
+    if (!source) throw new Error("Annonsen finns inte");
+    ids[source].push(source === "tradera" ? Number(id) : id);
+  }
+  const at = body.reviewed ? new Date(now).toISOString() : null;
+  const set = (hits) => (at ? (hits ? "reviewed_at = ?1, reviewed_price = price, reviewed_buy = buy_now" : "reviewed_at = ?1, reviewed_ore = json_extract(data, '$.price_ore')") : hits ? "reviewed_at = ?1, reviewed_price = NULL, reviewed_buy = NULL" : "reviewed_at = ?1, reviewed_ore = NULL");
+  const stmts = [];
+  if (ids.tradera.length) stmts.push(db.prepare(`UPDATE scout_hits SET ${set(true)} WHERE id IN (SELECT value FROM json_each(?2))`).bind(at, JSON.stringify(ids.tradera)));
+  for (const s of EXTERNAL) if (ids[s].length) stmts.push(db.prepare(`UPDATE scout_external SET ${set(false)} WHERE source = ?3 AND external_id IN (SELECT value FROM json_each(?2))`).bind(at, JSON.stringify(ids[s]), s));
+  await db.batch([...stmts, db.prepare("INSERT INTO usage (day, api, count) VALUES (?1, 'd1_rows', ?2) ON CONFLICT(day, api) DO UPDATE SET count = usage.count + excluded.count").bind(new Date(now).toISOString().slice(0, 10), keys.length)]);
+  return { reviewed: body.reviewed, at, n: keys.length };
+}
 
 // Partier, Små och bortsorterade och Relevanta. Här visas skälen direkt, så märkningen är inte längre blind i de vyerna.
 async function lotsPage(env, body, { want, limit, oldest }, now) {
   const { values } = await settingsOf(env.DB);
   const prio = ["A", "B", "C"].includes(body.prio) ? body.prio : null;
-  const { rows: all, counts, order } = await gated(env.DB, { sources: want, filter: body.filter, prio, oldest, values, now });
-  const a = body.after && typeof body.after === "object" ? { first_seen: String(body.after.first_seen ?? ""), key: String(body.after.key ?? ""), gate: { prio: body.after.prio ?? null } } : null;
+  const { rows: all, counts, order } = await gated(env.DB, { sources: want, filter: body.filter, prio, oldest, values, now, reviewed: body.reviewed === true, sellers: body.sellers === true });
+  const a = body.after && typeof body.after === "object" ? { first_seen: String(body.after.first_seen ?? ""), key: String(body.after.key ?? ""), rank: Number(body.after.rank) || 0 } : null;
   const left = a ? all.filter((r) => order(r, a) > 0) : all;
   const page = left.slice(0, limit);
   const last = page.at(-1);
-  const more = await extras(env, page.map((r) => r.key), now);
+  const more = await extras(env, page.filter((r) => !r.ads).map((r) => r.key), now);
   return {
     enabled: scoutEnabled(env), order: oldest ? "oldest" : "newest", total: all.length, prios: body.filter === "partier" ? counts : null, gemini: more.gemini, external_error: null,
-    rows: page.map((r) => lotRow(r, more)),
-    next: left.length > limit && last ? { prio: last.gate.prio, first_seen: last.first_seen, key: last.key } : null,
+    rows: page.map((r) => (r.ads ? sellerRow(r) : lotRow(r, more))),
+    next: left.length > limit && last ? { rank: last.rank, first_seen: last.first_seen, key: last.key } : null,
   };
 }
 
 const traderaScope = (filter) => `(${B_SELECTED} OR label IS NOT NULL) AND ${filter === "labeled" ? "label IS NOT NULL" : filter === "open" || !filter ? "label IS NULL" : "1 = 1"}`;
 
 // Samma urval som version 1, men med markör som även gäller mot andra källor.
-async function traderaPage(db, { filter, oldest, limit, after }) {
-  const scope = traderaScope(filter);
+async function traderaPage(db, { filter, oldest, limit, after, reviewed }) {
+  const scope = `${traderaScope(filter)}${!reviewed && (filter === "open" || !filter) ? ` AND NOT ${HIDDEN_SQL.tradera}` : ""}`;
   const dir = oldest ? "ASC" : "DESC";
   const stmt = db.prepare(`SELECT * FROM scout_hits WHERE ${scope} ${after ? `AND (first_seen, 'tradera', id) ${oldest ? ">" : "<"} (?2, ?3, ?4)` : ""} ORDER BY first_seen ${dir}, id ${dir} LIMIT ?1`);
   const [page, total] = await db.batch([
@@ -309,7 +336,7 @@ export async function scout(env, body = {}, now = Date.now()) {
   if (op === "scout_status") {
     const { results } = await db.prepare(
       `SELECT COUNT(*) AS hits, SUM(a_hit) AS a, SUM(CASE WHEN ${B_SELECTED} THEN 1 ELSE 0 END) AS b,
-        SUM(CASE WHEN label IS NULL AND ${B_SELECTED} THEN 1 ELSE 0 END) AS to_review,
+        SUM(CASE WHEN label IS NULL AND ${B_SELECTED} AND NOT ${HIDDEN_SQL.tradera} THEN 1 ELSE 0 END) AS to_review,
         MIN(first_seen) AS since, MAX(changed_at) AS last FROM scout_hits`,
     ).all();
     const r = results[0] ?? {};

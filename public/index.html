@@ -973,12 +973,15 @@
       <div id="sc-order" class="chips" role="group" aria-label="Ordning">
         <button type="button" class="chip on" data-order="newest">Nyast först</button>
         <button type="button" class="chip" data-order="oldest">Äldst först</button>
+        <button id="sc-reviewed" type="button" class="chip" aria-pressed="false">Visa granskade</button>
       </div>
       <p class="hint sc-info"><span id="sc-run" hidden></span><span id="sc-status"></span><span id="sc-external"></span></p>
+      <p id="sc-undo" class="hint" role="status" hidden></p>
       <ul id="sc-list" class="sc-list"></ul>
       <p id="sc-empty" class="hint" hidden>Inget att visa här.</p>
       <p id="sc-count" class="hint"></p>
       <button id="sc-more" type="button" class="secondary" hidden>Visa fler</button>
+      <button id="sc-mark-all" type="button" class="secondary" hidden></button>
       <p id="sc-msg" class="hint"></p>
       <details id="sc-add-fold" class="fold">
         <summary>Lägg till annons från Blocket eller Vinted</summary>

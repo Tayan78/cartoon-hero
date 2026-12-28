@@ -6,6 +6,7 @@ import { LABELS, addManual, applyRun } from "../../lib/external/compare.js";
 import { MAX_BYTES, checkBatch, joinBatches } from "../../lib/external/batch.js";
 import { cardView } from "../../lib/external/view.js";
 import { sourceName } from "../../lib/external/assess.js";
+import { HIDDEN_SQL, reviewOf } from "../../lib/review.js";
 import { DAILY_WRITE_BUDGET } from "./limits.js";
 
 export const EXTERNAL_DAILY_MAX = 6000; // skrivna rader per dygn för båda källorna tillsammans
@@ -34,7 +35,7 @@ export async function setSource(env, { source, mode, alerts }) {
 // ---------- Rader ----------
 const OWN = ["key", "source", "external_id", "first_seen", "changed_at", "origin", "tier", "title", "label", "labeled_at"];
 const toRow = (r) => ({ ...JSON.parse(r.data), key: `${r.source}:${r.external_id}`, source: r.source, external_id: r.external_id, first_seen: r.first_seen, changed_at: r.changed_at, origin: r.origin, tier: r.tier, title: r.title, label: r.label, labeled_at: r.labeled_at });
-export const cardOf = (r) => cardView(toRow(r));
+export const cardOf = (r) => ({ ...cardView(toRow(r)), review: reviewOf(r.source, r) });
 const toDb = (r) => ({ source: r.source, external_id: r.external_id, first_seen: r.first_seen, changed_at: r.changed_at, origin: r.origin, tier: r.tier, title: r.title, data: JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => !OWN.includes(k)))) });
 
 const j = (k) => `json_extract(value, '$.${k}')`;
@@ -155,8 +156,8 @@ async function commit(env, run, { mode, alerts, fetched }, now) {
     ...(r.events.length ? [db.prepare(EVENTS).bind(JSON.stringify(r.events))] : []),
     // Notiserna sparas i samma transaktion som annonserna och skickas först därefter.
     ...r.outbox.map((o) => db.prepare("INSERT OR IGNORE INTO scout_outbox (id, source, status, created_at, updated_at, expires_at, message) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6)").bind(o.id, o.source, o.status, o.created_at, o.expires_at, JSON.stringify(o.message))),
-    // En gång per dygn: rubriker och bildadresser som inte ändrats på länge gallras. Pris, märkning och id finns kvar.
-    ...(before.today?.day === day ? [] : [db.prepare("UPDATE scout_external SET title = NULL, data = json_remove(data, '$.image_url') WHERE source = ?1 AND title IS NOT NULL AND changed_at < ?2").bind(source, new Date(now - TITLE_DAYS * 86400_000).toISOString()), db.prepare("DELETE FROM scout_outbox WHERE created_at < ?1").bind(new Date(now - 30 * 86400_000).toISOString())]),
+    // En gång per dygn: rubriker, bildadresser och säljar-id som inte ändrats på länge gallras. Pris, märkning och id finns kvar.
+    ...(before.today?.day === day ? [] : [db.prepare("UPDATE scout_external SET title = NULL, data = json_remove(data, '$.image_url', '$.seller_id') WHERE source = ?1 AND title IS NOT NULL AND changed_at < ?2").bind(source, new Date(now - TITLE_DAYS * 86400_000).toISOString()), db.prepare("UPDATE scout_hits SET seller_id = NULL WHERE seller_id IS NOT NULL AND changed_at < ?1").bind(new Date(now - TITLE_DAYS * 86400_000).toISOString()), db.prepare("DELETE FROM scout_outbox WHERE created_at < ?1").bind(new Date(now - 30 * 86400_000).toISOString())]),
     ...clearParts,
   ];
   // Rad + index per ny annons, händelser, läget och räknarna. En notis skrivs tre gånger, och
@@ -202,6 +203,7 @@ export async function handleExternal(request, env, url, now = Date.now()) {
 
 // ---------- Läsning för appen ----------
 const RELEVANT = "(tier <> 'lag' OR origin = 'manual')";
+const UNSEEN = `NOT ${HIDDEN_SQL.external}`;
 const FILTER = {
   open: `label IS NULL AND ${RELEVANT} AND origin NOT IN ('baseline', 'shadow')`,
   labeled: "label IS NOT NULL",
@@ -210,8 +212,8 @@ const FILTER = {
 };
 
 // En sida per källurval. after = { first_seen, source, id }. Samma ordning som listan i scout.js.
-export async function externalPage(db, { sources, filter = "open", oldest = false, limit, after = null }) {
-  const where = `source IN (SELECT value FROM json_each(?1)) AND ${FILTER[filter] ?? FILTER.open}`;
+export async function externalPage(db, { sources, filter = "open", oldest = false, limit, after = null, reviewed = false }) {
+  const where = `source IN (SELECT value FROM json_each(?1)) AND ${FILTER[filter] ?? FILTER.open}${!reviewed && ["open", "older"].includes(filter) ? ` AND ${UNSEEN}` : ""}`;
   const src = JSON.stringify(sources);
   const dir = oldest ? "ASC" : "DESC";
   const cursor = after ? `AND (first_seen, source, length(external_id), external_id) ${oldest ? ">" : "<"} (?3, ?4, ?5, ?6)` : "";
@@ -220,13 +222,13 @@ export async function externalPage(db, { sources, filter = "open", oldest = fals
     after ? list.bind(src, limit, after.first_seen, after.source, String(after.id).length, String(after.id)) : list.bind(src, limit),
     db.prepare(`SELECT COUNT(*) AS n FROM scout_external WHERE ${where}`).bind(src),
   ]);
-  return { rows: page.results.map((r) => cardView(toRow(r))), total: total.results[0]?.n ?? 0 };
+  return { rows: page.results.map(cardOf), total: total.results[0]?.n ?? 0 };
 }
 
 export async function externalStatus(env, now = Date.now()) {
   const db = env.DB;
   const [open, states, uses, rows, sent] = await db.batch([
-    db.prepare(`SELECT source, COUNT(*) AS rows, SUM(CASE WHEN ${FILTER.open} THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN ${FILTER.older} THEN 1 ELSE 0 END) AS older, SUM(origin = 'manual') AS manual FROM scout_external GROUP BY source`),
+    db.prepare(`SELECT source, COUNT(*) AS rows, SUM(CASE WHEN ${FILTER.open} AND ${UNSEEN} THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN ${FILTER.older} AND ${UNSEEN} THEN 1 ELSE 0 END) AS older, SUM(origin = 'manual') AS manual FROM scout_external GROUP BY source`),
     db.prepare("SELECT source, state FROM scout_search_state"),
     db.prepare("SELECT count FROM usage WHERE day = ?1 AND api = 'd1_rows_external'").bind(new Date(now).toISOString().slice(0, 10)),
     db.prepare("SELECT * FROM scout_sources"),
@@ -265,7 +267,7 @@ export async function externalLabel(db, key, label, now = Date.now()) {
   await db.prepare("UPDATE scout_external SET label = ?3, labeled_at = ?4 WHERE source = ?1 AND external_id = ?2").bind(source, id, label, label ? new Date(now).toISOString() : null).run();
   const r = await get(db, source, id);
   if (!r) throw new Error("Annonsen finns inte");
-  return cardView(toRow(r));
+  return cardOf(r);
 }
 
 // Ett kort du lägger in själv: din rubrik, ditt pris och länken. Fungerar även när källan är
@@ -275,7 +277,7 @@ export async function externalAdd(env, { url, title, price }, now = Date.now()) 
   if (kr !== null && !(Number.isFinite(kr) && kr >= 0)) throw new Error("Priset ska vara i kronor");
   const { row } = addManual({ rows: {} }, { url, title, price_ore: kr === null ? null : Math.round(kr * 100) }, now);
   const existed = await get(env.DB, row.source, row.external_id);
-  if (existed && !["baseline", "shadow"].includes(existed.origin)) return { row: cardView(toRow(existed)), existed: true };
+  if (existed && !["baseline", "shadow"].includes(existed.origin)) return { row: cardOf(existed), existed: true };
   if ((await budget(env, now)).left <= 0) throw new Error("Dygnets skrivbudget för externa källor är slut");
   await env.DB.batch([
     // En annons som fanns i baslinjen flyttas till kön, eftersom du själv vill granska den.
@@ -284,5 +286,5 @@ export async function externalAdd(env, { url, title, price }, now = Date.now()) 
       : env.DB.prepare(`${UPSERT.split("ON CONFLICT")[0]} ON CONFLICT DO NOTHING`).bind(JSON.stringify([toDb(row)])),
     ...count(env.DB, 4, now),
   ]);
-  return { row: cardView(toRow(await get(env.DB, row.source, row.external_id))), existed: Boolean(existed) };
+  return { row: cardOf(await get(env.DB, row.source, row.external_id)), existed: Boolean(existed) };
 }

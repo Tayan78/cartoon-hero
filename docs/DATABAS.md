@@ -154,6 +154,8 @@ Tabellen `vinted_queue` (operationer i `worker/src/vinted.js`, route `/data/vint
 
 Tabellen `scout_hits` (operationer i `worker/src/scout.js`, route `/data/scout`): en rad per sökträff som bevakningen sett medan försöket är på (`LOT_SCOUT = "1"`). Raden innehåller annonsform, pris/bud, utfall för dagens urval (A) och textklassningen (B) med orsakskoder, antal, kontrollurval och din blinda märkning. Ingen rubrik, text eller bild. Se [PARTIFORSOK.md](PARTIFORSOK.md). Återställning: `worker/rollback/0029_lot_scout.down.sql`.
 
+Granskad (`reviewed_at` och priset då) och `seller_id` tillkom i migration 0041. Se [GALLRING.md](GALLRING.md).
+
 Tabellerna `scout_external`, `scout_search_state`, `scout_events` och `scout_parts` (`worker/src/external.js`): Blocket och Vinted i Inköparen. Se [EXTERNA-KALLOR.md](EXTERNA-KALLOR.md). Återställning: `worker/rollback/0030_scout_external.down.sql`.
 
 Tabellerna `analysis_jobs`, `analysis_settings` och `model_prices` (`worker/src/analysis.js`): analyskön och kalkylen till Inköparen. Se [ANALYSKO.md](ANALYSKO.md).
