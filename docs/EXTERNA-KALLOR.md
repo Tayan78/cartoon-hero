@@ -109,6 +109,7 @@ Ingången behövs bara för en insamlare utanför Cloudflare och är stängd til
   tills någon startar den igen.
 - **Händelser:** `NEW_TO_US`, `PRICE_ADDED`, `PRICE_DROP` (Blocket), `SEK_DROP` (Vinted),
   `TITLE_CHANGED`. Bara `NEW_TO_US` kan ge notis.
+- **Säljare:** Vinteds nummer på säljaren sparas som `seller_id`, aldrig namnet. Blockets söksida har inget nummer. Se [GALLRING.md](GALLRING.md).
 - **Vinted och kursen:** prisändringar under 3 % räknas inte. Jämförelsen görs mot det sparade
   priset, så att många små steg ändå upptäcks. Det visade priset kan därför skilja upp till 3 %.
 - **Uppsamlade annonser:** ingen notis om det gått över en timme sedan förra kompletta körningen,

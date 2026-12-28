@@ -1,5 +1,6 @@
 // Inköparen – bedöm innehållet innan klassningen visas.
 import { newId, orLater } from "./quick.js";
+import { bids, summary } from "./bundle.js";
 import { lookup, modelLines, numbersIn } from "./produkt.js";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -25,6 +26,7 @@ let gemini = null; // läget från servern: { enabled, full, sources }
 const counting = new Map(); // annonser som Gemini räknar just nu, eller felet: nyckel → text
 let source = "all";
 let order = "newest";
+let reviewed = false; // visa även det du har granskat
 let rows = [];
 let next = null; // markör till nästa sida
 let total = 0;
@@ -63,9 +65,10 @@ async function showModels() {
 }
 
 function paint(id) {
-  const el = document.querySelector(`#sc-list [data-key="tradera:${id}"]`);
-  if (el?.matches(".sc-tile")) el.outerHTML = tileHtml(rows.find((x) => x.key === el.dataset.key));
-  else if (el) el.querySelector(".sc-preview").innerHTML = previewHtml({ id });
+  for (const el of placesOf(`tradera:${id}`)) {
+    if (el.matches(".sc-tile")) el.outerHTML = itemHtml(el);
+    else el.querySelector(".sc-preview").innerHTML = previewHtml({ id });
+  }
 }
 
 function want(id) {
@@ -92,7 +95,7 @@ async function fetchPreviews() {
     asking.delete(id);
     if (!previews.has(id) && !capped) previews.set(id, { error: true });
   }
-  if (capped) rows.filter(isTradera).forEach((r) => paint(r.id));
+  if (capped) allAds().filter(isTradera).forEach((r) => paint(r.id));
   else ids.forEach(paint);
   showModels();
 }
@@ -239,16 +242,14 @@ function geminiHtml(r) {
 }
 
 const repaint = (key) => {
-  const r = rows.find((x) => x.key === key);
-  const el = document.querySelector(`#sc-list [data-key="${key}"]`);
-  if (!r || !el) return;
-  el.outerHTML = rowHtml(r);
+  for (const el of placesOf(key)) el.outerHTML = itemHtml(el);
   observe();
   showModels();
 };
 const refreshCard = async (key) => {
   const { row } = await d.api({ op: "scout_card", v: 2, key });
-  rows = rows.map((x) => (x.key === key ? withKey({ ...row, gate: x.gate ? row.gate : undefined }) : x));
+  change(key, (x) => ({ ...x, system: undefined, ...withKey(row), gate: x.gate ? row.gate : undefined }));
+  full.add(key);
 };
 
 // Ett tryck, en annons. Finns svaret redan visas det utan nytt anrop; det avgör servern.
@@ -269,7 +270,7 @@ async function countWithGemini(key, fresh = false) {
 }
 
 async function saveFacit(key, form) {
-  const r = rows.find((x) => x.key === key);
+  const r = adOf(key);
   const button = form.querySelector("[type=submit]");
   button.disabled = true;
   try {
@@ -301,10 +302,10 @@ async function saveBuy(key, box, picked) {
   const buttons = [...box.querySelectorAll("button")];
   buttons.forEach((b) => (b.disabled = true));
   try {
-    const old = rows.find((x) => x.key === key)?.calc?.interest;
+    const old = adOf(key)?.calc?.interest;
     const r = await d.api({ op: "analysis_interest", v: 2, key, interest: old === picked ? null : picked });
-    rows = rows.map((x) => (x.key === key ? { ...x, calc: r.calc } : x));
-    if (box.isConnected) box.outerHTML = buyHtml(rows.find((x) => x.key === key));
+    change(key, (x) => ({ ...x, calc: r.calc }));
+    if (box.isConnected) box.outerHTML = buyHtml(adOf(key));
   } catch (err) {
     box.querySelector("[role=status]").textContent = `Bedömningen sparades inte: ${err.message}`;
     buttons.forEach((b) => (b.disabled = false));
@@ -318,9 +319,9 @@ async function saveCounts(key, form, counts) {
   msg.textContent = "";
   try {
     const r = await d.api({ op: "analysis_correct", v: 2, key, counts });
-    rows = rows.map((x) => (x.key === key ? { ...x, calc: r.calc } : x));
+    change(key, (x) => ({ ...x, calc: r.calc }));
     const el = form.closest(".sc-calc");
-    if (el) el.outerHTML = calcHtml(rows.find((x) => x.key === key));
+    if (el) el.outerHTML = calcHtml(adOf(key));
   } catch (err) {
     msg.textContent = `Rättelsen sparades inte: ${err.message}`;
     buttons.forEach((b) => (b.disabled = false));
@@ -360,7 +361,7 @@ function externalHtml(r) {
       <p class="sc-title sc-ext-title">${r.title ? esc(r.title_sv ?? r.title) : `<span class="muted">Rubriken är borttagen efter lång tid.</span>`}${originalText(r)}</p>
     </div>
     <p class="sc-price"><b>${esc(r.price_text)}</b>${r.cost_text ? ` <span class="muted">${esc(r.cost_text)}</span>` : ""}</p>
-    ${gateHtml(r)}${geminiHtml(r)}${calcHtml(r)}${buyHtml(r)}
+    ${reviewHtml(r)}${gateHtml(r)}${geminiHtml(r)}${calcHtml(r)}${buyHtml(r)}
     ${modelBox(r.title)}
     <p class="sc-open"><a href="${esc(r.url)}" target="_blank" rel="noopener">Öppna på ${esc(r.source_name)}</a></p>
     ${r.label ? "" : labelButtons(EXTERNAL_LABELS)}
@@ -375,11 +376,10 @@ function externalHtml(r) {
 }
 
 function paintImage(key) {
-  const r = rows.find((x) => x.key === key);
-  const tile = document.querySelector(`#sc-list .sc-tile[data-key="${key}"]`);
-  if (tile) tile.outerHTML = tileHtml(r);
-  const el = document.querySelector(`#sc-list .sc-row[data-key="${key}"] :is(.sc-ext-img, .sc-noimg)`);
-  if (r && el) el.outerHTML = externalImage(r);
+  for (const el of placesOf(key)) {
+    if (el.matches(".sc-tile")) el.outerHTML = itemHtml(el);
+    else el.querySelector(":is(.sc-ext-img, .sc-noimg)").outerHTML = externalImage(adOf(key));
+  }
 }
 
 // ---------- Galleriet ----------
@@ -392,14 +392,199 @@ function tileHtml(r) {
   const price = isTradera(r) ? `${kr(r.price ?? r.buy_now)}${KIND_TEXT[r.price_kind] ? ` <span class="muted">${KIND_TEXT[r.price_kind]}</span>` : ""}` : esc(r.price_text);
   return `<li class="sc-tile" data-key="${esc(r.key)}">
     <button type="button" class="sc-thumb" data-open aria-expanded="false" aria-label="Visa mer om ${esc(p.title ?? `annonsen på ${name}`)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="muted">${p.wait ? "Hämtar…" : p.gone ? "Borttagen" : "Ingen bild"}</span>`}</button>
-    <p class="sc-tprice">${price}</p>
+    <p class="sc-tprice">${price}</p>${tileState(r)}
     <a href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Öppna annonsen på ${esc(name)}">${esc(name)} ↗</a>
   </li>`;
 }
 
+const inside = (html, more) => html.replace(/<\/li>\s*$/, () => `${more}</li>`);
+const foldable = (r) => inside(cardHtml(r), `<button type="button" class="secondary sc-fold" data-fold>Visa som liten bild</button>`);
 function rowHtml(r) {
+  if (r.ads) return sellerHtml(r);
   if (!inGallery(r)) return cardHtml(r);
-  return opened.has(r.key) ? cardHtml(r).replace(/<\/li>\s*$/, `<button type="button" class="secondary sc-fold" data-fold>Visa som liten bild</button></li>`) : tileHtml(r);
+  return opened.has(r.key) ? foldable(r) : tileHtml(r);
+}
+
+// ---------- Granskad ----------
+// Du har sett annonsen. Den döljs tills priset sänks. Märkningen Relevant och Irrelevant är en annan sak.
+const drop = (r) => (r.review && !r.review.hidden ? `Sänkt pris: ${ore(r.review.from_ore)} → ${ore(r.review.to_ore)}` : "");
+const tileState = (r) => (r.review ? `<p class="sc-tstate${r.review.hidden ? " muted" : ""}">${drop(r) || "Granskad"}</p>` : "");
+const reviewHtml = (r) => `<div class="sc-review">${r.review?.hidden
+    ? `<span class="muted">Granskad ${esc(clockText(r.review.at))}</span> <button type="button" class="link" data-review="0">Ångra</button>`
+    : `${drop(r) ? `<b>${drop(r)}</b> <span class="muted">sedan du granskade</span>` : ""}<button type="button" class="chip" data-review="1">Markera som granskad</button>`}</div>`;
+
+const allAds = () => rows.flatMap((r) => r.ads ?? [r]);
+const adOf = (key) => allAds().find((x) => x.key === key);
+const change = (key, fn) => (rows = rows.map((x) => (x.ads ? { ...x, ads: x.ads.map((a) => (a.key === key ? fn(a) : a)) } : x.key === key ? fn(x) : x)));
+// Samma annons kan ha ett eget kort (A eller B) och finnas hos säljaren.
+const placesOf = (key) => document.querySelectorAll(`#sc-list [data-key="${key}"]`);
+function itemHtml(el) {
+  const g = sellerOf(el);
+  return g ? sellerItem(g.ads.find((a) => a.key === el.dataset.key), g) : rowHtml(rows.find((r) => r.key === el.dataset.key));
+}
+
+// A och B döljs aldrig genom säljarens kort eller som en del av ett galleri: de har egna kort.
+const isTop = (r) => ["A", "B"].includes(r.gate?.prio);
+const unseen = (list) => list.filter((r) => !r.review?.hidden);
+const markable = () => [...new Set(rows.flatMap((r) => (r.ads ? r.ads.filter((a) => !isTop(a)) : [r])).filter((r) => !r.review?.hidden).map((r) => r.key))];
+async function setReviewed(keys, reviewed) {
+  const r = await d.api({ op: "scout_review", v: 2, keys, reviewed });
+  for (const key of keys) change(key, (x) => ({ ...x, review: reviewed ? { at: r.at, hidden: true, from_ore: null, to_ore: null } : null }));
+}
+// Kortet ligger kvar tills listan läses om, så att det går att ångra.
+async function reviewHere(keys, reviewed, draw) {
+  $("sc-msg").textContent = "";
+  try {
+    await setReviewed(keys, reviewed);
+    draw();
+    drawMark();
+    loadStatus().catch(() => {});
+  } catch (err) {
+    $("sc-msg").textContent = `Granskningen sparades inte: ${err.message}`;
+  }
+}
+function drawMark() {
+  const n = markable().length;
+  $("sc-mark-all").hidden = !n || filter === "relevanta";
+  $("sc-mark-all").textContent = `Markera ${n === 1 ? "den visade annonsen" : `alla ${n} visade annonser`} som granskade`;
+}
+let undoKeys = [];
+function drawUndo(text = "") {
+  $("sc-undo").hidden = !text;
+  $("sc-undo").innerHTML = text ? `${esc(text)}${undoKeys.length ? ` <button type="button" class="link" data-undo>Ångra</button>` : ""}` : "";
+}
+async function markAll() {
+  const keys = markable();
+  const button = $("sc-mark-all");
+  button.disabled = true;
+  try {
+    for (let i = 0; i < keys.length; i += 500) await setReviewed(keys.slice(i, i + 500), true);
+    undoKeys = keys;
+    await load();
+    drawUndo(`${keys.length} ${keys.length === 1 ? "annons är granskad" : "annonser är granskade"}.`);
+    $("sc-undo").scrollIntoView({ block: "center" });
+  } catch (err) {
+    $("sc-msg").textContent = `Granskningen sparades inte: ${err.message}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+async function undoAll() {
+  try {
+    for (let i = 0; i < undoKeys.length; i += 500) await setReviewed(undoKeys.slice(i, i + 500), false);
+    undoKeys = [];
+    await load();
+    drawUndo("Ångrat.");
+  } catch (err) {
+    drawUndo(`Kunde inte ångra: ${err.message}`);
+  }
+}
+
+// ---------- Säljare med flera annonser ----------
+// Ett kort per säljare och plattform, från det som redan är insamlat. Inga nya anrop till plattformen.
+const picks = new Map(); // säljare → { on: valda annonser, known: annonser som fått sitt förval }
+const owns = new Map(); // säljare → ditt eget bud, som du skrev det
+const wide = new Set(); // utfällda säljare
+const full = new Set(); // annonser vars hela kort är hämtat
+const sellerOf = (el) => {
+  const key = el.closest(".sc-seller")?.dataset.seller;
+  return key ? rows.find((r) => r.key === key) : null;
+};
+// Förvalt: allt med ett fast pris, utom det du märkt som irrelevant, en annan serie och okänt märke (worker/src/lots.js).
+const picked = (g) => {
+  const p = picks.get(g.key) ?? { on: new Set(), known: new Set() };
+  // En annons som tillkommit sedan sist får sitt förval, dina egna val ligger kvar.
+  for (const a of g.ads) if (!p.known.has(a.key) && p.known.add(a.key) && a.pick) p.on.add(a.key);
+  picks.set(g.key, p);
+  return p.on;
+};
+const active = (g) => g.ads.filter((a) => a.label !== "redan_sald");
+const adCount = (n) => `${n} ${n === 1 ? "annons" : "annonser"}`;
+
+function sellerItem(a, g) {
+  const open = wide.has(g.key);
+  if (open && opened.has(a.key) && full.has(a.key)) return foldable(a);
+  const tags = [g.ads.some((x) => x.review) && !a.review ? "Ny" : null, isTop(a) ? `Prio ${a.gate.prio}` : null].filter(Boolean).join(" · ");
+  return inside(tileHtml(a), `${tags ? `<p class="sc-tstate">${tags}</p>` : ""}${open ? `<label class="sc-pick"><input type="checkbox" data-pick ${picked(g).has(a.key) ? "checked" : ""} ${a.price_ore > 0 ? "" : "disabled"}> ${a.price_ore > 0 ? "Välj" : "Utan pris"}</label>` : ""}`);
+}
+
+function bidsHtml(g) {
+  const chosen = active(g).filter((a) => picked(g).has(a.key));
+  const own = Number(String(owns.get(g.key) ?? "").replace(/\s/g, "").replace(",", "."));
+  const b = bids(chosen, own > 0 ? Math.round(own * 100) : null);
+  if (!b.ads) return `<p class="muted">Välj minst en annons med pris.</p>`;
+  const row = (name, x, cls = "") => `<tr${cls}><td>${name}</td><td>${ore(x.bid_ore)}</td><td>${ore(x.per_ad_ore)}</td></tr>`;
+  const pct = (v) => `${String(v).replace(".", ",")} %`;
+  return `<p><b>${adCount(b.ads)} valda:</b> ${ore(b.total_ore)}, i snitt ${ore(b.avg_ore)} per annons</p>
+    <table class="sc-table"><thead><tr><th>Rabatt</th><th>Paketbud</th><th>Per annons</th></tr></thead><tbody>
+      ${b.rows.map((x) => row(`${x.discount} %`, x)).join("")}
+      ${b.own ? row(b.own.discount >= 0 ? `Ditt bud, ${pct(b.own.discount)}` : `Ditt bud, ${pct(-b.own.discount)} över priset`, b.own, ' class="sum"') : ""}
+    </tbody></table>
+    <p class="hint">Före köparskydd och frakt.${b.auctions ? ` ${b.auctions === 1 ? "En auktion är med: där är priset" : `${b.auctions} auktioner är med: där är priset`} bud just nu, inte slutpriset.` : ""} Appen kontaktar aldrig säljaren.</p>`;
+}
+
+function sellerHtml(g) {
+  const open = wide.has(g.key);
+  const s = summary(active(g));
+  const fresh = g.ads.filter((a) => !a.review).length;
+  const left = unseen(g.ads.filter((a) => !isTop(a)));
+  const show = open ? g.ads : g.ads.slice(0, 3);
+  const prices = g.source === "tradera" ? "Köp nu, annars bud just nu" : "utan köparskydd och frakt";
+  return `<li class="sc-row sc-seller" data-seller="${esc(g.key)}">
+    <div class="sc-top"><span class="sc-source">${esc(g.source_name)}</span><b>Säljare med ${adCount(s.ads)}</b>${fresh && fresh < g.ads.length ? `<span class="sc-format">${fresh} ${fresh === 1 ? "ny" : "nya"} sedan du granskade</span>` : ""}</div>
+    <ul class="sc-ads">${show.map((a) => sellerItem(a, g)).join("")}</ul>
+    <table class="sc-table"><tbody>
+      <tr><td>Aktiva annonser</td><td>${s.ads}</td></tr>
+      <tr><td>Figurer i annonserna</td><td>${s.uncounted === s.ads ? "okänt" : `${s.uncounted ? "minst " : ""}${s.figures}${s.uncounted ? ` <span class="muted">(okänt i ${adCount(s.uncounted)})</span>` : ""}`}</td></tr>
+      <tr><td>Annonserat totalt <span class="muted">(${prices})</span></td><td>${ore(s.total_ore)}${s.unpriced ? ` <span class="muted">(${adCount(s.unpriced)} utan pris)</span>` : ""}</td></tr>
+      <tr><td>Snitt per annons</td><td>${s.avg_ore == null ? "–" : ore(s.avg_ore)}</td></tr>
+    </tbody></table>
+    <button type="button" class="secondary sc-fold" data-wide aria-expanded="${open}">${open ? "Visa mindre" : `Visa alla ${s.ads} och räkna på paketbud`}</button>
+    ${open ? `<div class="sc-labels"><button type="button" class="chip" data-all="1">Välj alla</button><button type="button" class="chip" data-all="0">Välj inga</button></div>
+      <div class="sc-bids">${bidsHtml(g)}</div>
+      <label class="field"><span>Eget paketbud i kronor</span><input type="text" inputmode="decimal" data-own value="${esc(owns.get(g.key) ?? "")}"></label>
+      <p class="hint">${g.source === "tradera" ? "Aktiva: annonser vi har sett som inte är avslutade. En annons kan redan vara såld till Köp nu." : "Aktiva: annonser vi har sett de senaste 14 dagarna. En annons kan ha sålts sedan dess. Öppna den och märk den som såld, så räknas den inte med."}</p>` : ""}
+    <div class="sc-review">${left.length ? `<button type="button" class="chip" data-review="1">Markera säljaren som granskad</button>` : `<span class="muted">Säljaren är granskad.</span> <button type="button" class="link" data-review="0">Ångra</button>`}</div>
+  </li>`;
+}
+const drawSeller = (key) => {
+  const g = rows.find((r) => r.key === key);
+  document.querySelector(`#sc-list [data-seller="${key}"]`).outerHTML = sellerHtml(g);
+  observe();
+  showModels();
+};
+const drawBids = (g) => (document.querySelector(`#sc-list [data-seller="${g.key}"] .sc-bids`).innerHTML = bidsHtml(g));
+
+// Knapparna på säljarens eget kort. Svarar true om trycket är hanterat.
+function sellerClick(e) {
+  const g = sellerOf(e.target);
+  if (!g) return false;
+  const on = (sel) => e.target.closest(sel);
+  if (on("[data-wide]")) {
+    wide.has(g.key) ? wide.delete(g.key) : wide.add(g.key);
+    drawSeller(g.key);
+    if (!wide.has(g.key)) document.querySelector(`#sc-list [data-seller="${g.key}"]`).scrollIntoView({ block: "nearest" });
+  } else if (on("[data-all]")) {
+    const p = picked(g);
+    for (const a of g.ads) on("[data-all]").dataset.all === "1" && a.price_ore > 0 ? p.add(a.key) : p.delete(a.key);
+    drawSeller(g.key);
+  } else if (on("[data-review]") && !on("[data-key]")) {
+    const reviewed = on("[data-review]").dataset.review === "1";
+    const list = g.ads.filter((a) => !isTop(a));
+    reviewHere((reviewed ? unseen(list) : list).map((a) => a.key), reviewed, () => drawSeller(g.key));
+  } else return false;
+  return true;
+}
+// Hela kortet för en annons hos en säljare hämtas när du öppnar den.
+async function openInSeller(key, button) {
+  button.disabled = true;
+  try {
+    if (!full.has(key)) await refreshCard(key);
+    opened.add(key);
+  } catch (err) {
+    $("sc-msg").textContent = `Annonsen kunde inte öppnas: ${err.message}`;
+  }
+  repaint(key);
 }
 
 function cardHtml(r) {
@@ -412,7 +597,7 @@ function cardHtml(r) {
     </div>
     <div class="sc-preview">${previewHtml(r)}</div>
     <p class="sc-price">${priceLine(r)}</p>
-    ${gateHtml(r)}${geminiHtml(r)}${calcHtml(r)}${buyHtml(r)}
+    ${reviewHtml(r)}${gateHtml(r)}${geminiHtml(r)}${calcHtml(r)}${buyHtml(r)}
     ${r.label ? "" : labelButtons(LABEL_TEXT)}
     ${verdict(r)}
   </li>`;
@@ -424,8 +609,12 @@ function render() {
   observe();
   showModels();
   drawPrios();
+  drawMark();
+  $("sc-reviewed").hidden = !["partier", "sma", "open", "older"].includes(filter);
+  $("sc-reviewed").classList.toggle("on", reviewed);
+  $("sc-reviewed").setAttribute("aria-pressed", reviewed);
   $("sc-empty").hidden = rows.length > 0;
-  $("sc-empty").textContent = filter === "partier" ? "Inga partier just nu. Resten finns under Små och bortsorterade." : filter === "relevanta" ? "Du har inte märkt någon annons som relevant än." : "Inget att visa här.";
+  $("sc-empty").textContent = filter === "partier" ? "Inga nya partier just nu. Resten finns under Visa granskade och Små och bortsorterade." : filter === "relevanta" ? "Du har inte märkt någon annons som relevant än." : "Inget att visa här.";
   $("sc-more").hidden = !next;
   $("sc-count").textContent = total ? `Visar ${rows.length} av ${total}` : "";
   for (const b of document.querySelectorAll("#sc-filter .chip")) b.classList.toggle("on", b.dataset.filter === filter);
@@ -488,13 +677,15 @@ async function load(more = false) {
   const version = ++loadVersion;
   if (!more) {
     broken.clear();
+    full.clear();
+    drawUndo();
     // Ny laddning: försök igen med det som inte gick att hämta.
     capped = false;
     for (const [id, p] of previews) if (p.error) previews.delete(id);
   }
   try {
     if (!more) await loadStatus();
-    const r = await d.api({ op: "scout_list", v: 2, source, filter, order, ...(filter === "partier" && prio ? { prio } : {}), limit: PAGE, after: more ? next : null });
+    const r = await d.api({ op: "scout_list", v: 2, source, filter, order, reviewed, sellers: true, ...(filter === "partier" && prio ? { prio } : {}), limit: PAGE, after: more ? next : null });
     if (version !== loadVersion) return; // ett nyare filter har valts under tiden
     const got = (r.rows ?? []).map(withKey);
     rows = more ? [...rows, ...got.filter((x) => !rows.some((y) => y.key === x.key))] : got;
@@ -599,12 +790,12 @@ async function loadFollowup() {
 }
 
 async function setLabel(key, label) {
-  const old = rows.find((r) => r.key === key);
+  const old = adOf(key);
   if (!old) return;
   $("sc-msg").textContent = "";
   try {
     const r = await d.api({ op: "scout_label", v: 2, key, label, ...(isTradera(old) ? { id: old.id } : {}) });
-    rows = rows.map((x) => (x.key === key ? { ...withKey(r.row), calc: x.calc, gate: x.gate, gemini: x.gemini } : x));
+    change(key, (x) => ({ ...x, system: undefined, ...withKey(r.row), calc: x.calc, gate: x.gate, gemini: x.gemini }));
     render();
     loadStatus().catch(() => {});
   } catch (err) {
@@ -667,6 +858,25 @@ export function setupScout({ api, openProduct, openQuick }) {
     load();
   });
   $("sc-more").addEventListener("click", () => load(true));
+  $("sc-reviewed").addEventListener("click", () => {
+    reviewed = !reviewed;
+    load();
+  });
+  $("sc-mark-all").addEventListener("click", markAll);
+  $("sc-undo").addEventListener("click", (e) => e.target.closest("[data-undo]") && undoAll());
+  $("sc-list").addEventListener("change", (e) => {
+    const g = e.target.matches("[data-pick]") && sellerOf(e.target);
+    if (!g) return;
+    const { key } = e.target.closest("[data-key]").dataset;
+    e.target.checked ? picked(g).add(key) : picked(g).delete(key);
+    drawBids(g);
+  });
+  $("sc-list").addEventListener("input", (e) => {
+    const g = e.target.matches("[data-own]") && sellerOf(e.target);
+    if (!g) return;
+    owns.set(g.key, e.target.value);
+    drawBids(g);
+  });
   $("sc-follow-fold").addEventListener("toggle", (e) => {
     if (e.target.open) loadFollowup();
   });
@@ -682,9 +892,18 @@ export function setupScout({ api, openProduct, openQuick }) {
     saveRules(e.target);
   });
   $("sc-list").addEventListener("click", (e) => {
+    if (sellerClick(e)) return;
     const li = e.target.closest("[data-key]");
     if (!li) return;
     const { key } = li.dataset;
+    const rv = e.target.closest("[data-review]");
+    if (rv) return reviewHere([key], rv.dataset.review === "1", () => repaint(key));
+    if (e.target.closest("[data-open]") && sellerOf(li)) {
+      const g = sellerOf(li);
+      if (wide.has(g.key)) return openInSeller(key, e.target.closest("[data-open]"));
+      wide.add(g.key);
+      return drawSeller(g.key);
+    }
     if (e.target.closest("[data-open], [data-fold]")) {
       opened.has(key) ? opened.delete(key) : opened.add(key);
       repaint(key);

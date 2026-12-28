@@ -1393,6 +1393,48 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
       await pg.click('#sc-filter [data-filter="relevanta"]');
       await pg.waitForFunction(() => document.querySelector('.sc-row[data-key="vinted:990001"]') && !document.querySelector(".sc-tile"), null, { timeout: 5000 }).catch(() => fail("Mina relevanta saknar den märkta annonsen"));
       if (calls !== 1) fail("galleriet anropade Gemini");
+      // Säljare med flera annonser: ett kort, urval och paketbud. Markera alla visade, ångra, prissänkning och ny annons.
+      {
+        const db = SC_ENV.DB.sqlite;
+        db.exec("UPDATE scout_external SET data = json_set(data, '$.seller_id', '5001') WHERE external_id IN ('990003', '990004', '990005', '990006', '990007')");
+        const g = '.sc-seller[data-seller="seller:vinted:5001"]';
+        const plain = async (sel) => (await pg.textContent(sel)).replace(/[\u00a0\u202f]/g, " ").replace(/\s+/g, " ");
+        await pg.click('#sc-filter [data-filter="partier"]');
+        await pg.waitForSelector(g, { timeout: 5000 }).catch(() => fail("säljarkortet saknas"));
+        if (!/Säljare med 5 annonser[\s\S]*Aktiva annonser ?5[\s\S]*Figurer i annonserna ?okänt[\s\S]*500 kr[\s\S]*Snitt per annons ?100 kr/.test(await plain(g))) fail(`säljarkortet är ofullständigt: ${await plain(g)}`);
+        if (await pg.locator('#sc-list [data-key="vinted:990007"]').count() !== 1) fail("samma annons visas två gånger");
+        await pg.click(`${g} [data-wide]`);
+        await pg.waitForSelector(`${g} .sc-bids`);
+        if ((await pg.locator(`${g} .sc-tile`).count()) !== 5 || (await pg.locator(`${g} .sc-tile a[href*="vinted.se/items/"]`).count()) !== 5) fail("säljarens galleri saknar annonser eller länkar");
+        if (!/5 annonser valda: 500 kr[\s\S]*20 % ?400 kr ?80 kr ?30 % ?350 kr ?70 kr ?40 % ?300 kr ?60 kr ?50 % ?250 kr ?50 kr/.test(await plain(`${g} .sc-bids`))) fail(`paketbuden är fel: ${await plain(`${g} .sc-bids`)}`);
+        await pg.uncheck(`${g} [data-key="vinted:990007"] [data-pick]`);
+        await pg.fill(`${g} [data-own]`, "185");
+        if (!/4 annonser valda: 380 kr[\s\S]*Ditt bud, 51,3 % ?185 kr ?46 kr/.test(await plain(`${g} .sc-bids`))) fail(`eget bud är fel: ${await plain(`${g} .sc-bids`)}`);
+        if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("säljarkortet ger vågrät rullning");
+        if (process.env.SHOT_SC) await pg.locator(g).screenshot({ path: process.env.SHOT_SC.replace(".png", "-saljare.png"), style: SHOT_STYLE });
+        // Hela kortet med Gemini-knappen öppnas inne hos säljaren.
+        await pg.click(`${g} [data-key="vinted:990003"] [data-open]`);
+        await pg.waitForSelector(`${g} .sc-row[data-key="vinted:990003"] [data-gemini]`, { timeout: 5000 }).catch(() => fail("annonsen öppnas inte hos säljaren"));
+        await pg.click(`${g} [data-key="vinted:990003"] [data-fold]`);
+        await pg.waitForSelector(`${g} .sc-tile[data-key="vinted:990003"]`);
+        if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-ordning.png"), fullPage: true, style: SHOT_STYLE });
+        await pg.click("#sc-mark-all");
+        await pg.waitForFunction(() => /annonser är granskade/.test(document.querySelector("#sc-undo").textContent) && !document.querySelector("#sc-list > li"), null, { timeout: 5000 }).catch(() => fail("granskade annonser döljs inte"));
+        await pg.click("#sc-reviewed");
+        await pg.waitForFunction((x) => /Säljaren är granskad/.test(document.querySelector(x)?.textContent ?? ""), g, { timeout: 5000 }).catch(() => fail("Visa granskade visar inte säljaren"));
+        await pg.click("#sc-reviewed");
+        await pg.waitForFunction(() => !document.querySelector("#sc-list > li"));
+        // Sänkt pris och en ny annons visar säljaren igen.
+        db.exec("UPDATE scout_external SET data = json_set(data, '$.price_ore', 4000) WHERE external_id = '990004'");
+        put.run("990008", now, now, JSON.stringify({ ...JSON.parse(data(8)), seller_id: "5001" }));
+        await pg.click("#sc-refresh");
+        await pg.waitForFunction((x) => /1 ny sedan du granskade[\s\S]*5 annonser valda/.test(document.querySelector(x)?.textContent ?? "") && /Sänkt pris: 90/.test(document.querySelector(x).textContent), g, { timeout: 5000 }).catch(async () => fail(`säljaren kommer inte tillbaka: ${await pg.textContent("#sc-list")}`));
+        if (process.env.SHOT_SC) await pg.locator(g).screenshot({ path: process.env.SHOT_SC.replace(".png", "-saljare-ny.png"), style: SHOT_STYLE });
+        await pg.click(`${g} > .sc-review [data-review="1"]`);
+        await pg.waitForFunction((x) => /Säljaren är granskad/.test(document.querySelector(x).textContent), g);
+        db.exec("UPDATE scout_external SET reviewed_at = NULL, reviewed_ore = NULL; UPDATE scout_hits SET reviewed_at = NULL, reviewed_price = NULL, reviewed_buy = NULL");
+        if (calls !== 1) fail("säljarkortet anropade Gemini");
+      }
       SC_ENV.DB.sqlite.exec("DELETE FROM scout_external WHERE external_id LIKE '99000%'");
       await pg.setViewportSize(size);
       await pg.click('#sc-source [data-source="tradera"]');

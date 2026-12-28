@@ -49,7 +49,20 @@ function readCard(doc, item, link) {
   return { lang, card: { source: "vinted", external_id: id, ...fields, image_url, promoted: false } };
 }
 
+// Säljarens nummer står inte på kortet, men i sidans egna data om samma annons. Skriptet körs aldrig, texten söks bara igenom.
+// Saknas numret, eller säger sidan emot sig själv, är säljaren okänd och kortet ändå giltigt.
+export function sellerIds(html) {
+  const out = new Map();
+  for (const part of String(html ?? "").split(/productItem\\?":\{/).slice(1)) {
+    const id = part.match(/^\\?"id\\?":([1-9]\d{0,19})\b/)?.[1];
+    const seller = part.slice(0, 5000).match(/\\?"user\\?":\{\\?"id\\?":([1-9]\d{0,19})\b/)?.[1];
+    if (id && seller) out.set(id, out.has(id) && out.get(id) !== seller ? null : seller);
+  }
+  return out;
+}
+
 export function parseVinted(html) {
+  const sellers = sellerIds(html);
   const doc = parseHtml(html);
   const closet = (n) => /^closet/.test(attr(n, "data-testid") ?? "");
   const items = findAll(doc, (n) => attr(n, "data-testid") === "grid-item");
@@ -66,7 +79,7 @@ export function parseVinted(html) {
     try {
       const { lang, card } = readCard(doc, item, link);
       langs[lang] = (langs[lang] ?? 0) + 1;
-      cards.push(card);
+      cards.push({ ...card, seller_id: sellers.get(card.external_id) ?? null });
     } catch (err) {
       errors.push(["lank_eller_id", "okant_kortformat"].includes(err.message) ? err.message : "kort_olasligt");
     }
