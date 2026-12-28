@@ -226,6 +226,9 @@ async function confirm(db, body, now, base) {
   const price = int(body.price ?? cur.price);
   if (price == null || price <= 0) throw new Error("Priset saknas");
   const external = link.external_id ?? `app:${id}`;
+  // Ett tidigare försök kan ha avbrutits efter att annonsen sparats utan länk. Samma post får då
+  // annons-ID:t, i stället för att det blir två.
+  if (link.external_id) await db.prepare("UPDATE OR IGNORE inv_listings SET external_id = ?1 WHERE channel = 'vinted' AND account = '' AND external_id = ?2").bind(external, `app:${id}`).run();
   const listing_id = await upsertListing(db, { channel: "vinted", external_id: external, title, price_ore: price * 100, url: link.url, first_published_at: now, checked_at: now }, now);
   await db.prepare("INSERT OR IGNORE INTO inv_listing_items (listing_id, item_id, added_at) VALUES (?1, ?2, ?3)").bind(listing_id, cur.item_id, now).run();
   const won = await all(
