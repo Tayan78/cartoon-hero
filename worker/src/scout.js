@@ -233,7 +233,7 @@ async function scoutV2(env, body, op, now) {
   const want = ["tradera", ...EXTERNAL].includes(body.source) ? [body.source] : ["tradera", ...EXTERNAL];
   const limit = Math.min(Math.max(Number(body.limit) || 60, 1), 200);
   const oldest = body.order === "oldest";
-  if (["partier", "sma"].includes(body.filter)) return lotsPage(env, body, { want, limit, oldest }, now);
+  if (["partier", "sma", "relevanta"].includes(body.filter)) return lotsPage(env, body, { want, limit, oldest }, now);
   const a = body.after && typeof body.after === "object" ? { first_seen: String(body.after.first_seen ?? ""), source: String(body.after.source ?? "tradera"), id: String(body.after.id ?? "0") } : null;
   const sources = want.filter((s) => s !== "tradera");
   const none = { rows: [], total: 0 };
@@ -265,7 +265,7 @@ async function extras(env, keys, now) {
 
 const lotRow = (r, more) => ({ ...(r.source === "tradera" ? withKey(reviewRow(r.raw)) : cardOf(r.raw)), ...more.of(r.key), gate: r.gate });
 
-// Partier och Små och bortsorterade. Här visas skälen direkt, så märkningen är inte längre blind i de vyerna.
+// Partier, Små och bortsorterade och Relevanta. Här visas skälen direkt, så märkningen är inte längre blind i de vyerna.
 async function lotsPage(env, body, { want, limit, oldest }, now) {
   const { values } = await settingsOf(env.DB);
   const prio = ["A", "B", "C"].includes(body.prio) ? body.prio : null;

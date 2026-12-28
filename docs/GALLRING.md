@@ -1,7 +1,10 @@
 # Gallringen: Partier i Inköparen
 
-Inköparen öppnas i vyn **Partier**. Där syns bara annonser som ser ut som större partier, i ordningen A, B och C, var och en
-med skälet. Resten ligger under **Små och bortsorterade**. De äldre vyerna (Att granska, Märkta, Alla) är oförändrade.
+Inköparen öppnas i vyn **Partier**, i ordningen A, B och C. A och B visas som kort med skälet. C är ett galleri med tre bilder
+per rad: pris, plattform och en länk till annonsen. Tryck på bilden för hela kortet med skälet, märkningen och Räkna med Gemini.
+
+**Mina relevanta** visar alla annonser du har märkt som relevanta, från alla källor, oavsett ålder och vad gallringen säger.
+Resten av de prövade annonserna ligger under **Små och bortsorterade**. Att granska, Märkta och Alla är oförändrade.
 
 Gallringen läser det som redan är insamlat när vyn öppnas. Den sparar inget, anropar ingen AI och påverkar varken
 insamling, köer eller notiser. Reglerna finns i `lib/lotgate.js`, urvalet i `worker/src/lots.js`.
@@ -14,14 +17,24 @@ Antalet tas från det säkraste som finns: dina antal, Gemini, annonstexten och 
 | --- | --- | --- |
 | A | Vinst till Köp nu, eller ett bud under gränsen för ROI 50 % | aldrig |
 | B | Budet är under noll-gränsen, priset saknas, eller antalet kommer bara från den lokala bildanalysen | Tydliga tecken på parti, och högst 20 hästar behövs för att gå plus |
-| C | Går ihop bara om det finns ryttare med, eller sorten är okänd | Svagare tecken på parti |
+| C | Går ihop bara om det finns ryttare med, eller sorten är okänd | Alla andra |
 
 Tecken på parti är hästar eller ryttare i plural, ord som paket och samling, flera modellnummer, stall och fordon, och ett pris
-som är högt för en ensam figur. Bara ordet "hästar" ger C. Fyra eller fem figurer får C om de ger vinst till fast pris.
-Nämns inte Schleich i rubriken blir det högst C, tills du eller Gemini har räknat.
+som är högt för en ensam figur. Bara ordet "hästar" ger C. Nämns inte Schleich i rubriken blir det högst C, tills du eller Gemini
+har räknat.
 
-Bortsorterat: färre figurer, inga tecken på parti, för dyrt även för 30 figurer, avslutat, märkt som irrelevant eller sålt,
-och annonser på Vinted och Blocket som är äldre än 14 dagar.
+**Okänt antal** räcker aldrig för att sortera bort en annons, inte heller tillsammans med ett högt pris. Hittar den lokala
+bildanalysen inget är antalet okänt, inte noll.
+
+**Färre än sex figurer** ger C om det är ryttare eller fjordingar, eller om fyra eller fem figurer ger vinst till fast pris.
+
+Bortsorterat: för få figurer, för dyrt för ett känt antal, en enda figur eller ett enda modellnummer enligt rubriken, bara
+tillbehör, ett enda annat djur, annan serie eller annat märke, avslutat, märkt som irrelevant eller sålt, och annonser på Vinted
+och Blocket som är äldre än 14 dagar.
+
+**Urvalet** (`selected`) är partier och oklara, plus de som insamlingen lade bland enstaka men som kan vara fler: rubriker med
+"djur", "figurer" eller "gubbar", felstavade "Schleich", fjordingar, och hästar för minst 300 kr. Tradera-rubriker sparas inte, så
+därifrån följer alla enstaka utan modellnummer med, och en fjording känns bara igen på Vinted och Blocket.
 
 **Köp nu och auktion bedöms var för sig.** Köp nu är vad du betalar och ger vinst och ROI. Ett bud eller utrop är inte
 slutpriset, så där visas i stället hur högt priset får gå för att gå plus och för ROI 50 %.

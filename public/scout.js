@@ -18,7 +18,7 @@ const GROUP_TEXT = { parti: "Möjligt häst-/ryttarparti", oklart: "Oklart", ens
 const COUNT_TEXT = { horses: "hästar", riders: "ryttare", accessories: "tillbehör", figures: "figurer", parts: "delar", unspecified: "ospecificerat" };
 
 let d = null; // { api }
-let filter = "partier"; // partier | sma (gallringen, lib/lotgate.js) | open | labeled | all | older
+let filter = "partier"; // partier | relevanta | sma (gallringen, lib/lotgate.js) | open | labeled | all | older
 let prio = null; // A, B eller C i Partier
 let prios = null;
 let gemini = null; // läget från servern: { enabled, full, sources }
@@ -28,7 +28,8 @@ let order = "newest";
 let rows = [];
 let next = null; // markör till nästa sida
 let total = 0;
-const PAGE = 50;
+const PAGE = 60; // jämnt delbart med tre bilder per rad
+const opened = new Set(); // rutor i galleriet som är utfällda till hela kortet
 
 // Rubrik och bild hämtas från Tradera först när raden syns, och hålls bara i minnet.
 const previews = new Map(); // id → { title, image, image_large, ended } | { gone } | { error }
@@ -62,8 +63,9 @@ async function showModels() {
 }
 
 function paint(id) {
-  const box = document.querySelector(`#sc-list .sc-row[data-key="tradera:${id}"] .sc-preview`);
-  if (box) box.innerHTML = previewHtml({ id });
+  const el = document.querySelector(`#sc-list [data-key="tradera:${id}"]`);
+  if (el?.matches(".sc-tile")) el.outerHTML = tileHtml(rows.find((x) => x.key === el.dataset.key));
+  else if (el) el.querySelector(".sc-preview").innerHTML = previewHtml({ id });
 }
 
 function want(id) {
@@ -100,7 +102,7 @@ function observe() {
   seen = new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) want(Number(e.target.dataset.key.split(":")[1]));
   }, { rootMargin: "300px 0px" });
-  for (const li of document.querySelectorAll('#sc-list .sc-row[data-key^="tradera:"]')) seen.observe(li);
+  for (const li of document.querySelectorAll('#sc-list [data-key^="tradera:"]')) seen.observe(li);
 }
 
 const kr = (n) => (n == null ? "–" : `${Math.round(n).toLocaleString("sv-SE")} kr`);
@@ -238,7 +240,7 @@ function geminiHtml(r) {
 
 const repaint = (key) => {
   const r = rows.find((x) => x.key === key);
-  const el = document.querySelector(`#sc-list .sc-row[data-key="${key}"]`);
+  const el = document.querySelector(`#sc-list [data-key="${key}"]`);
   if (!r || !el) return;
   el.outerHTML = rowHtml(r);
   observe();
@@ -374,11 +376,33 @@ function externalHtml(r) {
 
 function paintImage(key) {
   const r = rows.find((x) => x.key === key);
+  const tile = document.querySelector(`#sc-list .sc-tile[data-key="${key}"]`);
+  if (tile) tile.outerHTML = tileHtml(r);
   const el = document.querySelector(`#sc-list .sc-row[data-key="${key}"] :is(.sc-ext-img, .sc-noimg)`);
   if (r && el) el.outerHTML = externalImage(r);
 }
 
+// ---------- Galleriet ----------
+// Prio C i Partier: tre bilder per rad. Ett tryck på bilden fäller ut hela kortet på samma plats.
+const inGallery = (r) => filter === "partier" && r.gate?.prio === "C";
+const KIND_TEXT = { bud: "bud", utrop: "utrop", fast: "Köp nu" };
+function tileHtml(r) {
+  const p = isTradera(r) ? (previews.get(r.id) ?? { wait: !capped }) : { title: r.title_sv ?? r.title, image: broken.has(r.key) ? null : r.image };
+  const name = isTradera(r) ? "Tradera" : r.source_name;
+  const price = isTradera(r) ? `${kr(r.price ?? r.buy_now)}${KIND_TEXT[r.price_kind] ? ` <span class="muted">${KIND_TEXT[r.price_kind]}</span>` : ""}` : esc(r.price_text);
+  return `<li class="sc-tile" data-key="${esc(r.key)}">
+    <button type="button" class="sc-thumb" data-open aria-expanded="false" aria-label="Visa mer om ${esc(p.title ?? `annonsen på ${name}`)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="muted">${p.wait ? "Hämtar…" : p.gone ? "Borttagen" : "Ingen bild"}</span>`}</button>
+    <p class="sc-tprice">${price}</p>
+    <a href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Öppna annonsen på ${esc(name)}">${esc(name)} ↗</a>
+  </li>`;
+}
+
 function rowHtml(r) {
+  if (!inGallery(r)) return cardHtml(r);
+  return opened.has(r.key) ? cardHtml(r).replace(/<\/li>\s*$/, `<button type="button" class="secondary sc-fold" data-fold>Visa som liten bild</button></li>`) : tileHtml(r);
+}
+
+function cardHtml(r) {
   if (!isTradera(r)) return externalHtml(r);
   return `<li class="sc-row" data-key="${esc(r.key)}">
     <div class="sc-top">
@@ -401,7 +425,7 @@ function render() {
   showModels();
   drawPrios();
   $("sc-empty").hidden = rows.length > 0;
-  $("sc-empty").textContent = filter === "partier" ? "Inga partier just nu. Resten finns under Små och bortsorterade." : "Inget att visa här.";
+  $("sc-empty").textContent = filter === "partier" ? "Inga partier just nu. Resten finns under Små och bortsorterade." : filter === "relevanta" ? "Du har inte märkt någon annons som relevant än." : "Inget att visa här.";
   $("sc-more").hidden = !next;
   $("sc-count").textContent = total ? `Visar ${rows.length} av ${total}` : "";
   for (const b of document.querySelectorAll("#sc-filter .chip")) b.classList.toggle("on", b.dataset.filter === filter);
@@ -658,9 +682,14 @@ export function setupScout({ api, openProduct, openQuick }) {
     saveRules(e.target);
   });
   $("sc-list").addEventListener("click", (e) => {
-    const li = e.target.closest(".sc-row");
+    const li = e.target.closest("[data-key]");
     if (!li) return;
     const { key } = li.dataset;
+    if (e.target.closest("[data-open], [data-fold]")) {
+      opened.has(key) ? opened.delete(key) : opened.add(key);
+      repaint(key);
+      return document.querySelector(`#sc-list [data-key="${key}"]`).scrollIntoView({ block: "nearest" });
+    }
     const model = e.target.closest("[data-product]");
     if (model) return openProduct(model.dataset.product);
     if (e.target.closest("[data-gemini]")) return countWithGemini(key);
@@ -705,8 +734,9 @@ export function setupScout({ api, openProduct, openQuick }) {
   });
   // Bildfel bubblar inte, därför fångas de på vägen ner.
   $("sc-list").addEventListener("error", (e) => {
-    const key = e.target.closest?.(".sc-ext-img") && e.target.closest(".sc-row")?.dataset.key;
-    if (!key) return;
+    const key = e.target.closest?.(".sc-ext-img, .sc-thumb") && e.target.closest("[data-key]")?.dataset.key;
+    if (!key || broken.has(key)) return;
+    if (key.startsWith("tradera:")) return e.target.remove();
     broken.add(key);
     paintImage(key);
   }, true);

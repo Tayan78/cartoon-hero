@@ -1,7 +1,7 @@
 // Partier i Inköparen (docs/GALLRING.md): kör gallringen på det som redan är insamlat, och kopplar Geminis svar till
 // annonserna. Läser bara. Reglerna finns i lib/lotgate.js.
 import { imageUrl, itemUrl } from "../../lib/external/contract.js";
-import { KEEP_DAYS, externalAd, foundOf, gate, traderaAd } from "../../lib/lotgate.js";
+import { KEEP_DAYS, LOW_SQL, externalAd, foundOf, gate, selected, traderaAd } from "../../lib/lotgate.js";
 
 const DAY = 86_400_000;
 const iso = (t) => new Date(t).toISOString();
@@ -52,14 +52,14 @@ const JOINS = (source, id) => `LEFT JOIN image_jobs i ON i.source = ${source} AN
 const EXTRA = "i.result AS image_result, a.result AS text_result, c.counts AS my_counts";
 const rank = { A: 0, B: 1, C: 2 };
 
-// Relevanta annonser med gallringens beslut. only = en enda annons, oavsett ålder och urval.
-async function judged(db, { sources, only = null, values, now }) {
+// Annonser med gallringens beslut. only = en enda annons, liked = alla du har märkt som relevanta. Båda oavsett ålder och urval.
+async function judged(db, { sources, only = null, liked = false, values, now }) {
   const since = iso(now - KEEP_DAYS * DAY);
   const [hits, ext, lots] = await Promise.all([
     sources.includes("tradera") ? all(db, `SELECT h.*, ${EXTRA} FROM scout_hits h ${JOINS("'tradera'", "CAST(h.id AS TEXT)")}
-      WHERE CASE WHEN ?3 IS NULL THEN h.b_group IN ('parti', 'oklart') AND (h.first_seen >= ?1 OR datetime(h.end_at) > datetime(?2)) ELSE h.id = ?3 END`, since, iso(now), only && Number(only)) : [],
+      WHERE CASE WHEN ?3 IS NOT NULL THEN h.id = ?3 WHEN ?4 THEN h.label = 'rakna' ELSE h.b_group IN ('parti', 'oklart', 'enstaka') AND (h.first_seen >= ?1 OR datetime(h.end_at) > datetime(?2)) END`, since, iso(now), only && Number(only), Number(liked)) : [],
     all(db, `SELECT e.*, ${EXTRA} FROM scout_external e ${JOINS("e.source", "e.external_id")}
-      WHERE e.source IN (SELECT value FROM json_each(?2)) AND CASE WHEN ?3 IS NULL THEN (e.tier <> 'lag' OR e.origin = 'manual') AND e.title IS NOT NULL AND e.first_seen >= ?1 ELSE e.external_id = ?3 END`, since, JSON.stringify(sources), only),
+      WHERE e.source IN (SELECT value FROM json_each(?2)) AND CASE WHEN ?3 IS NOT NULL THEN e.external_id = ?3 WHEN ?4 THEN e.label = 'rakna' ELSE e.title IS NOT NULL AND e.first_seen >= ?1 AND (e.tier <> 'lag' OR e.origin = 'manual' OR (${LOW_SQL})) END`, since, JSON.stringify(sources), only, Number(liked)),
     adLots(db, only && [`${sources[0]}:${only}`]),
   ]);
   const judge = (source, id, r, ad) => {
@@ -67,7 +67,8 @@ async function judged(db, { sources, only = null, values, now }) {
     const found = foundOf({ lot: lots.get(key), correction: json(r.my_counts), image: r.image_result });
     return { key, source, first_seen: r.first_seen, raw: r, gate: gate(ad(r, found), { values, now }) };
   };
-  return [...hits.map((r) => judge("tradera", r.id, r, traderaAd)), ...ext.map((r) => judge(r.source, r.external_id, r, externalAd))];
+  const mine = (source) => (r) => Boolean(only) || liked || selected(source ?? r.source, r);
+  return [...hits.filter(mine("tradera")).map((r) => judge("tradera", r.id, r, traderaAd)), ...ext.filter(mine()).map((r) => judge(r.source, r.external_id, r, externalAd))];
 }
 
 export async function judgeOne(db, key, opts) {
@@ -77,14 +78,15 @@ export async function judgeOne(db, key, opts) {
   return row;
 }
 
-// filter: partier = A, B och C i den ordningen. sma = resten.
+// filter: partier = A, B och C i den ordningen. sma = resten. relevanta = allt du har märkt som relevant, med gallringens skäl.
 export async function gated(db, { filter, prio = null, oldest = false, ...opts }) {
-  const rows = await judged(db, opts);
-  const mine = rows.filter((r) => (filter === "partier") === Boolean(r.gate.prio));
+  const liked = filter === "relevanta";
+  const rows = await judged(db, { ...opts, liked });
+  const mine = liked ? rows : rows.filter((r) => (filter === "partier") === Boolean(r.gate.prio));
   const counts = { A: 0, B: 0, C: 0 };
   if (filter === "partier") for (const r of mine) counts[r.gate.prio]++;
   const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
   const newest = (x, y) => cmp(y.first_seen, x.first_seen) || cmp(y.key, x.key);
-  const order = (x, y) => (rank[x.gate.prio] ?? 9) - (rank[y.gate.prio] ?? 9) || (oldest ? newest(y, x) : newest(x, y));
+  const order = (x, y) => (liked ? 0 : (rank[x.gate.prio] ?? 9) - (rank[y.gate.prio] ?? 9)) || (oldest ? newest(y, x) : newest(x, y));
   return { counts, rows: mine.filter((r) => !prio || r.gate.prio === prio).sort(order), order };
 }

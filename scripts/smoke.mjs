@@ -1360,6 +1360,43 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
     await wait((s) => /Dina antal: 7 hästar, 1 föl, 5 ryttare[\s\S]*Gemini sa: 7 hästar, 1 föl, 4 ryttare/i.test(document.querySelector(s)?.textContent ?? ""), "facit sparades inte");
     if (/Räkna igen/.test(await pg.textContent(ad))) fail("ett kontrollerat parti går att räkna igen");
     if (calls !== 1) fail(`Gemini anropades ${calls} gånger`);
+    // Prio C: tre bilder per rad med pris, plattform och länk. Ett tryck fäller ut kortet med Gemini-knappen.
+    {
+      const data = (i) => JSON.stringify({ reasons: ["inga_partitecken", "bara_marke"], counts: {}, model_numbers: [], price_ore: 5000 + i * 1000, image_url: `https://images1.vinted.net/t/${i}.jpeg` });
+      const put = SC_ENV.DB.sqlite.prepare("INSERT INTO scout_external (source, external_id, first_seen, changed_at, origin, tier, title, data) VALUES ('vinted', ?, ?, ?, 'live', 'kolla_bild', 'Schleich', ?)");
+      const now = new Date().toISOString();
+      for (let i = 1; i <= 7; i++) put.run(`99000${i}`, now, now, data(i));
+      await pg.route("https://images1.vinted.net/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: decodeURIComponent(SC_IMG.split(",")[1]) }));
+      await pg.click('#sc-source [data-source="all"]');
+      await pg.waitForFunction(() => document.querySelectorAll("#sc-list .sc-tile").length >= 7, null, { timeout: 5000 }).catch(() => fail("galleriet saknas"));
+      const size = pg.viewportSize();
+      await pg.setViewportSize({ width: 390, height: 844 });
+      const perRow = await pg.evaluate(() => {
+        const tops = [...document.querySelectorAll("#sc-list .sc-tile")].map((x) => Math.round(x.getBoundingClientRect().top));
+        return tops.filter((t) => t === tops[0]).length;
+      });
+      if (perRow !== 3) fail(`galleriet har ${perRow} bilder per rad på mobil`);
+      const tile = '.sc-tile[data-key="vinted:990001"]';
+      const text = (await pg.textContent(tile)).replace(/\u00a0/g, " ");
+      if (!/60 kr[\s\S]*Vinted/.test(text) || !/vinted\.se\/items\/990001/.test(await pg.getAttribute(`${tile} a`, "href"))) fail(`rutan är ofullständig: ${text}`);
+      if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("galleriet ger vågrät rullning");
+      if (process.env.SHOT_SC) await pg.screenshot({ path: process.env.SHOT_SC.replace(".png", "-galleri.png"), fullPage: true, style: SHOT_STYLE });
+      await pg.click(`${tile} [data-open]`);
+      const card = '.sc-row[data-key="vinted:990001"]';
+      await pg.waitForSelector(`${card} [data-gemini]`);
+      if (!/Prio C[\s\S]*Antalet är okänt/.test(await pg.textContent(card))) fail("det utfällda kortet saknar skälet");
+      // Märkt som relevant: finns kvar i Mina relevanta.
+      await pg.click(`${card} [data-label="rakna"]`);
+      await pg.waitForSelector(`${card} [data-unlabel]`);
+      await pg.click(`${card} [data-fold]`);
+      await pg.waitForSelector(tile);
+      await pg.click('#sc-filter [data-filter="relevanta"]');
+      await pg.waitForFunction(() => document.querySelector('.sc-row[data-key="vinted:990001"]') && !document.querySelector(".sc-tile"), null, { timeout: 5000 }).catch(() => fail("Mina relevanta saknar den märkta annonsen"));
+      if (calls !== 1) fail("galleriet anropade Gemini");
+      SC_ENV.DB.sqlite.exec("DELETE FROM scout_external WHERE external_id LIKE '99000%'");
+      await pg.setViewportSize(size);
+      await pg.click('#sc-source [data-source="tradera"]');
+    }
     globalThis.AD_ON = false;
     await pg.click('#sc-filter [data-filter="open"]');
     await pg.waitForFunction(() => document.querySelector('.sc-row[data-key="tradera:768000002"]') && !document.querySelector(".sc-gate"));
