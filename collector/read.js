@@ -10,7 +10,7 @@ export const ADAPTERS = {
 };
 // De enda två sidor som läses (worker/src/external-run.js). Samma filter som kontrolleras i check.
 export const SEARCH_URL = {
-  blocket: "https://www.blocket.se/recommerce/forsale/search?q=schleich&sort=PUBLISHED_DESC",
+  blocket: "https://www.blocket.se/recommerce/forsale/search?q=schleich",
   vinted: "https://www.vinted.se/catalog?catalog%5B%5D=1499&currency=SEK&brand_ids%5B%5D=291122&order=newest_first",
 };
 const PAUSE_MS = 15 * 60 * 1000;

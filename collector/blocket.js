@@ -1,10 +1,11 @@
 // Blockets sökresultat (sparad, renderad HTML) → kort. Osäkra fält blir null, aldrig gissningar.
 import { SOURCES, imageUrl } from "../lib/external/contract.js";
+import { isAge as ageLike } from "../lib/external/age.js";
 import { attr, closest, elements, find, findAll, hasClass, parseHtml, textOf, walk } from "./html.js";
 
-export const SEARCH = { search_id: "schleich", filter_version: "published-desc-1", sort: "PUBLISHED_DESC" };
+// Utan sorteringsval: robots.txt tillåter inte adresser med sort=. Blocket väljer då själv "Relevans".
+export const SEARCH = { search_id: "schleich", filter_version: "relevance-1", sort: "RELEVANCE" };
 const BASE = "https://www.blocket.se";
-const AGE = /^(nyss|just nu|i ?dag|i ?går|(\d+|en|ett)\s*(sek|min|h$|tim|dag|d$|veck|v$|mån|år)\p{L}*)/iu;
 
 // "1 500 kr" → 150000 öre. "50 kr/st" → styckpris. Allt annat (Säljes, intervall, flera belopp) → null.
 export function parsePrice(text) {
@@ -34,7 +35,7 @@ function readCard(article, link) {
   const labels = new Set([...walk(article)].filter((n) => n.nodeName === "#text" && !closest(n, (p) => p === h2)).map((n) => n.value.replace(/\s+/gu, " ").trim()));
   // Första bilden i telefonstorlek. Saknas den är kortet ändå giltigt.
   const image_url = findAll(article, (n) => n.tagName === "img").map((n) => imageUrl("blocket", (attr(n, "src") ?? "").replace("/dynamic/default/", "/dynamic/480w/"))).find(Boolean) ?? null;
-  const isAge = AGE.test(spans[1] ?? "");
+  const isAge = ageLike(spans[1]);
   return {
     source: "blocket",
     external_id: id,
@@ -79,6 +80,6 @@ export function checkBlocket({ url, sort }) {
   const u = new URL(url);
   if (u.protocol !== "https:" || u.host !== SOURCES.blocket.host || u.pathname.replace(/\/$/, "") !== "/recommerce/forsale/search") return "fel_adress";
   if (u.searchParams.get("q")?.toLowerCase() !== "schleich") return "fel_filter";
-  if (u.searchParams.get("sort") !== SEARCH.sort || sort !== SEARCH.sort) return "fel_sortering";
+  if (u.searchParams.has("sort") || sort !== SEARCH.sort) return "fel_sortering";
   return null;
 }

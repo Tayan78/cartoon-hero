@@ -1285,12 +1285,19 @@ await smokeVintedQueue({ browser, handler, fail, errors, shot: process.env.SHOT_
   await recordPage(SC_ENV.DB, [{ id: 768000001, shortDescription: "Schleich 10 hästar", itemType: "PureBuyItNow", buyItNowPrice: 200 }]);
   SC_ENV.DB.sqlite.exec("UPDATE scout_hits SET first_seen = '2020-01-01' WHERE id <> 768000001; UPDATE scout_external SET first_seen = '2020-01-01'");
   await runQueue(SC_ENV, { get: async () => ({ shortDescription: "Schleich 10 hästar", shippingOptions: [{ cost: 65 }] }) });
-  globalThis.EXT_STATUS = await externalStatus(SC_ENV);
+  // Uppföljningen av Blocket har egna siffror i testerna; här provas bara att kortet visas rätt.
+  const follow = {
+    since: "2026-12-10T10:00:00Z", until: "2026-12-24T10:00:00Z", done: false, takeover: 9, before: { days: 4.6, new: 19, relevant: 6, new_per_day: 4.1, relevant_per_day: 1.3 },
+    after: { days: 6, new: 20, relevant: 9, new_per_day: 3.3, relevant_per_day: 1.5, fresh: 15, aged: 20, median_min: 90 }, days: Array.from({ length: 14 }, (_, i) => ({ day: `2026-12-${10 + i}`, new: (i * 5) % 7, relevant: 1 })),
+  };
+  globalThis.EXT_STATUS = { ...(await externalStatus(SC_ENV)), follow };
   await pg.evaluate(() => (location.hash = "#ops"));
   await pg.waitForFunction(() => /Inköparen · Vinted/.test(document.querySelector("#o-runs")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => fail("Drift visar inte de externa källorna"));
   const ops = await pg.textContent("#o-runs");
   if (!/Inköparen · Blocket[\s\S]*Igång[\s\S]*ingen notis:[\s\S]*Inköparen · Vinted[\s\S]*Avstängd[\s\S]*1 manuella/.test(ops)) fail(`Drift är fel: ${ops}`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Drift ger vågrät rullning");
+  if (!/Blocket utan sortering[\s\S]*6 av 14 dagar[\s\S]*Före \(4,6 d\)[\s\S]*Nya annonser4,13,3−20 %[\s\S]*Relevanta1,31,5\+15 %[\s\S]*2 h i median\. 15 av 20[\s\S]*9 äldre annonser/.test(await pg.textContent("#o-follow"))) fail(`uppföljningen av Blocket är fel: ${await pg.textContent("#o-follow")}`);
+  if (process.env.SHOT_SC) await pg.locator("#o-follow").screenshot({ path: process.env.SHOT_SC.replace(".png", "-blocket-uppfoljning.png") });
   // Analyskön: läget syns och schablonerna går att ändra.
   if (!/Automatisk värdering[\s\S]*Igång[\s\S]*\d+ klara[\s\S]*\d+ med kalkyl/.test(ops)) fail(`Analyskön visas inte i Drift: ${ops}`);
   await pg.click("#o-analysis summary");

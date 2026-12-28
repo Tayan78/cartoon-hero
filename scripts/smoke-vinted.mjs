@@ -35,6 +35,8 @@ async function seed() {
 export async function smokeVintedQueue({ browser, handler, fail, errors, shot, style }) {
   const env = await seed();
   const sql = env.DB.sqlite;
+  const adRows = () => JSON.stringify(sql.prepare("SELECT * FROM ads WHERE id <> 'Q02' ORDER BY id").all());
+  const adsBefore = adRows();
   const net = { failImage: null, lose: false, slow: 0, now: 0, max: 0 };
   const ctx = await browser.newContext({ viewport: { width: 680, height: 900 }, deviceScaleFactor: shot ? 2 : 1, acceptDownloads: true, serviceWorkers: "block" });
   const pg = await ctx.newPage();
@@ -265,6 +267,7 @@ export async function smokeVintedQueue({ browser, handler, fail, errors, shot, s
   if (rows.length !== N || new Set(rows.map((r) => r.item_id)).size !== N) fail(`Vinted 30: ${rows.length} publiceringsposter`);
   for (const [k, r] of rows.entries()) if (!r.title.endsWith(r.item_id) || r.price_ore !== (51 + k) * 100) fail(`Vinted 30: fel post ${JSON.stringify(r)}`);
   if (sql.prepare("SELECT COUNT(*) AS n FROM inventory_items WHERE status <> 'i_lager'").get().n) fail("Vinted 30: en vara lämnade lagret vid publicering");
+  if (adRows() !== adsBefore) fail("Vinted 30: en befintlig annons ändrades");
   console.log(`Vinted 30: appens egen tid ${Math.round(ms / N)} ms per annons (utan Vinted)`);
 
   // Avbrott och nekad mapp: ZIP med samma filnamn.
@@ -293,5 +296,54 @@ export async function smokeVintedQueue({ browser, handler, fail, errors, shot, s
   }
   await is("#vt-prep-msg", /Extrahera alla/, "uppackningen förklaras inte");
   await is("#vt-pick", /Kopiera bildval/, "bildvalet fungerar inte med ZIP");
+  await ctx.close();
+  await phone({ browser, handler, fail, errors, shot });
+}
+
+// Mobilen (iPhone har inget mappstöd): samma kö, ZIP, enskilda bilder, redigering, hoppa över och bekräfta.
+async function phone({ browser, handler, fail, errors, shot }) {
+  const env = await seed();
+  const sql = env.DB.sqlite;
+  const before = JSON.stringify(sql.prepare("SELECT * FROM ads ORDER BY id").all());
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shot ? 2 : 1, isMobile: true, hasTouch: true, acceptDownloads: true, serviceWorkers: "block" });
+  const pg = await ctx.newPage();
+  pg.on("pageerror", (e) => errors.push(e.message));
+  await pg.route("**/*", handler);
+  await pg.route("https://app.local/vq/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"/>' }));
+  await pg.route("**/api/**", async (r) => {
+    const { action, ...rest } = r.request().method() === "POST" ? (r.request().postDataJSON() ?? {}) : {};
+    if (action !== "vinted") return r.fallback();
+    return vinted(env, rest).then((o) => r.fulfill({ json: { ok: true, ...o } }), (e) => r.fulfill({ status: 400, json: { ok: false, error: e.message } }));
+  });
+  await pg.addInitScript(() => {
+    localStorage.setItem("token", JSON.stringify("test"));
+    delete window.showDirectoryPicker;
+  });
+  const is = (sel, re, what) => pg.waitForFunction(([s, r]) => new RegExp(r).test(document.querySelector(s)?.textContent ?? ""), [sel, re.source], { timeout: 8000 }).catch(async () => fail(`Vinted mobil: ${what}: ${(await pg.textContent(sel).catch(() => "")).slice(0, 200)}`));
+  const download = async (sel) => {
+    const dl = pg.waitForEvent("download", { timeout: 8000 }).catch(() => null);
+    await pg.tap(sel);
+    return (await dl)?.suggestedFilename();
+  };
+  await pg.goto("https://app.local/#vinted");
+  await is("#vt-title-preview", /S00001/, "kön öppnas inte");
+  if (await pg.isVisible("#vt-prep-go")) fail("Vinted mobil: mappval erbjuds utan stöd");
+  if (!(await pg.isVisible("#vt-prep-zip"))) fail("Vinted mobil: ZIP för kön saknas");
+  await pg.tap("#vt-img-more > summary");
+  const one = await download('[data-single="0"]');
+  if (one !== "S00001-01.jpg") fail(`Vinted mobil: enskild bild heter ${one}`);
+  const zip = await download("#vt-zip");
+  if (zip !== "S00001.zip") fail(`Vinted mobil: varans ZIP heter ${zip}`);
+  await pg.fill("#vt-title", "Schleich Testihevonen Milla ruskea");
+  await is("#vt-saved", /Sparat/, "redigeringen sparas inte");
+  await pg.tap("#vt-skip");
+  await is("#vt-title-preview", /S00002/, "Hoppa över går inte vidare");
+  await pg.waitForTimeout(700);
+  await pg.tap("#vt-confirm");
+  await is("#vt-title-preview", /S00003/, "Publicerad – nästa går inte vidare");
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("Vinted mobil: vågrät rullning");
+  if (shot) await pg.screenshot({ path: shot.replace(".png", "-mobil.png") });
+  // Annonserna själva (rubrik, bilder, pris) ändras aldrig av kön.
+  if (JSON.stringify(sql.prepare("SELECT * FROM ads ORDER BY id").all()) !== before) fail("Vinted mobil: en befintlig annons ändrades");
   await ctx.close();
 }
