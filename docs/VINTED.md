@@ -37,13 +37,14 @@ Längst upp i kön finns **Förbered bilder**. Antalet annonser och bilder följ
 
 ## Prov med tre annonser i Windows
 
-Inklistring i filväljaren går inte att prova automatiskt. Gör det här före en lång kö. Välj en annons med 3 bilder, en med 5–6 och en med 10.
+Inklistring i filväljaren går inte att prova automatiskt. Gör det här före en lång kö. Välj en annons med 3 bilder, en med 6 och en med 8, som är appens gräns per annons. Annonserna måste ligga i Vinted-kön och ha lager-ID.
 
 1. Öppna appen i Chrome till vänster och Vinted till höger. Tryck **Förbered bilder** och välj `C:\Vinted`.
 2. Tryck **Kopiera bildval (3)**. Välj *Ladda upp foton* på Vinted, öppna `C:\Vinted\Vinted-bilder`, klistra in i *Filnamn* och tryck Enter.
 3. Kontrollera att alla bilder kom med, att omslaget är samma som i appen och att ordningen stämmer.
 4. Kopiera rubrik, beskrivning och pris. Publicera själv och tryck **Publicerad – nästa**.
-5. Upprepa med de två andra. Kontrollera att filväljaren öppnas i samma mapp och att tio bilder går in på en gång.
+5. Upprepa med de två andra. Kontrollera att filväljaren öppnas i samma mapp.
+   För tio bilder: klistra in två annonsers bildval efter varandra i ett Vinted-utkast (t.ex. 6 + 4), kontrollera antal och ordning och kasta utkastet.
 6. Starta om Chrome och kontrollera att mappen fortfarande är vald.
 
 Kommer bilderna i fel ordning, eller vägrar filväljaren raden, använd *Bildmapp och reservlösningar*: **Spara bilder i egen mapp**, **Kopiera mappsökväg** och Ctrl+A i varans egen mapp.
