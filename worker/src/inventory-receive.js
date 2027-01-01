@@ -877,6 +877,72 @@ async function photoSummary(db, where, args) {
   return { total: open.length, done, left: open.length - done, reserved: rows.length - open.length, review: by("granska"), syncing: by("synk") + by("bildgrupp"), published: by("publicerad"), stock_photo_only: by("lagerfoto") };
 }
 
+// ---------- partiets steg ----------
+// Ta emot → Fota → Lägg ut → Sälj. Steget räknas alltid fram ur exemplaren, så att listan
+// över partier, partiets sida och fotokön aldrig kan säga olika saker.
+//   ta_emot   inget mottaget än, eller färre än väntat och leveransen inte avslutad
+//   fota      exemplar mottagna i grupp saknar bildgrupp
+//   lagg_ut   allt fotat, men något är inte godkänt eller utlagt
+//   salj      finns i lagret
+//   klart     inget kvar
+// Partier utan väntat antal är mottagna så fort något kommit. Äldre exemplar (utan grupp)
+// räknas inte i foto och utlagt: appen vet inte hur de fotades.
+export function stageOf(g) {
+  if (!g.received && !g.receipts) return g.closed ? "klart" : "ta_emot";
+  if (g.expected && g.accounted < g.expected && !g.delivered && !g.closed) return "ta_emot";
+  if (g.photo && g.photo.done < g.photo.total) return "fota";
+  if (g.photo && g.photo.listed < g.photo.total) return "lagg_ut";
+  return g.sold < g.received ? "salj" : "klart";
+}
+
+// purchases = rader ur purchases. Svaret: Map(id → framsteg).
+export async function batchProgress(db, purchases, only = null) {
+  const w = only ? " AND i.purchase_id = ?1" : "";
+  const a = only ? [only] : [];
+  const SOLD = "(i.status = 'skickad' OR EXISTS (SELECT 1 FROM inv_reservations r WHERE r.item_id = i.id AND r.released_at IS NULL))";
+  const [groups, photos, moves, receipts] = await Promise.all([
+    all(
+      db,
+      `SELECT i.purchase_id, i.location, COUNT(*) AS n, SUM(${SOLD}) AS sold, SUM(i.status = 'i_lager') AS here, SUM(i.grp IS NULL) AS old,
+         SUM(i.grp IS NOT NULL AND ${SOLD}) AS gone, SUM(i.status = 'i_lager' AND NOT ${PHOTO_READY}) AS large
+       FROM inventory_items i WHERE i.status <> 'borta'${w} GROUP BY i.purchase_id, i.location`,
+      ...a,
+    ),
+    all(db, `${PHOTO_SQL} WHERE i.status = 'i_lager' AND i.grp IS NOT NULL AND ${PHOTO_READY}${w}`, ...a).then((rows) => withPhotoState(db, rows)),
+    all(db, `SELECT i.purchase_id, SUM(i.qty) AS n FROM inv_qty_moves i WHERE i.kind IN ('kassation', 'utred')${w} GROUP BY i.purchase_id`, ...a),
+    all(db, `SELECT i.purchase_id, COUNT(*) AS n FROM batch_receipts i WHERE 1 = 1${w} GROUP BY i.purchase_id`, ...a),
+  ]);
+  const aside = new Map(moves.map((m) => [m.purchase_id, m.n]));
+  const rec = new Map(receipts.map((m) => [m.purchase_id, m.n]));
+  const out = new Map();
+  for (const p of purchases) {
+    const mine = groups.filter((g) => g.purchase_id === p.id);
+    const sum = (k) => mine.reduce((t, g) => t + (Number(g[k]) || 0), 0);
+    const open = photos.filter((r) => r.purchase_id === p.id && !r.reserved);
+    const isDone = (r) => PHOTO_DONE.includes(r.photo);
+    const gone = sum("gone"); // sålda ur gruppen har varit både fotade och utlagda
+    const done = open.filter(isDone).length;
+    const g = {
+      received: sum("n"),
+      sold: sum("sold"),
+      expected: p.item_count ?? null,
+      accounted: sum("n") + (aside.get(p.id) ?? 0),
+      receipts: rec.get(p.id) ?? 0,
+      delivered: Boolean(p.delivered_at),
+      closed: Boolean(p.closed_at),
+      old: sum("old"),
+      large: sum("large"),
+      photo: open.length + gone ? { total: open.length + gone, done: done + gone, listed: open.filter((r) => r.photo === "publicerad").length + gone, review: open.filter((r) => r.photo === "granska").length, unplaced: open.filter((r) => !r.location && !isDone(r)).length } : null,
+      boxes: mine
+        .filter((b) => b.location && b.here)
+        .map((b) => ({ location: b.location, n: b.here, left: open.filter((r) => r.location === b.location && !isDone(r)).length }))
+        .sort((x, y) => boxCompare(x.location, y.location)),
+    };
+    out.set(p.id, { stage: stageOf(g), ...g });
+  }
+  return out;
+}
+
 // Lådor med fotoarbete kvar, i lådordning: "A1 · 6 av 15 klara · 9 kvar".
 async function photoBoxes(db) {
   const rows = await withPhotoState(db, await all(db, `${PHOTO_SQL} WHERE i.status = 'i_lager' AND i.grp IS NOT NULL AND i.location IS NOT NULL AND ${PHOTO_READY}`));

@@ -4186,6 +4186,7 @@ const pendingAds = async () => (await allGroups().catch(() => [])).filter((g) =>
 setupLager({
   marketApi,
   show,
+  openGroups: (panel) => openGroups(panel),
   openProduct: (q) => openProductView({ q, back: () => openLager() }),
   // Lager → Skapa annons: Fota med exemplarets lager-ID och inköp.
   createAd: (item) => {

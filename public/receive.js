@@ -172,7 +172,34 @@ const suggest = (col = currentColumn()) => nextFree(taken(draft.active?.id), col
 // Förslaget efter den aktiva lådan, för knappen "Klar med A2 – fortsätt till A3".
 const suggestAfter = () => nextFree([...taken(), draft.active?.box].filter(Boolean), currentColumn());
 
+// live: mottagningen syns. Ett svar som kommer efter att du gått tillbaka får aldrig rita
+// över en annan sida. asking: frågan om resten när färre än väntat räknats.
+let live = false;
+let asking = null;
+
+// Tillbaka: frågan om resten stängs, annars pausas det påbörjade eller så stängs sidan.
+export function closeReceive() {
+  if (asking) {
+    asking = null;
+    return render();
+  }
+  if (!draft || hasContent()) return draft ? pause() : undefined;
+  d.onDone(draft.purchase_id, false);
+}
+// Sidan lämnas på annat sätt (svep, annan flik): spara det som inte hunnit iväg.
+export function leaveReceive() {
+  live = false;
+  asking = null;
+  if (!draft?.dirty) return;
+  clearTimeout(saveTimer);
+  saveRemote();
+}
+
+let opening = 0;
 export async function openReceive(deps, purchaseId) {
+  const turn = ++opening;
+  live = true;
+  asking = null;
   d = deps;
   undo = [];
   conflict = null;
@@ -189,6 +216,7 @@ export async function openReceive(deps, purchaseId) {
     if (!ctx && !readLocal(purchaseId)) return d.status(`⚠️ ${err.message}`);
     d.status("⚠️ Ingen kontakt med servern – du arbetar på det som finns sparat i telefonen.");
   }
+  if (!live || turn !== opening) return; // du hann gå tillbaka
   const local = readLocal(purchaseId);
   const server = ctx?.draft ? { ...ctx.draft, data: upgradeDraft({ ...ctx.draft.data, purchase_id: purchaseId }) } : null;
   draft = null;
@@ -295,30 +323,34 @@ function summaryText() {
   return bits.join(", ");
 }
 
+// Hela mottagningens antal mot det som återstår av inköpet: "12 av 29".
+const bookedCount = () => (ctx?.booked ?? []).reduce((a, b) => a + GROUP_KEYS.reduce((s, k) => s + (b.counts?.[k] ?? 0), 0) + (b.counts?.["äldre"] ?? 0), 0);
+const countedNow = () => totals().items + (draft.large?.length ?? 0) + (Number(draft.other.utred) || 0) + (Number(draft.other.kassation) || 0);
+const wantNow = () => (Number(ctx?.purchase?.item_count) ? Math.max(0, Number(ctx.purchase.item_count) - bookedCount()) : 0);
+
 function render() {
   const box = $("l-batch");
-  if (!box || !draft) return;
+  if (!box || !draft || !live) return;
   const { esc, kr } = d;
   const p = ctx?.purchase ?? { id: draft.purchase_id };
   const a = draft.active;
   const rows = effectiveRows(draft);
   const next = suggestAfter();
-  box.innerHTML = `<div class="home-card rc" id="rc">
-    <div class="hc-head"><b>${esc(p.title ?? "Inköp")} · ${kr(p.cost_ore)}</b>${hasContent() ? `<button type="button" class="link" data-rc="pause">Pausa</button>` : `<button type="button" class="link" data-rc="close">Stäng</button>`}</div>
-    ${p.item_count ? `<p class="small muted">Väntat ${esc(p.item_count)} st${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">annonsen</a>` : ""}</p>` : ""}
-    <p id="rc-save" class="rc-save ${saveState.kind}">${esc(saveState.text)}</p>
+  if (asking) return paintAsk(box);
+  box.innerHTML = `<div class="rc pa-page" id="rc">
+    <div class="pa-head"><div><h2 class="pa-h1">Låda <span id="rc-box">${esc(a.box || "–")}</span></h2><span class="muted">${a.fill ? "Påfyllning · " : ""}<button type="button" class="link" data-rc="pick">Byt låda</button></span></div>
+      <div class="pa-total"><b id="rc-total">${countedNow()}</b><span class="muted">${wantNow() ? `av ${wantNow()}` : "räknade"}</span></div></div>
+    <div class="rc-saveline"><p id="rc-save" class="rc-save ${saveState.kind}">${esc(saveState.text)}</p><button type="button" class="link" data-rc="undo" ${undo.length ? "" : "disabled"}>Ångra</button></div>
     ${
       conflict
         ? `<div class="rc-conflict"><p class="small">⚠️ En nyare version sparades ${esc(d.sthlm(conflict.updated_at))}${conflict.device ? ` (${esc(conflict.device)})` : ""}.</p>
            <div class="l-row"><button type="button" class="primary" data-rc="take">Använd den</button><button type="button" class="secondary" data-rc="keep">Behåll min</button></div></div>`
         : ""
     }
-    <div class="rc-active"><span class="small muted">Aktiv låda</span> <b id="rc-box" class="rc-boxcode">${esc(a.box || "–")}</b>${a.fill ? ` <span class="pill wait">påfyllning</span>` : ""} <button type="button" class="link" data-rc="pick">Byt plats</button></div>
     ${picking ? pickBlock() : ""}
-    <div class="rc-groups">${SIMPLE.map((k) => simpleRow(a, k)).join("")}</div>
-    <p class="rc-inbox">I ${esc(a.box || "lådan")}: <b id="rc-inbox">${rowTotal(a)}</b>${reusedIn(a.id) ? ` <span class="muted small">varav ${reusedIn(a.id)} från annonser</span>` : ""}</p>
-    <button type="button" class="primary big" data-rc="done" id="rc-done" ${canFinish() ? "" : "disabled"}>${doneText()}</button>
-    <button type="button" class="secondary big" data-rc="nextbox" id="rc-next">Lådan är full, nästa låda: ${esc(next)}</button>
+    <div class="pa-card rc-groups">${SIMPLE.map((k) => simpleRow(a, k)).join("")}</div>
+    <p class="muted rc-inbox">I låda ${esc(a.box || "–")}: <b id="rc-inbox">${rowTotal(a)}</b>${reusedIn(a.id) ? ` varav ${reusedIn(a.id)} från annonser` : ""}</p>
+    <button type="button" class="secondary big" data-rc="nextbox" id="rc-next">Lådan är full, ta nästa: ${esc(next)}</button>
     ${boxList(rows)}
     ${(ctx?.reuse ?? []).length ? reuseBlock() : ""}
     ${fold("detalj", "Namn på ryttare, premium och fler sorter", detailTotal(a), detailBlock(a), detailTotal(a) > 0)}
@@ -337,10 +369,19 @@ function render() {
     )}
     <button type="button" class="link" data-rc="review">Granska kostnad och lådor först</button>
     <div id="rc-review"></div>
-    <div class="rc-bar"><button type="button" class="secondary" data-rc="undo" ${undo.length ? "" : "disabled"}>↶ Ångra</button><span id="rc-sum" class="small">${esc(summaryText())}</span></div>
+    <p id="rc-sum" class="muted small">${esc(p.title ?? "Inköp")} · ${kr(p.cost_ore)} · <span>${esc(summaryText())}</span>${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">annonsen</a>` : ""}</p>
+    <div class="pa-cta rc-cta"><button type="button" class="primary big" data-rc="done" id="rc-done" ${canFinish() ? "" : "disabled"}>${doneText()}</button></div>
   </div>`;
   wire();
   loadImages(box);
+}
+
+// Färre än väntat: den enda frågan som behövs. Svaret avgör om partiet ligger kvar.
+function paintAsk(box) {
+  const { got, want } = asking;
+  box.innerHTML = `<div class="rc pa-page" id="rc"><div><h2 class="pa-h1">${want - got} saknas</h2><p class="muted">Du räknade ${got} av ${want}. Vad gäller för resten?</p></div>
+    <div class="pa-stack" id="rc-ask"><button type="button" class="primary big" data-rc="later">Resten kommer senare</button><button type="button" class="secondary big" data-rc="nomore">Det var allt, resten finns inte</button><button type="button" class="secondary big" data-rc="recount">Jag räknar en gång till</button></div></div>`;
+  wire();
 }
 
 // ---------- kategorierna i den aktiva lådan ----------
@@ -355,17 +396,17 @@ const SIMPLE = ["hast", "fol", "ryttare", "standard"];
 const SIMPLE_TEXT = { hast: ["Hästar"], fol: ["Föl"], ryttare: ["Ryttare"], standard: ["Övrigt", "andra djur, människor och tillbehör"] };
 const countOf = (a, k) => (CATEGORIES[k]?.person ? peopleOf(a, k).find((p) => !p.id)?.n ?? 0 : Number(a.counts[k]) || 0);
 
-const countBox = (k, label, n) => `<div class="rc-count">
+const countBox = (k, label, n, five = false) => `<div class="rc-count">
         <button type="button" class="rc-btn" data-dec="${k}" aria-label="En mindre: ${label}">−</button>
         <input type="number" inputmode="numeric" min="0" class="rc-num" data-num="${k}" value="${n}" aria-label="${label}">
-        <button type="button" class="rc-btn" data-inc="${k}" aria-label="En till: ${label}">+</button>
+        <button type="button" class="rc-btn" data-inc="${k}" aria-label="En till: ${label}">+</button>${five ? `<button type="button" class="rc-btn rc-five" data-inc5="${k}" aria-label="Fem till: ${label}">+5</button>` : ""}
       </div>`;
 
 function simpleRow(a, k) {
   const [label, hint] = SIMPLE_TEXT[k];
   const named = k === "ryttare" ? sumLines(rowLines(a), (l) => l.category === k && l.person_id) : 0;
   const note = named ? `och ${named} med namn` : hint;
-  return `<div class="rc-row" data-g="${k}"><div class="rc-label"><b>${label}</b>${note ? `<span class="muted small">${note}</span>` : ""}</div>${countBox(k, label, countOf(a, k))}</div>`;
+  return `<div class="rc-row" data-g="${k}"><div class="rc-label"><b>${label}</b>${note ? `<span class="muted small">${note}</span>` : ""}</div>${countBox(k, label, countOf(a, k), true)}</div>`;
 }
 
 const starLine = (a, k) => {
@@ -420,7 +461,7 @@ const hasContent = () => totals().items + extraTotal() + draft.parts.length > 0;
 const canFinish = () => totals().items + extraTotal() > 0;
 const doneText = () => {
   const n = totals().items + (draft.large?.length ?? 0);
-  return n ? `✓ Klar – lägg in ${n} i lagret` : "✓ Klar – lägg in i lagret";
+  return n ? `Klar, lägg in ${n} ${n === 1 ? "figur" : "figurer"}` : canFinish() ? "Klar, lägg in" : "Räkna figurerna först";
 };
 
 // En figur till eller färre av en modell. ⭐ följer raden: nya ryttare får den från början.
@@ -478,7 +519,8 @@ function pickBlock() {
 function boxList(rows) {
   const { esc } = d;
   const booked = (ctx?.booked ?? []).filter((b) => b.location);
-  if (!rows.length && !booked.length) return "";
+  // En enda låda syns redan överst.
+  if (!booked.length && !rows.some((r) => r.id !== draft.active.id)) return "";
   return `<div class="rc-boxes"><b>Lådor</b>
     ${rows
       .sort((x, y) => boxCompare(x.box, y.box))
@@ -565,7 +607,9 @@ function reuseBlock() {
 }
 
 function renderBar() {
-  const s = $("rc-sum");
+  const s = document.querySelector("#rc-sum > span");
+  const all = $("rc-total");
+  if (all) all.textContent = countedNow();
   if (s) s.textContent = summaryText();
   const i = $("rc-inbox");
   if (i) i.textContent = String(rowTotal(draft.active));
@@ -655,6 +699,7 @@ function onClick(e) {
   if (!t) return;
   const ds = t.dataset;
   if (ds.inc) return change((x) => setCount(x.active, ds.inc, countOf(x.active, ds.inc) + 1));
+  if (ds.inc5) return change((x) => setCount(x.active, ds.inc5, countOf(x.active, ds.inc5) + 5));
   if (ds.dec) return change((x) => setCount(x.active, ds.dec, countOf(x.active, ds.dec) - 1));
   if (ds.sinc) return change((x) => (x.active.star[ds.sinc] = Math.min(Number(x.active.counts[ds.sinc]) || 0, (Number(x.active.star[ds.sinc]) || 0) + 1)));
   if (ds.sdec) return change((x) => (x.active.star[ds.sdec] = Math.max(0, (Number(x.active.star[ds.sdec]) || 0) - 1)));
@@ -692,10 +737,6 @@ function onClick(e) {
   if (ds.boxphoto) return d.openBoxPhoto?.(ds.boxphoto);
   if (ds.ldel) return change((x) => x.large.splice(Number(ds.ldel), 1));
   switch (ds.rc) {
-    case "close":
-      clearTimeout(saveTimer);
-      if (draft.dirty) saveRemote();
-      return d.onDone(draft.purchase_id, false);
     case "pick":
       picking = !picking;
       return render();
@@ -708,8 +749,12 @@ function onClick(e) {
         x.active = newRow(next);
         picking = false;
       });
-    case "pause":
-      return pause();
+    case "later":
+    case "nomore":
+      return answer(ds.rc === "nomore");
+    case "recount":
+      asking = null;
+      return render();
     case "undo": {
       const prev = undo.pop();
       if (!prev) return;
@@ -768,10 +813,12 @@ async function pause() {
   writeLocal(draft);
   clearTimeout(saveTimer);
   setSave("Sparar…", "local");
-  const ok = await saveRemote();
+  // Utan nät väntar ingen: utkastet finns redan i telefonen och skickas senare.
+  const ok = await Promise.race([saveRemote(), new Promise((res) => setTimeout(res, 4000, false))]);
+  if (!live) return;
   const rows = effectiveRows(draft);
   const where = ok || !draft.dirty ? "Sparat på servern – du kan fortsätta på vilken enhet som helst." : "⚠️ Bara sparat i telefonen än – öppna inköpet med nät så skickas det.";
-  d.status(`⏸ Pausat i ${draft.active.box || "lådan"}: ${rows.length} ${rows.length === 1 ? "låda" : "lådor"} i utkastet. ${where} Fortsätt med Ta emot och sortera.`);
+  d.status(`⏸ Pausat i ${draft.active.box || "lådan"}: ${rows.length} ${rows.length === 1 ? "låda" : "lådor"} i utkastet. ${where} `.trim());
   d.onDone(draft.purchase_id, false);
 }
 
@@ -829,9 +876,16 @@ async function finish() {
   finishing = true;
   d.status("Kontrollerar…");
   try {
-    const r = await review();
-    if (!r?.clear) return d.status("Kontrollera och bekräfta nedan.");
-    // Allt du väntade på har kommit: leveransen är klar.
+    const r = await review({ quiet: true });
+    if (!r || !live) return;
+    if (!r.clear) return d.status("Kontrollera och bekräfta nedan.");
+    d.status("");
+    if (r.short) {
+      asking = r.short;
+      render();
+      return window.scrollTo(0, 0);
+    }
+    // Allt du väntade på har kommit, eller fler än så: leveransen är klar.
     if (r.complete && !draft.delivered) change((x) => (x.delivered = true), { rerender: false });
     await confirmReceive();
   } finally {
@@ -839,12 +893,30 @@ async function finish() {
   }
 }
 
+// Svaret på frågan om resten.
+async function answer(nomore) {
+  if (finishing || confirming) return;
+  for (const b of document.querySelectorAll("#rc-ask button")) b.disabled = true;
+  change((x) => (x.delivered = nomore), { rerender: false });
+  await confirmReceive();
+  if (draft && live && asking) {
+    // Inget bokades (nätfel eller upptagen låda): tillbaka till räkningen, med beskedet kvar.
+    asking = null;
+    render();
+  }
+}
+
 // Granskning: antal per låda, summa per grupp, övrigt innehåll och kostnaden för hela köpet.
-async function review() {
+// quiet: visa den bara om något behöver redas ut.
+async function review({ quiet = false } = {}) {
+  if (asking) {
+    asking = null;
+    render();
+  }
   const { esc, kr } = d;
   const p = ctx?.purchase ?? {};
   const { rows, by, items } = totals();
-  const booked = (ctx?.booked ?? []).reduce((a, b) => a + GROUP_KEYS.reduce((s, k) => s + (b.counts?.[k] ?? 0), 0) + (b.counts?.["äldre"] ?? 0), 0);
+  const booked = bookedCount();
   const o = draft.other;
   const pc = Number(draft.parts_cost) > 0 ? Math.round(Number(draft.parts_cost) * 100) : 0;
   const large = draft.large ?? [];
@@ -862,11 +934,24 @@ async function review() {
   const missingNames = draft.parts.some((l) => l.qty > 0 && !String(l.article).trim());
   const empty = !items && !large.length && !partsQty() && !o.bags && !o.utred && !o.kassation;
   const expected = p.item_count;
-  $("rc-review").innerHTML = `<div class="rc-review"><h3>Granska mottagning</h3><p class="muted small">Kontrollerar lådorna…</p></div>`;
-  $("rc").classList.add("reviewing");
+  const open = () => $("rc")?.classList.add("reviewing");
+  if (!quiet) {
+    $("rc-review").innerHTML = `<div class="rc-review"><h3>Granska mottagning</h3><p class="muted small">Kontrollerar lådorna…</p></div>`;
+    open();
+  }
   checked = rows.length ? await d.inv("box_check", { purchase_id: draft.purchase_id, receipt_id: draft.receipt_id, locations: rows.map((r) => r.box) }).catch(() => null) : null;
+  if (!draft || !live) return null;
   const info = (b) => (checked?.boxes ?? []).find((c) => sameBox(c.location, b));
   const conflicts = rows.filter((r) => info(r.box)?.conflict && !r.fill);
+  // Antalet avgörs av frågan om resten (färre) eller på partiets sida (fler).
+  const got = countedNow();
+  const want = wantNow();
+  const short = expected && got < want && !draft.delivered ? { got, want } : null;
+  const clear =
+    !conflict && !conflicts.length && !missingNames && !empty && !large.length && !(ctx?.reuse ?? []).length && (!rows.length || Boolean(checked)) && !(checked?.boxes ?? []).some((c) => c.lookalikes?.length);
+  const verdict = { clear, short, complete: Boolean(expected) && got >= want };
+  if (quiet && clear) return verdict;
+  open();
   // Hur stall och fordon påverkar fördelningen, från servern (räknar även tidigare bokade).
   let effect = "";
   if (large.length && cost != null) {
@@ -907,10 +992,7 @@ async function review() {
   </div>`;
   $("rc-delivered").addEventListener("change", (e) => change((x) => (x.delivered = e.target.checked), { rerender: false }));
   $("rc-review").scrollIntoView({ behavior: "smooth", block: "start" });
-  const complete = Boolean(expected) && items + booked === Number(expected);
-  const clear =
-    !conflict && !conflicts.length && !missingNames && !empty && !large.length && !(ctx?.reuse ?? []).length && (!expected || complete) && (!rows.length || Boolean(checked)) && !(checked?.boxes ?? []).some((c) => c.lookalikes?.length);
-  return { clear, complete };
+  return verdict;
 }
 
 // Antal utan kategori går som förut per grupp, övriga per kategori, ⭐ och modell.
@@ -1013,9 +1095,11 @@ async function sendConfirm(btn) {
   const ids = r.created ?? [];
   const sold = r.affected_sold?.length ? ` · ${r.affected_sold.length} redan sålda fick ny kostnad` : "";
   const boxes = (r.summary?.boxes ?? []).map((b) => b.location).filter(Boolean);
-  d.status(`✓ ${r.short_code ?? r.batch_code}: ${r.summary?.text ?? `${ids.length} exemplar`}${ids.length ? ` (${ids[0]}${ids.length > 1 ? `–${ids[ids.length - 1]}` : ""})` : ""}${boxes.length ? ` i ${boxes.join(", ")}` : ""}${r.repeated ? " · redan mottaget" : ""}${sold}`);
+  const text = `✓ ${r.short_code ?? r.batch_code}: ${r.summary?.text ?? `${ids.length} exemplar`}${ids.length ? ` (${ids[0]}${ids.length > 1 ? `–${ids[ids.length - 1]}` : ""})` : ""}${boxes.length ? ` i ${boxes.join(", ")}` : ""}${r.repeated ? " · redan mottaget" : ""}${sold}`;
   draft = null;
-  d.onDone(r.purchase_id, true);
+  // Har du redan gått tillbaka visas beskedet där du är.
+  if (!live) return d.status(text);
+  d.onDone(r.purchase_id, true, { n: ids.length, boxes: [...new Set(boxes)], text: text.slice(2) });
 }
 
 // Finns ett påbörjat utkast i telefonen för inköpet?

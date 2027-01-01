@@ -9,7 +9,7 @@
 // - Belopp i heltalsören. Tider i UTC. Inga köparuppgifter sparas.
 import { splitEven, splitProportional, toOre } from "../../lib/inventory/alloc.js";
 import { LARGE_OPS } from "./inventory-large.js";
-import { RECEIVE_OPS, purchaseClasses } from "./inventory-receive.js";
+import { RECEIVE_OPS, batchProgress, purchaseClasses } from "./inventory-receive.js";
 
 export const int = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v)));
 export const str = (v, n = 200) => (v == null || v === "" ? null : String(v).trim().slice(0, n));
@@ -728,6 +728,7 @@ async function batchView(db, body) {
   return {
     purchase: { ...p, cost_ore: cost },
     classes: await purchaseClasses(db, p).catch(() => null), // null innan migreringen 0024 körts
+    progress: (await batchProgress(db, [p], p.id).catch(() => null))?.get(p.id) ?? null,
     counts,
     expected: p.item_count ?? null,
     economics: {
@@ -753,14 +754,14 @@ async function batchView(db, body) {
 }
 
 async function batches(db) {
-  return {
-    batches: await all(
-      db,
-      `SELECT p.id, p.batch_code, p.title, p.bought_at, p.item_count, p.closed_at, p.price, p.shipping, p.fees, p.total_cost,
-         (SELECT COUNT(*) FROM inventory_items i WHERE i.purchase_id = p.id AND i.status <> 'borta') AS received
-       FROM purchases p ORDER BY COALESCE(p.bought_at, p.created_at) DESC LIMIT 200`,
-    ),
-  };
+  const rows = await all(
+    db,
+    `SELECT p.id, p.batch_code, p.title, p.source, p.bought_at, p.item_count, p.closed_at, p.delivered_at, p.price, p.shipping, p.fees, p.total_cost,
+       (SELECT COUNT(*) FROM inventory_items i WHERE i.purchase_id = p.id AND i.status <> 'borta') AS received
+     FROM purchases p ORDER BY COALESCE(p.bought_at, p.created_at) DESC LIMIT 200`,
+  );
+  const progress = await batchProgress(db, rows);
+  return { batches: rows.map((p) => ({ ...p, progress: progress.get(p.id) })) };
 }
 
 const TODO = {

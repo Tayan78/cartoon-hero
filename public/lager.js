@@ -8,7 +8,7 @@ import { loadPhotoBoxes, openBox, setupBoxPhoto } from "./boxphoto.js";
 import { loadLarge, setupLarge } from "./large.js";
 import { CATEGORIES, LARGE_CATS, PERSONS, categoryLabel } from "./categories.js";
 import { pickPerson } from "./people.js";
-import { hasLocalDraft, openReceive } from "./receive.js";
+import { leavePartier, openPartier, openParty, paintPhotoBack, setupPartier } from "./partier.js";
 import { thumbUrl } from "./thumb.js";
 
 let api;
@@ -89,11 +89,8 @@ export async function openLager(panel, opts = {}) {
   if (!on) return;
   if (opts.filter != null) $("l-filter").value = opts.filter;
   setPanel(panel ?? state.panel, opts);
-  // Inköp → Ta emot: öppna partiet och mottagningen direkt.
-  if (opts.batch) {
-    await openBatch(opts.batch);
-    if (opts.receive) startReceive(opts.batch);
-  }
+  // Hem eller Inköp → Ta emot: partiets sida, och mottagningen direkt.
+  if (opts.batch) openParty(opts.batch, { receive: opts.receive });
 }
 
 function setPanel(name, opts = {}) {
@@ -101,9 +98,13 @@ function setPanel(name, opts = {}) {
   for (const b of document.querySelectorAll("#l-tabs .chip")) b.classList.toggle("on", b.dataset.panel === name);
   for (const p of document.querySelectorAll("#view-lager .l-panel")) p.hidden = p.id !== `l-panel-${name}`;
   if (!opts.keepStatus) status("");
+  // Partier ligger på egna sidor: flikraden visas igen när du går någon annanstans.
+  if (name !== "batches") leavePartier();
+  paintPhotoBack(name === "photo" && Boolean(opts.box));
+  if (name === "batches" && opts.quiet) return;
   if (name === "photo") return opts.box ? openBox(opts.box, { start: opts.start }) : loadPhotoBoxes();
   if (name === "orders" && opts.order) return loadOrders().then(() => openOrder(opts.order));
-  ({ items: loadItems, count: restoreCount, orders: loadOrders, tasks: loadTasks, batches: loadBatches, large: loadLarge, parts: loadParts, import: loadImport })[name]?.();
+  ({ items: loadItems, count: restoreCount, orders: loadOrders, tasks: loadTasks, batches: openPartier, large: loadLarge, parts: loadParts, import: loadImport })[name]?.();
 }
 
 // Bundet kapital och takt (Etapp 4). Okänd kostnad visas som antal, aldrig som 0 kr.
@@ -603,152 +604,6 @@ async function loadTasks() {
       .join("") || `<p class="hint">Inga öppna uppgifter.</p>`;
 }
 
-// ---------- partier ----------
-async function loadBatches() {
-  if (!$("l-new-date").value) $("l-new-date").value = today();
-  const r = await run(() => inv("batches"), null);
-  if (!r) return;
-  $("l-batches").innerHTML =
-    r.batches
-      .map((b) => `<button type="button" class="home-card hc-button" data-batch="${b.id}" ${!b.received && !b.closed_at ? "data-new" : ""}><div class="hc-head"><b>${esc(b.batch_code ?? "Ej mottaget")}</b><span class="muted small">${b.received}${b.item_count ? ` av ${b.item_count}` : ""} mottagna${b.closed_at ? "" : " · öppet"}</span></div><small class="muted">${esc(b.title ?? "")} · ${esc(b.bought_at ?? "")}</small>${!b.received && !b.closed_at ? `<span class="secondary rc-cont rc-go">📦 Ta emot</span>` : ""}</button>`)
-      .join("") || `<p class="hint">Inga inköp än.</p>`;
-}
-
-async function saveNewPurchase(ev) {
-  ev.preventDefault();
-  const purchase = {
-    title: $("l-new-title").value.trim(),
-    bought_at: $("l-new-date").value,
-    source: $("l-new-source").value,
-    price: Number($("l-new-price").value) || 0,
-    shipping: Number($("l-new-ship").value) || 0,
-    fees: Number($("l-new-fees").value) || 0,
-    item_count: Number($("l-new-count").value) || null,
-  };
-  const r = await run(() => api({ action: "purchase_save", purchase }));
-  if (!r) return;
-  $("l-new-form").reset();
-  $("l-new").open = false;
-  await loadBatches();
-  await openBatch(r.id);
-  status("✓ Inköpet sparat. Ta emot exemplaren när du har räknat dem.");
-}
-
-async function openBatch(id) {
-  const r = await run(() => inv("batch", { purchase_id: id }), null);
-  if (!r) return;
-  state.batchItems = r.items;
-  const p = r.purchase;
-  const e = r.economics;
-  const c = r.counts;
-  const x = r.classes;
-  const st = x?.state ?? { received: c.received > 0, can_receive: !p.closed_at, can_deliver: !p.delivered_at, can_close: !p.closed_at };
-  const draft = hasLocalDraft(p.id) || x?.draft;
-  const details = `<details class="fold"><summary>Visa detaljer</summary><div class="bk-scroll"><table class="bk-table"><tbody>
-      <tr><td>Tillgängliga</td><td class="n">${c.available}</td></tr>
-      <tr><td>Reserverade</td><td class="n">${c.reserved}</td></tr>
-      <tr><td>Skickade</td><td class="n">${c.shipped}</td></tr>
-      <tr><td>Retur / saknas</td><td class="n">${c.returned} / ${c.missing}</td></tr>
-      <tr><td>Betalt netto (skickat)</td><td class="n">${kr(e.paid_net_ore)}</td></tr>
-      <tr><td>Väntar (ej skickat)</td><td class="n">${kr(e.pending_net_ore)}</td></tr>
-      <tr><td>Kvar att tjäna in</td><td class="n">${kr(e.remaining_to_recover_ore)}${e.recovered_share != null ? ` (${e.recovered_share} % inne)` : ""}</td></tr>
-      <tr><td>Lager kvar till kostnad</td><td class="n">${kr(e.stock_cost_ore)}${e.stock_unknown_items ? ` + ${e.stock_unknown_items} okända` : ""}</td></tr>
-    </tbody></table></div>
-    ${r.missing_data.length ? `<p class="hint">Saknas: ${esc(r.missing_data.join(", "))}</p>` : ""}</details>`;
-  const draftLine = x?.draft ? `<p class="small">⏸ Påbörjad mottagning${x.draft.boxes.length ? `: ${x.draft.boxes.map((b) => `${esc(b.location)} (${b.n})`).join(", ")}` : ""} · sparad ${esc(sthlm(x.draft.updated_at))}${x.draft.device ? ` (${esc(x.draft.device)})` : ""}</p>` : "";
-  const receiveBtn = st.can_receive ? `<button type="button" class="primary big" data-receive="${p.id}">📦 ${draft ? "Fortsätt ta emot och sortera" : st.received ? "Ta emot mer" : "Ta emot och sortera"}</button>` : "";
-  if (!st.received) {
-    // Väntar på mottagning: bara kostnaden och vägen vidare. Inga beslut eller fotostatus.
-    const cc = x?.cost ?? {};
-    $("l-batch").innerHTML = `<div class="home-card" id="l-batch-card" data-id="${p.id}">
-      <div class="hc-head"><b>${esc(p.title ?? "Inköp")}</b><span class="pill wait">Väntar på mottagning</span></div>
-      <div class="bk-scroll"><table class="bk-table"><tbody>
-        <tr><td>Pris</td><td class="n">${kr(cc.price_ore ?? null)}</td></tr>
-        <tr><td>Frakt</td><td class="n">${kr(cc.shipping_ore ?? 0)}</td></tr>
-        <tr><td>Avgifter</td><td class="n">${kr(cc.fees_ore ?? 0)}</td></tr>
-        <tr><td><b>Totalt</b></td><td class="n"><b id="l-batch-total">${kr(e.cost_ore)}</b></td></tr>
-        <tr><td>Väntat antal</td><td class="n">${r.expected ?? "okänt"}</td></tr>
-      </tbody></table></div>
-      ${draftLine}
-      <div class="l-row">${receiveBtn}</div>
-      ${details}
-    </div>`;
-    return;
-  }
-  $("l-batch").innerHTML = `<div class="home-card" id="l-batch-card" data-id="${p.id}">
-    <div class="hc-head"><b>${esc(p.batch_code ?? "Inköp")} · ${esc(p.title ?? "")}</b><span class="pill ${p.closed_at ? "ok" : "wait"}">${p.closed_at ? "stängt" : "preliminärt"}</span></div>
-    <div class="bk-scroll"><table class="bk-table"><tbody>
-      <tr><td>Mottagna exemplar</td><td class="n">${c.received}${r.expected ? ` av ${r.expected}` : ""}</td></tr>
-      <tr><td>Kostnad</td><td class="n">${kr(e.cost_ore)}</td></tr>
-    </tbody></table></div>
-    ${classesBlock(r)}
-    ${draftLine}
-    <div class="l-row">
-      ${receiveBtn}
-      ${st.can_deliver ? `<button type="button" class="secondary" data-delivered="${p.id}">Allt levererat</button>` : ""}
-      ${st.can_close ? `<button type="button" class="secondary" data-closebatch="${p.id}">Slutför kostnadsfördelning</button>` : ""}
-      ${st.can_decide_loss ? `<button type="button" class="secondary" data-loss="${p.id}" data-total="${esc(kr(e.cost_ore))}">Beslut: förlust</button>` : ""}
-    </div>
-    ${photoBlock(st.photo)}
-    ${details}
-    <details class="fold"><summary>Exemplar (${r.items.length})</summary>
-      <div class="l-list">${r.items
-        .map((i) => `<div class="l-item"><span><b>${esc(i.id)}</b> ${i.person_name ? `${esc(i.person_name)} · ` : i.category ? `${esc(categoryLabel(i.category))} · ` : ""}${esc(i.location ?? "utan plats")} · ${kr(i.cost_ore)} · ${STATUS[i.status] ?? i.status}</span>${PERSONS.includes(i.category) && !i.person_id ? `<button type="button" class="link" data-bidentify="${esc(i.id)}">Identifiera</button>` : ""}${["i_lager", "saknas"].includes(i.status) && !i.reserved_order ? `<button type="button" class="link" data-void="${esc(i.id)}">Rätta bort</button>` : ""}</div>`)
-        .join("")}</div>
-    </details>
-  </div>`;
-}
-
-// Fotostatus för partiet (bara när det finns exemplar). Lagerfoto räknas inte som klart.
-function photoBlock(ph) {
-  if (!ph) return "";
-  if (!ph.left) return `<p class="hint">✓ Alla ${ph.total} exemplar har bildgrupp${ph.review ? ` · ${ph.review} att granska` : ""}${ph.published ? ` · ${ph.published} publicerade` : ""}.</p>`;
-  return `<div class="home-card l-photoq"><div class="hc-head"><b>📷 Fotografering</b><span class="muted small">${ph.done} av ${ph.total} klara · ${ph.left} kvar</span></div>
-    ${ph.stock_photo_only ? `<p class="muted small">${ph.stock_photo_only} har bara lagerfoto (annonsbilderna saknas)</p>` : ""}
-    <button type="button" class="secondary big" data-gophoto="1">Väntar på fotografering →</button></div>`;
-}
-
-// Partiets innehåll per grupp och vart kostnaden tagit vägen (hela beloppet stäms av).
-function classesBlock(r) {
-  const x = r.classes;
-  if (!x) return "";
-  const g = x.groups;
-  const c = x.cost;
-  const rows = [
-    ["Premium / standard / tillbehör", `${g.premium} / ${g.standard} / ${g.tillbehor}`],
-    ...(x.categories ?? []).map((k) => [k.label, `${k.n}${PERSONS.includes(k.category) ? `<br><span class="muted small">${esc([...k.people.map((p) => `${p.n} ${p.name}`), ...[k.n - k.people.reduce((a, p) => a + p.n, 0)].filter(Boolean).map((n) => `${n} oidentifierad${n > 1 ? "e" : ""}`)].join(", "))}</span>` : ""}`]),
-    x.large ? ["Stall och byggnader / fordon", `${g.stall ?? 0} / ${g.fordon ?? 0}`] : null,
-    g["äldre"] ? ["Exemplar utan grupp (äldre)", g["äldre"]] : null,
-    x.parts_qty ? ["Räknade reservdelar", `${x.parts_qty} st`] : null,
-    x.bags ? ["Påsar", `${x.bags_open} oräknade av ${x.bags}`] : null,
-    x.utred ? ["Att utreda", `${x.utred} st`] : null,
-    x.kassation ? ["Kasserade", `${x.kassation} st`] : null,
-    ["Fördelning", esc(c.method)],
-    ["På exemplaren", kr(c.on_items_ore)],
-    c.parts_ore ? ["På reservdelarna", kr(c.parts_ore)] : null,
-    c.unallocated_ore ? ["Ofördelat", kr(c.unallocated_ore)] : null,
-  ].filter(Boolean);
-  return `<div class="bk-scroll"><table class="bk-table"><tbody>${rows.map(([a, b]) => `<tr><td>${a}</td><td class="n">${b}</td></tr>`).join("")}</tbody></table></div>
-    ${c.note ? `<p class="hint">${esc(c.note)}${x.state?.can_decide_loss ? ". Kostnaden räknas inte som förlust förrän du beslutat det." : ""}</p>` : ""}
-    ${c.preliminary_reason ? `<p class="hint">⚠️ ${esc(c.preliminary_reason)}.</p>` : ""}
-    ${x.large?.waiting ? `<p class="small">🏠 ${x.large.waiting} stall/fordon väntar på genomgång – <button type="button" class="link" data-golarge="1">öppna Stall och fordon</button></p>` : ""}
-    ${x.utred ? `<p class="small">⏳ ${x.utred} att utreda – <button type="button" class="link" data-goparts="1">bedöm under Reservdelar</button></p>` : ""}`;
-}
-
-function startReceive(id) {
-  openReceive({ inv, esc, kr, status, shrinkImage, sthlm, onDone: (pid) => openBatch(pid).then(loadBatches), openBoxPhoto: (box) => setPanel("photo", { box, keepStatus: true }) }, id);
-  $("l-batch").scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-async function voidItem(itemId) {
-  const reason = prompt(`Varför ska ${itemId} bort? (t.ex. räknade fel, trasig)`);
-  if (!reason) return;
-  const r = await run(() => inv("void_item", { item_id: itemId, reason }));
-  if (!r) return;
-  await openBatch(Number($("l-batch-card").dataset.id));
-  status(`✓ ${itemId} rättad bort, kostnaden fördelades om${r.affected_sold?.length ? ` (${r.affected_sold.length} sålda påverkas)` : ""}`);
-}
-
 // ---------- startlager från appens annonser ----------
 async function previewAppAds() {
   const r = await run(() => inv("import_app_ads"), "Jämför med dina annonser på Tradera…");
@@ -1077,6 +932,13 @@ export function setupLager(deps) {
   showView = deps.show;
   setupBoxPhoto({ inv, esc, status, sthlm, createAd: (item) => deps.createAd?.(item), pendingAds: deps.pendingAds ?? (async () => []), identify });
   setupLarge({ inv, esc, status, kr, createAd: (item) => deps.createAd?.(item) });
+  setupPartier({
+    inv, run, api, status, esc, kr, sthlm, shrinkImage, setPanel, identify, today,
+    panel: () => state.panel,
+    enabled: lagerEnabled,
+    openItems: (filter) => openLager("items", { filter }),
+    openGroups: (panel) => deps.openGroups?.(panel),
+  });
   $("l-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-panel]");
     if (b) setPanel(b.dataset.panel);
@@ -1192,44 +1054,11 @@ export function setupLager(deps) {
     if (await run(() => inv("task_done", { id: Number(t.dataset.task), confirmed: Boolean(t.dataset.confirm) }))) loadTasks();
   });
 
-  $("l-new-form").addEventListener("submit", saveNewPurchase);
   $("l-panel-parts").addEventListener("click", (e) => e.target.matches("button") && bagAction(e));
   $("l-parts-q").addEventListener("input", () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(loadParts, 300);
   });
-  $("l-batches").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-batch]");
-    if (!b) return;
-    // Ett parti som inte är mottaget öppnas direkt i mottagningen. Stäng visar partiet.
-    const id = Number(b.dataset.batch);
-    return "new" in b.dataset ? startReceive(id) : openBatch(id);
-  });
-  $("l-batch").addEventListener("click", async (e) => {
-    const ds = e.target.dataset;
-    if (ds.receive) return startReceive(Number(ds.receive));
-    if (ds.bidentify) return identify(state.batchItems.find((i) => i.id === ds.bidentify), () => openBatch(Number($("l-batch-card").dataset.id)));
-    if (ds.gophoto) return setPanel("photo");
-    if (ds.goparts) return setPanel("parts");
-    if (ds.golarge) return setPanel("large");
-    if (ds.delivered) {
-      if (await run(() => inv("delivered", { purchase_id: Number(ds.delivered) }))) openBatch(Number(ds.delivered));
-      return;
-    }
-    if (ds.loss) {
-      const total = ds.total ?? "";
-      if (!confirm(`Hela leveransen är kasserad och inget mer kommer. Räkna hela kostnaden${total ? ` (${total})` : ""} som förlust? Det går inte att ångra här.`)) return;
-      if (await run(() => inv("decide_loss", { purchase_id: Number(ds.loss), confirm: true }))) openBatch(Number(ds.loss));
-      return;
-    }
-    if (e.target.dataset.void) voidItem(e.target.dataset.void);
-    if (e.target.dataset.closebatch) {
-      if (!confirm("Slutföra kostnadsfördelningen? Kostnaden räknas då som slutlig. Utreds något senare fördelas den om, med historik.")) return;
-      const id = Number(e.target.dataset.closebatch);
-      if (await run(() => inv("close_batch", { purchase_id: id }))) openBatch(id);
-    }
-  });
-
   $("l-ads-preview").addEventListener("click", previewAppAds);
   $("l-trad").addEventListener("click", importTradera);
   $("l-ads").addEventListener("click", (e) => {

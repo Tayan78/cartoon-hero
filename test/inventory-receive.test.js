@@ -279,3 +279,51 @@ test("Migreringen 0024 kan återställas och köras igen utan att röra befintli
   db.sqlite.exec(readFileSync(new URL("../worker/migrations/0024_receiving.sql", import.meta.url), "utf8"));
   assert.equal((await syncTraderaSales(db, NOW)).created, 0);
 });
+
+test("Partiets steg: ta emot, fota, lägg ut, sälj och klart räknas fram ur exemplaren", async () => {
+  const db = fakeD1();
+  purchase(db, 1, { item_count: 4 });
+  purchase(db, 2); // okänt antal
+  const step = async (id) => {
+    const row = (await inv(db, { op: "batches" })).batches.find((b) => b.id === id);
+    const one = await inv(db, { op: "batch", purchase_id: id });
+    assert.deepEqual(one.progress, row.progress, "listan och partiets sida säger samma sak");
+    return row.progress;
+  };
+  const sql = db.sqlite;
+  assert.equal((await step(1)).stage, "ta_emot");
+  assert.equal((await step(2)).stage, "ta_emot");
+
+  // Tre av fyra: resten kan komma, men det som finns går att fota.
+  await inv(db, { op: "receive_groups", purchase_id: 1, receipt_id: "R1", location: "A1", groups: { standard: { count: 3 } } });
+  let g = await step(1);
+  assert.equal(g.stage, "ta_emot");
+  assert.deepEqual([g.accounted, g.expected, g.boxes], [3, 4, [{ location: "A1", n: 3, left: 3 }]]);
+  await inv(db, { op: "delivered", purchase_id: 1 });
+  assert.equal((await step(1)).stage, "fota", "resten kommer inte");
+
+  const ids = sql.prepare("SELECT id FROM inventory_items WHERE purchase_id = 1 ORDER BY seq").all().map((r) => r.id);
+  const ad = (item, status) => sql.prepare("INSERT OR REPLACE INTO ads (id, created_at, status, images, settings) VALUES (?1, ?2, ?3, '[]', ?4)").run(`ad-${item}`, NOW, status, JSON.stringify({ inv_item: item }));
+  for (const i of ids) ad(i, "Klar");
+  g = await step(1);
+  assert.deepEqual([g.stage, g.photo.done, g.photo.listed, g.photo.review], ["lagg_ut", 3, 0, 3]);
+  for (const i of ids) ad(i, "Exporterad");
+  assert.equal((await step(1)).stage, "salj");
+  // Skickade räknas som fotade och utlagda, så att antalen inte krymper.
+  sql.prepare("UPDATE inventory_items SET status = 'skickad' WHERE id = ?1").run(ids[0]);
+  g = await step(1);
+  assert.deepEqual([g.stage, g.sold, g.photo.total, g.photo.done, g.photo.listed], ["salj", 1, 3, 3, 3]);
+  sql.exec("UPDATE inventory_items SET status = 'skickad' WHERE purchase_id = 1");
+  assert.equal((await step(1)).stage, "klart");
+
+  // Kasserade räknas mot det väntade antalet.
+  purchase(db, 3, { item_count: 3 });
+  await inv(db, { op: "receive_groups", purchase_id: 3, receipt_id: "R3", location: "A2", groups: { standard: { count: 2 } }, kassation: { count: 1 } });
+  assert.equal((await step(3)).stage, "fota");
+
+  // Äldre exemplar utan grupp: appen vet inte hur de fotades, så partiet säljs bara.
+  await inv(db, { op: "receive", purchase_id: 2, receipt_id: "R2", count: 5, location: "IN01" });
+  sql.exec("UPDATE inventory_items SET grp = NULL WHERE purchase_id = 2");
+  g = await step(2);
+  assert.deepEqual([g.stage, g.photo, g.old], ["salj", null, 5]);
+});
