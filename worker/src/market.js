@@ -6,6 +6,7 @@ import { LANGS, condition, fold, makeTitle } from "../../lib/catalog/text.js";
 import { countFigures } from "../../lib/lots.js";
 import { swedishName } from "./catalog.js";
 import { activeVersion, createImportKey, linkEvents, planNames } from "./market-import.js";
+import { PEOPLE_OPS } from "./people.js";
 
 export const MAX_QUERY = 80;
 export const MAX_PAGE = 50;
@@ -445,6 +446,9 @@ export async function saveReview(env, { pid, decision, item_id, item_number, rev
   return { row: (await review(env, { pid: old.pid })).rows[0] ?? null };
 }
 
-const OPS = { status: marketStatus, search, item, prices, title, title_save: saveTitle, resolve, reference_images: referenceImages, review, review_save: saveReview, suggestions, suggestion_reject: rejectSuggestion, import_key: (env) => createImportKey(env.CATALOG) };
+const OPS = { status: marketStatus, search, item, prices, title, title_save: saveTitle, resolve, reference_images: referenceImages, review, review_save: saveReview, suggestions, suggestion_reject: rejectSuggestion, import_key: (env) => createImportKey(env.CATALOG), ...PEOPLE_OPS };
 export const isMarketOp = (op) => Object.hasOwn(OPS, String(op));
-export const market = (env, { op, ...body }) => OPS[op](env, body);
+export const market = (env, { op, ...body }) => {
+  if (Object.hasOwn(PEOPLE_OPS, op) && !enabled(env)) throw new Error("Produktregistret är avstängt");
+  return OPS[op](env, body);
+};

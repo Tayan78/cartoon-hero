@@ -146,6 +146,33 @@ referens och det du avvisat föreslås inte igen. `state` sparar underlaget för
 **Återställning:** `worker/rollback/catalog-0002_image_match.down.sql` tar bort vektorer och förslag. Dina godkända
 kopplingar ligger kvar i `market_item_links`.
 
+## Ryttare och människor
+
+Ett eget register för figurer som har smeknamn men ofta saknar artikelnummer (Produktregister →
+**Ryttare och människor**). Ridlärare och hästskötare är övriga människor; en voltigör är ryttare.
+
+- Varje modell har ett permanent ID (`R0001` …) som aldrig återanvänds. Smeknamnet är ett sökord.
+  Flera modeller får heta samma sak om fältet *Utseende* skiljer dem åt.
+- Alias, finskt och svenskt namn, artikelnummer och flera originalset är frivilliga. Lägger du till
+  ett namn, alias eller nummer som redan finns visas den modellen först.
+- 25 namn finns från början som **förslag**. Setnumren bland dem kommer ur butiksrubriker och är
+  obekräftade tills du sparar modellen.
+- **Koppla butikernas bilder** visar en butikspost i taget med förslag: namnet i rubriken först, sedan
+  likhet mot redan kopplade bilder (färdiga vektorer, inga AI-anrop). Inget kopplas av sig självt. Fel
+  bild kan avvisas, och ett beslut kan ångras.
+- Butikernas bilder är bara referens och används aldrig i en annons. Egna bilder går före.
+- Lagret (`loppis`) bär modell-ID och namn. Inga nycklar eller frågor går mellan databaserna.
+
+| `op` | Gör |
+|---|---|
+| `people`, `person` | hela registret, eller en modell med bilder |
+| `person_save`, `person_remove` | skapa, ändra, ta bort ur listan |
+| `person_image`, `person_photo` | avvisa, ångra eller välj miniatyr, lägg till egen bild |
+| `people_queue`, `people_decide` | butiksposter att koppla, och ditt beslut |
+
+**Migrering:** `worker/migrations-catalog/0003_personer.sql` (fem nya tabeller, inga ändringar i befintliga).
+**Återställning:** `worker/rollback/catalog-0003_personer.down.sql`.
+
 ## Nästa steg
 
 - Låta verifierade butiksbilder ingå i appens bildsökning, när tillräckligt många är granskade för att mäta om den blir bättre.

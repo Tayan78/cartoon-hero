@@ -137,7 +137,7 @@ test("Mottagningsutkast med stall: upgradeDraft och confirmBody bevarar dem utan
   const d = upgradeDraft({ ...base, rows: [{ id: "a1", box: "A1", counts: { standard: 3 } }], large: [{ id: "l1", kind: "stall", location: "stall-1", calc: "med" }] });
   assert.equal(d.large.length, 1);
   const body = confirmBody(d);
-  assert.deepEqual(body.large, [{ row_id: "l1", kind: "stall", location: "STALL-1", calc: "med", note: null }]);
+  assert.deepEqual(body.large, [{ row_id: "l1", kind: "stall", location: "STALL-1", calc: "med", note: null, title: null, model_number: null, completeness: null }]);
   assert.equal(body.boxes.reduce((a, b) => a + (b.counts.standard ?? 0), 0), 3);
   assert.deepEqual(upgradeDraft({ ...base, rows: [] }).large, [], "äldre utkast får tom lista");
 });

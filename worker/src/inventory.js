@@ -210,6 +210,7 @@ const FILTERS = {
   retur: "i.status = 'retur'",
   utan_modell: "i.model_number IS NULL AND i.status = 'i_lager'",
   utan_foto: "i.image IS NULL AND i.status = 'i_lager'",
+  oidentifierade: "i.category IN ('ryttare', 'manniska') AND i.person_id IS NULL AND i.status = 'i_lager'",
 };
 
 async function items(db, body) {
@@ -219,7 +220,7 @@ async function items(db, body) {
   if (q) {
     args.push(`%${q.toLowerCase()}%`);
     const n = args.length;
-    where.push(`(lower(i.id) LIKE ?${n} OR lower(COALESCE(i.model_number, '')) LIKE ?${n} OR lower(COALESCE(i.title, '')) LIKE ?${n} OR lower(COALESCE(p.batch_code, '')) LIKE ?${n} OR lower(COALESCE(i.location, '')) LIKE ?${n} OR lower(COALESCE(i.label, '')) LIKE ?${n})`);
+    where.push(`(lower(i.id) LIKE ?${n} OR lower(COALESCE(i.model_number, '')) LIKE ?${n} OR lower(COALESCE(i.title, '')) LIKE ?${n} OR lower(COALESCE(p.batch_code, '')) LIKE ?${n} OR lower(COALESCE(i.location, '')) LIKE ?${n} OR lower(COALESCE(i.label, '')) LIKE ?${n} OR lower(COALESCE(i.person_name, '')) LIKE ?${n} OR lower(COALESCE(i.person_id, '')) LIKE ?${n})`);
   }
   if (body.location) {
     args.push(code(body.location));

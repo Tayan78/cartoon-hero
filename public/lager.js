@@ -6,6 +6,8 @@ import { readXlsx } from "./xlsx.js";
 import { readEntry, vintedPhotos, zipEntries } from "./zip-read.js";
 import { loadPhotoBoxes, openBox, setupBoxPhoto } from "./boxphoto.js";
 import { loadLarge, setupLarge } from "./large.js";
+import { CATEGORIES, LARGE_CATS, PERSONS, categoryLabel } from "./categories.js";
+import { pickPerson } from "./people.js";
 import { hasLocalDraft, openReceive } from "./receive.js";
 
 let api;
@@ -229,14 +231,30 @@ async function loadItems() {
   renderItems();
 }
 
+// Välj modell på ett exemplar som redan finns i lagret. Lager-ID, grupp och kostnad är desamma.
+function identify(item, done) {
+  pickPerson({
+    kind: PERSONS.includes(item.category) ? item.category : "ryttare",
+    title: `Vem är ${item.id}?`,
+    once: true,
+    unknown: Boolean(item.person_id),
+    count: (id) => (id && id === item.person_id ? 1 : 0),
+    onPick: async (p) => {
+      const r = await inv("set_category", { ids: [item.id], category: p?.kind ?? item.category, person_id: p?.id ?? null, person_name: p?.full ?? null });
+      status(`✓ ${item.id}: ${p ? p.full : "oidentifierad"}`);
+      done(r.items[0]);
+    },
+  });
+}
+
 function itemLine(i) {
-  const bits = [i.model_number, i.condition, i.batch_code].filter(Boolean).map(esc).join(" · ");
+  const bits = [i.category ? categoryLabel(i.category) : null, i.model_number, i.condition, i.batch_code].filter(Boolean).map(esc).join(" · ");
   const flags = [
     i.reserved_order ? `<span class="pill wait">order ${i.reserved_order}</span>` : "",
     i.status !== "i_lager" ? `<span class="pill ${i.status === "saknas" ? "err" : "wait"}">${STATUS[i.status] ?? i.status}</span>` : "",
     i.channels ? `<span class="pill ok">${esc(i.channels)}</span>` : "",
   ].join("");
-  return `<b>${esc(i.id)}</b> ${esc(i.title ?? "")}<br><span class="muted small">${esc(i.location ?? "utan plats")}${bits ? ` · ${bits}` : ""}</span> ${flags}`;
+  return `<b>${esc(i.id)}</b> ${esc([i.person_name, i.title].filter(Boolean).join(" · "))}<br><span class="muted small">${esc(i.location ?? "utan plats")}${bits ? ` · ${bits}` : ""}</span> ${flags}`;
 }
 
 function renderItems() {
@@ -275,6 +293,11 @@ async function openItem(id) {
       <label class="field"><span>Namn</span><input data-f="title" value="${esc(i.title ?? "")}"></label>
       <label class="field"><span>Etikett</span><input data-f="label" value="${esc(i.label ?? "")}"></label>
     </div>
+    ${
+      LARGE_CATS[i.grp] || i.grp === "tillbehor"
+        ? ""
+        : `<div class="l-row"><label class="field"><span>Kategori</span><select data-setcat="${esc(id)}">${["", ...Object.keys(CATEGORIES).filter((c) => c !== "tillbehor")].map((c) => `<option value="${c}" ${(i.category ?? "") === c ? "selected" : ""}>${c ? categoryLabel(c) : "Ingen kategori"}</option>`).join("")}</select></label>${PERSONS.includes(i.category) ? `<button type="button" class="secondary" data-identify="${esc(id)}">${i.person_name ? `${esc(i.person_name)} · ändra` : "❓ Identifiera"}</button>` : ""}</div>`
+    }
     <div class="l-photo">
       ${i.image ? `<img class="l-photo-img" src="${esc(i.image)}" alt="Foto av ${esc(id)}">` : `<p class="muted small">Inget foto än.</p>`}
       <label class="secondary big l-file">📷 ${i.image ? "Ta nytt foto" : "Ta foto"}<input data-photo="${esc(id)}" type="file" accept="image/*" capture="environment" hidden></label>
@@ -605,6 +628,7 @@ async function saveNewPurchase(ev) {
 async function openBatch(id) {
   const r = await run(() => inv("batch", { purchase_id: id }), null);
   if (!r) return;
+  state.batchItems = r.items;
   const p = r.purchase;
   const e = r.economics;
   const c = r.counts;
@@ -660,7 +684,7 @@ async function openBatch(id) {
     ${details}
     <details class="fold"><summary>Exemplar (${r.items.length})</summary>
       <div class="l-list">${r.items
-        .map((i) => `<div class="l-item"><span><b>${esc(i.id)}</b> ${esc(i.location ?? "utan plats")} · ${kr(i.cost_ore)} · ${STATUS[i.status] ?? i.status}</span>${["i_lager", "saknas"].includes(i.status) && !i.reserved_order ? `<button type="button" class="link" data-void="${esc(i.id)}">Rätta bort</button>` : ""}</div>`)
+        .map((i) => `<div class="l-item"><span><b>${esc(i.id)}</b> ${i.person_name ? `${esc(i.person_name)} · ` : i.category ? `${esc(categoryLabel(i.category))} · ` : ""}${esc(i.location ?? "utan plats")} · ${kr(i.cost_ore)} · ${STATUS[i.status] ?? i.status}</span>${PERSONS.includes(i.category) && !i.person_id ? `<button type="button" class="link" data-bidentify="${esc(i.id)}">Identifiera</button>` : ""}${["i_lager", "saknas"].includes(i.status) && !i.reserved_order ? `<button type="button" class="link" data-void="${esc(i.id)}">Rätta bort</button>` : ""}</div>`)
         .join("")}</div>
     </details>
   </div>`;
@@ -683,6 +707,7 @@ function classesBlock(r) {
   const c = x.cost;
   const rows = [
     ["Premium / standard / tillbehör", `${g.premium} / ${g.standard} / ${g.tillbehor}`],
+    ...(x.categories ?? []).map((k) => [k.label, `${k.n}${PERSONS.includes(k.category) ? `<br><span class="muted small">${esc([...k.people.map((p) => `${p.n} ${p.name}`), ...[k.n - k.people.reduce((a, p) => a + p.n, 0)].filter(Boolean).map((n) => `${n} oidentifierad${n > 1 ? "e" : ""}`)].join(", "))}</span>` : ""}`]),
     x.large ? ["Stall och byggnader / fordon", `${g.stall ?? 0} / ${g.fordon ?? 0}`] : null,
     g["äldre"] ? ["Exemplar utan grupp (äldre)", g["äldre"]] : null,
     x.parts_qty ? ["Räknade reservdelar", `${x.parts_qty} st`] : null,
@@ -815,7 +840,7 @@ async function previewVinted(onlySchleich) {
 
 // Bilder ur Vinteds zip-fil till exemplar som saknar bild. Zip-filen läses i telefonen;
 // bara första bilden för de annonserna laddas upp, nedskalad till högst 1200 px.
-async function shrinkImage(blob) {
+export async function shrinkImage(blob) {
   const bitmap = await createImageBitmap(blob);
   const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
@@ -1041,7 +1066,7 @@ async function confirmAllBoxes() {
 export function setupLager(deps) {
   api = deps.marketApi;
   showView = deps.show;
-  setupBoxPhoto({ inv, esc, status, sthlm, createAd: (item) => deps.createAd?.(item), pendingAds: deps.pendingAds ?? (async () => []) });
+  setupBoxPhoto({ inv, esc, status, sthlm, createAd: (item) => deps.createAd?.(item), pendingAds: deps.pendingAds ?? (async () => []), identify });
   setupLarge({ inv, esc, status, kr, createAd: (item) => deps.createAd?.(item) });
   $("l-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-panel]");
@@ -1055,6 +1080,15 @@ export function setupLager(deps) {
   $("l-items").addEventListener("change", (e) => {
     if (e.target.dataset.photo) return takePhoto(e.target);
     if (e.target.dataset.setgrp) return run(() => inv("set_group", { item_id: e.target.dataset.setgrp, grp: e.target.value })).then((r) => r && status(`✓ ${r.item_id}: ${GROUP_LABEL[r.grp]}`));
+    if (e.target.dataset.setcat) {
+      const item = state.items.find((x) => x.id === e.target.dataset.setcat);
+      return run(() => inv("set_category", { ids: [item.id], category: e.target.value || null })).then((r) => {
+        if (r) Object.assign(item, r.items[0]);
+        renderItems();
+        openItem(item.id);
+        if (r) status(`✓ ${item.id}: ${categoryLabel(item.category) ?? "ingen kategori"}`);
+      });
+    }
     const id = e.target.dataset.sel;
     if (!id) return;
     if (e.target.checked) state.selected.add(id);
@@ -1062,10 +1096,17 @@ export function setupLager(deps) {
     renderSelection();
   });
   $("l-items").addEventListener("click", (e) => {
-    const t = e.target.closest("[data-open],[data-save],[data-hist],[data-retok],[data-retno],[data-createad],[data-product]");
+    const t = e.target.closest("[data-open],[data-save],[data-hist],[data-retok],[data-retno],[data-createad],[data-product],[data-identify]");
     if (t?.dataset.product) return deps.openProduct?.(t.dataset.product);
     if (!t) return;
-    if (t.dataset.createad) return deps.createAd?.({ id: t.dataset.createad, purchase_id: Number(t.dataset.pid) || null });
+    if (t.dataset.identify) {
+      const item = state.items.find((x) => x.id === t.dataset.identify);
+      return identify(item, (r) => (Object.assign(item, r), renderItems(), openItem(item.id)));
+    }
+    if (t.dataset.createad) {
+      const { category, person_id, person_name } = state.items.find((x) => x.id === t.dataset.createad) ?? {};
+      return deps.createAd?.({ id: t.dataset.createad, purchase_id: Number(t.dataset.pid) || null, category, person_id, person_name });
+    }
     if (t.dataset.open) openItem(t.dataset.open);
     else if (t.dataset.save) saveItem(t.dataset.save);
     else if (t.dataset.hist) showHistory(t.dataset.hist);
@@ -1151,6 +1192,7 @@ export function setupLager(deps) {
   $("l-batch").addEventListener("click", async (e) => {
     const ds = e.target.dataset;
     if (ds.receive) return startReceive(Number(ds.receive));
+    if (ds.bidentify) return identify(state.batchItems.find((i) => i.id === ds.bidentify), () => openBatch(Number($("l-batch-card").dataset.id)));
     if (ds.gophoto) return setPanel("photo");
     if (ds.goparts) return setPanel("parts");
     if (ds.golarge) return setPanel("large");

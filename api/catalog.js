@@ -9,7 +9,8 @@ import { dbCatalog, dbCatalogImage, dbConfigured } from "../lib/db.js";
 import { checkAuth, json } from "../lib/http.js";
 
 // Bara de här når registret; importen har en egen väg och nyckel.
-const REGISTRY = new Set(["status", "search", "item", "prices", "title", "title_save", "resolve", "reference_images", "review", "review_save", "suggestions", "suggestion_reject", "import_key"]);
+const REGISTRY = new Set(["status", "search", "item", "prices", "title", "title_save", "resolve", "reference_images", "review", "review_save", "suggestions", "suggestion_reject", "import_key",
+  "people", "person", "person_save", "person_remove", "person_image", "person_photo", "people_queue", "people_decide"]);
 
 export async function POST(request) {
   const denied = checkAuth(request);
