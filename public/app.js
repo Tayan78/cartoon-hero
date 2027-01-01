@@ -1,7 +1,7 @@
 // Loppisskannern – fas 1: fota (1–4 vinklar) → (inköpspris) → skanna → resultatkort.
 
 import { renderGoalsEditor, renderHome, setupGoalsEditor, setupHome } from "./home.js";
-import { inv, lagerEnabled, openLager, setupLager } from "./lager.js";
+import { inv, lagerEnabled, openLager, setupLager, shrinkImage } from "./lager.js";
 import { hasLocalDraft } from "./receive.js";
 import { setResume } from "./resume.js";
 import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
@@ -9,6 +9,7 @@ import { openVinted, setupVinted, vintedCount } from "./vinted.js";
 import { openQuick, setupQuick } from "./quick.js";
 import { openScout, setupScout } from "./scout.js";
 import { countryName, openProduct, setupProduct } from "./produkt.js";
+import { openRegister, setupPeople } from "./people.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -951,8 +952,10 @@ async function openCapture(group = null, from = currentView === "groups" ? "grou
   editingGroup = group;
   if (group) captureFor = null;
   groupPhotos = group ? [...group.photos] : [];
-  $("c-note").value = group?.note ?? "";
-  $("c-hint").textContent = captureFor ? `${captureFor.item_id}${captureFor.box ? ` · låda ${captureFor.box}` : ""} – bilderna kopplas till exemplaret i lagret.${captureFor.vinted ? " Läggs i Vinted-kön." : ""}` : "";
+  // En identifierad ryttare följer med från lagret och står i anteckningen som AI:n läser.
+  const who = captureFor?.person_name ?? null;
+  $("c-note").value = group?.note ?? (who ? `${captureFor.category === "manniska" ? "Figuren" : "Ryttaren"} heter ${who}` : "");
+  $("c-hint").textContent = captureFor ? `${captureFor.item_id}${who ? ` · ${who}` : ""}${captureFor.box ? ` · låda ${captureFor.box}` : ""} – bilderna kopplas till exemplaret i lagret.${captureFor.vinted ? " Läggs i Vinted-kön." : ""}` : "";
   renderPurchasePicker(group ? group.purchase_id ?? "" : captureFor?.purchase_id ?? null);
   show("capture");
   renderCapture();
@@ -1049,6 +1052,7 @@ $("c-next").addEventListener("click", async () => {
     : {
         id: `G${Date.now()}`, ts: Date.now(), photos: groupPhotos, note: $("c-note").value.trim(), purchase_id, selected: true, upload: "ny", version: 1,
         ...(captureFor ? { inv_item: captureFor.item_id } : {}),
+        ...(captureFor?.person_id ? { person: { id: captureFor.person_id, name: captureFor.person_name } } : {}),
         ...(captureFor?.vinted ? { vinted: true } : {}),
         // Tillbehör och reservdelar kostar ingen AI – skickas alltid direkt.
         ...(captureKind === "accessory"
@@ -1288,7 +1292,7 @@ function uploadText(g) {
 async function uploadGroup(g) {
   // En bild per anrop, så att även 8 bilder ryms.
   // capture: "part" styr servern till reservdelsjämförelsen i stället för Lens/Gemini.
-  const settings = { ...getSettings(), ...(g.part ? { capture: "part" } : {}), ...(g.inv_item ? { inv_item: g.inv_item } : {}), ...(g.vinted ? { vinted: true } : {}) };
+  const settings = { ...getSettings(), ...(g.part ? { capture: "part" } : {}), ...(g.inv_item ? { inv_item: g.inv_item } : {}), ...(g.person ? { person_id: g.person.id, person_name: g.person.name } : {}), ...(g.vinted ? { vinted: true } : {}) };
   await withRetry(() => listingsApi({ action: "submit", id: g.id, note: g.note, settings, ...("purchase_id" in g ? { purchase_id: g.purchase_id } : {}) }));
   for (const image of g.photos) await withRetry(() => listingsApi({ action: "image", id: g.id, image }));
   // Ändrades annonsen under tiden laddas den upp igen i nästa varv.
@@ -4184,7 +4188,7 @@ setupLager({
   openProduct: (q) => openProductView({ q, back: () => openLager() }),
   // Lager → Skapa annons: Fota med exemplarets lager-ID och inköp.
   createAd: (item) => {
-    captureFor = { item_id: item.id, purchase_id: item.purchase_id ?? null, box: item.box ?? null, vinted: Boolean(item.vinted) };
+    captureFor = { item_id: item.id, purchase_id: item.purchase_id ?? null, box: item.box ?? null, vinted: Boolean(item.vinted), category: item.category ?? null, person_id: item.person_id ?? null, person_name: item.person_name ?? null };
     openCapture(null, item.box ? "lager" : "home");
   },
   // Bildgrupper i telefonen med lager-ID som inte är klara på servern än (fotopass i låda).
@@ -4345,6 +4349,8 @@ setupProduct({
     return res.blob();
   },
 });
+setupPeople({ api: (body) => catalogApi({ action: "registry", ...body }), shrinkImage });
+$("pr-go-people").addEventListener("click", () => openRegister());
 $("h-scout").addEventListener("click", () => openScoutView("home"));
 function openScoutView(from = "hub") {
   scoutFrom = from;

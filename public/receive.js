@@ -1,26 +1,23 @@
 // Ta emot och sortera ett inköp, en låda i taget, byggt för iPhone i korta pass.
 //
-// Du fyller en aktiv låda (A1, A2 …) med premium, standard och tillbehör. "Klar med lådan"
+// Du fyller en aktiv låda (A1, A2 …) med hästar, föl, ryttare med smeknamn och övrigt. "Klar med lådan"
 // sparar raden och nästa låda börjar på noll. Allt sparas direkt i telefonen och, en stund
 // senare, som utkast på servern. Utkastet påverkar varken saldo eller resultat.
 // Mottagnings-ID:t skapas en gång per utkast, så en bekräftelse som skickas igen
 // (dubbeltryck, nätet bröts efter svaret) ger samma mottagning. En äldre version från en
 // annan enhet skriver aldrig över en nyare.
 import { boxCompare, columnOf, lookalikes, nextColumn, nextFree, normBox, sameBox } from "./boxes.js";
+import { CATEGORIES, COUNTED, GROUP_KEYS, LARGE_CATS, LEGACY, categoryLabel, linesText, rowLines, rowTotal, sumLines } from "./categories.js";
+import { face, loadPeople, personById, pickPerson } from "./people.js";
+import { loadImages } from "./produkt.js";
 import { clearResume, setResume } from "./resume.js";
 
-const BOX_GROUPS = [
-  { key: "premium", label: "Premium", hint: "ryttare, fjordingar, samlarobjekt" },
-  { key: "standard", label: "Standard", hint: "övriga hästar, föl och djur" },
-  { key: "tillbehor", label: "Tillbehör", hint: "säljbara sadlar, träns, täcken" },
-];
 const OTHER = [
   { key: "bags", label: "Oräknad påse", hint: "blandat smått, räknas senare" },
   { key: "utred", label: "Utred", hint: "osäkert skick eller okänd modell" },
   { key: "kassation", label: "Kassation", hint: "oanvändbart, inget saldo" },
 ];
-const KEYS = BOX_GROUPS.map((g) => g.key);
-const LABEL = Object.fromEntries([...BOX_GROUPS, ...OTHER].map((g) => [g.key, g.label]));
+const LABEL = Object.fromEntries(OTHER.map((g) => [g.key, g.label]));
 const SAVE_DELAY = 1500;
 
 let d; // deps: { inv, esc, kr, status, shrinkImage, sthlm, onDone, openBoxPhoto }
@@ -37,8 +34,10 @@ let checked = null; // svar från box_check inför granskning
 const $ = (id) => document.getElementById(id);
 const key = (pid) => `lager_receive_${pid}`;
 const rid = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-const zero = () => ({ premium: 0, standard: 0, tillbehor: 0 });
-const sum = (c) => KEYS.reduce((a, k) => a + (Number(c?.[k]) || 0), 0);
+const zero = () => Object.fromEntries(COUNTED.map((k) => [k, 0]));
+// En lådrad: counts per kategori, star = varav ⭐, people = figurer med (eller utan) modell.
+const newRow = (box) => ({ id: rid(), box, counts: zero(), star: {}, people: [] });
+const fullRow = (r) => ({ ...r, counts: { ...zero(), ...r.counts }, star: { ...r.star }, people: (r.people ?? []).map((p) => ({ ...p })) });
 const device = () => {
   try {
     let id = localStorage.getItem("lager_device");
@@ -70,17 +69,19 @@ const clearLocal = (pid) => {
 // Äldre utkast (en plats för allt och en plats per grupp) blir lådrader utan att något
 // antal försvinner: varje plats blir en rad med gruppernas antal.
 export function upgradeDraft(old) {
-  if (old?.v === 2) return { ...old, large: Array.isArray(old.large) ? old.large : [] };
+  // Version 2 (premium, standard, tillbehör per låda) saknar kategori och modell. Antalen
+  // behålls som de är och visas som "utan kategori" tills du själv flyttar dem.
+  if (old?.v >= 2) return { ...old, v: 3, rows: (old.rows ?? []).map(fullRow), active: old.active ? fullRow(old.active) : null, large: (Array.isArray(old.large) ? old.large : []).map((l) => ({ model: "", completeness: "", ...l })) };
   if (!old) return old;
   const c = old.counts ?? {};
   const rows = [];
-  for (const g of KEYS) {
+  for (const g of GROUP_KEYS) {
     const n = Number(c[g]) || 0;
     if (!n) continue;
     const box = normBox(old.group_loc?.[g] || old.location) ?? "";
     let row = rows.find((r) => r.box === box);
-    if (!row) rows.push((row = { id: rid(), box, counts: zero() }));
-    row.counts[g] += n;
+    if (!row) rows.push((row = newRow(box)));
+    row.counts[g] = (row.counts[g] ?? 0) + n;
   }
   const reuse = {};
   for (const [id, v] of Object.entries(old.reuse ?? {})) {
@@ -88,7 +89,7 @@ export function upgradeDraft(old) {
     if (grp) reuse[id] = { grp, row: typeof v === "object" ? v.row ?? null : rows.find((r) => r.counts[grp] > 0)?.id ?? null };
   }
   return {
-    v: 2,
+    v: 3,
     purchase_id: old.purchase_id,
     receipt_id: old.receipt_id,
     base_version: old.base_version ?? 0,
@@ -112,7 +113,7 @@ export function upgradeDraft(old) {
 
 function newDraft(pid) {
   return {
-    v: 2,
+    v: 3,
     purchase_id: pid,
     receipt_id: `R${pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     base_version: 0,
@@ -144,7 +145,7 @@ const payload = (dr) => {
 export function effectiveRows(dr) {
   const rows = dr.rows.map((r) => (dr.active && r.id === dr.active.id ? dr.active : r));
   if (dr.active && !dr.rows.some((r) => r.id === dr.active.id)) rows.push(dr.active);
-  return rows.filter((r) => sum(r.counts) > 0);
+  return rows.filter((r) => rowTotal(r) > 0);
 }
 
 // Upptagna lådor: fysiskt innehåll enligt servern, och lådor i det här utkastet.
@@ -197,10 +198,12 @@ export async function openReceive(deps, purchaseId) {
   if (!Object.keys(draft.reuse ?? {}).length) for (const r of ctx?.reuse ?? []) (draft.reuse ??= {})[r.id] = { grp: "standard", row: null };
   // Att öppna och stänga utan att trycka något sparar ingenting: den aktiva lådan är
   // bara ett förslag tills du räknat något i den.
-  if (!draft.active) draft.active = { id: rid(), box: suggest(), counts: zero() };
+  if (!draft.active) draft.active = newRow(suggest());
   setSave(draft.dirty ? "Inte sparat på servern än – sparas när nätet finns" : draft.base_version ? "Sparat" : "", draft.dirty ? "warn" : "ok");
   render();
   if (draft.dirty) scheduleSave(0);
+  // Registret hämtas i bakgrunden, så att väljaren öppnas direkt och namnen får bilder.
+  loadPeople().then(() => draft && !picking && !$("rc")?.contains(document.activeElement) && render()).catch(() => {});
 }
 
 function setSave(text, kind = "") {
@@ -232,8 +235,15 @@ function scheduleSave(delay = SAVE_DELAY) {
   saveTimer = setTimeout(saveRemote, delay);
 }
 
-async function saveRemote() {
-  if (saving || !draft?.dirty || conflict) return false;
+// confirming: inget utkast skickas medan mottagningen bekräftas. En sparning som redan är på
+// väg (inflight) väntas in först, annars kan den komma fram efter bekräftelsen.
+let confirming = false;
+let inflight = null;
+const saveRemote = () => {
+  if (saving || confirming || !draft?.dirty || conflict) return Promise.resolve(false);
+  return (inflight = sendDraft().finally(() => (inflight = null)));
+};
+async function sendDraft() {
   saving = true;
   const sent = JSON.stringify(payload(draft));
   try {
@@ -261,16 +271,14 @@ async function saveRemote() {
   return false;
 }
 
-const act = () => draft.active.counts;
-const reusedIn = (rowId, g) => Object.values(draft.reuse ?? {}).filter((x) => x.grp === g && x.row === rowId).length;
+const reusedIn = (rowId) => Object.values(draft.reuse ?? {}).filter((x) => x.grp && x.row === rowId).length;
 const partsQty = () => draft.parts.reduce((a, l) => a + (Number(l.qty) || 0), 0);
-const groupLine = (c) => KEYS.filter((k) => c[k]).map((k) => `${c[k]} ${LABEL[k].toLowerCase()}`).join(", ");
+const groupLine = (r) => linesText(rowLines(r));
 
 function totals() {
   const rows = effectiveRows(draft);
-  const by = zero();
-  for (const r of rows) for (const k of KEYS) by[k] += Number(r.counts[k]) || 0;
-  return { rows, by, items: sum(by) };
+  const lines = rows.flatMap(rowLines);
+  return { rows, by: Object.fromEntries(GROUP_KEYS.map((g) => [g, sumLines(lines, (l) => l.grp === g)])), items: sumLines(lines) };
 }
 
 function summaryText() {
@@ -293,14 +301,6 @@ function render() {
   const a = draft.active;
   const rows = effectiveRows(draft);
   const next = suggestAfter();
-  const counter = (g) => `<div class="rc-row" data-g="${g.key}">
-      <div class="rc-label"><b>${g.label}</b><span class="muted small">${g.hint}${reusedIn(a.id, g.key) ? ` · varav ${reusedIn(a.id, g.key)} från annonser` : ""}</span></div>
-      <div class="rc-count">
-        <button type="button" class="rc-btn" data-dec="${g.key}" aria-label="En mindre ${g.label}">−</button>
-        <input type="number" inputmode="numeric" min="0" class="rc-num" data-num="${g.key}" value="${Number(a.counts[g.key]) || 0}" aria-label="${g.label}">
-        <button type="button" class="rc-btn" data-inc="${g.key}" aria-label="En till ${g.label}">+</button>
-      </div>
-    </div>`;
   box.innerHTML = `<div class="home-card rc" id="rc">
     <div class="hc-head"><b>${esc(p.title ?? "Inköp")} · ${kr(p.cost_ore)}</b><button type="button" class="link" data-rc="close">Stäng</button></div>
     ${p.item_count ? `<p class="small muted">Väntat ${esc(p.item_count)} st${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">annonsen</a>` : ""}</p>` : ""}
@@ -313,13 +313,14 @@ function render() {
     }
     <div class="rc-active"><span class="small muted">Aktiv låda</span> <b id="rc-box" class="rc-boxcode">${esc(a.box || "–")}</b>${a.fill ? ` <span class="pill wait">påfyllning</span>` : ""} <button type="button" class="link" data-rc="pick">Byt plats</button></div>
     ${picking ? pickBlock() : ""}
-    <div class="rc-groups">${BOX_GROUPS.map(counter).join("")}</div>
-    <p class="rc-inbox">I ${esc(a.box || "lådan")}: <b id="rc-inbox">${sum(a.counts)}</b></p>
+    <div class="rc-groups">${groupBlocks(a)}</div>
+    <p class="rc-inbox">I ${esc(a.box || "lådan")}: <b id="rc-inbox">${rowTotal(a)}</b>${reusedIn(a.id) ? ` <span class="muted small">varav ${reusedIn(a.id)} från annonser</span>` : ""}</p>
     <button type="button" class="primary big" data-rc="nextbox" id="rc-next">Klar med ${esc(a.box || "lådan")} – fortsätt till ${esc(next)}</button>
     <div class="l-row"><button type="button" class="secondary" data-rc="pause">Pausa</button><button type="button" class="secondary" data-rc="review">Granska mottagning</button></div>
     ${boxList(rows)}
+    ${largeBlock("stall")}
+    ${largeBlock("fordon")}
     ${otherBlock()}
-    ${largeBlock()}
     ${(ctx?.reuse ?? []).length ? reuseBlock() : ""}
     <details class="fold"><summary>Översiktsfoto, anteckning och reservdelsbelopp</summary>
       <label class="l-file secondary">📷 ${draft.image ? "Byt översiktsfoto" : "Översiktsfoto (frivilligt)"}<input id="rc-photo" type="file" accept="image/*" capture="environment" hidden></label>
@@ -331,6 +332,99 @@ function render() {
     <div class="rc-bar"><button type="button" class="secondary" data-rc="undo" ${undo.length ? "" : "disabled"}>↶ Ångra</button><span id="rc-sum" class="small">${esc(summaryText())}</span></div>
   </div>`;
   wire();
+  loadImages(box);
+}
+
+// ---------- kategorierna i den aktiva lådan ----------
+// Vilka delar som är utfällda minns telefonen.
+const folds = () => {
+  try {
+    return JSON.parse(localStorage.getItem("lager_receive_folds") || "{}");
+  } catch {
+    return {};
+  }
+};
+const fold = (id, title, n, body, open = false) => `<details class="fold rc-fold" data-fold="${id}" ${folds()[id] ?? open ? "open" : ""}><summary><span>${title}</span><b data-total="${id}">${n || ""}</b></summary>${body}</details>`;
+
+function counter(a, k) {
+  const c = CATEGORIES[k] ?? LEGACY[k];
+  const n = Number(a.counts[k]) || 0;
+  const star = Number(a.star[k]) || 0;
+  const canStar = CATEGORIES[k] && k !== "tillbehor";
+  return `<div class="rc-row${n ? "" : " empty"}" data-g="${k}">
+      <div class="rc-label"><b>${c.label}</b>${c.hint ? `<span class="muted small">${c.hint}</span>` : ""}</div>
+      <div class="rc-count">
+        <button type="button" class="rc-btn" data-dec="${k}" aria-label="En mindre: ${c.label}">−</button>
+        <input type="number" inputmode="numeric" min="0" class="rc-num" data-num="${k}" value="${n}" aria-label="${c.label}">
+        <button type="button" class="rc-btn" data-inc="${k}" aria-label="En till: ${c.label}">+</button>
+      </div>
+      ${canStar ? `<div class="rc-stars">${star ? `<button type="button" class="rc-mini" data-sdec="${k}" aria-label="En mindre premium">−</button><span>⭐ <b>${star}</b> premium av <span data-of="${k}">${n}</span></span><button type="button" class="rc-mini" data-sinc="${k}" aria-label="En till premium">+</button>` : `<button type="button" class="rc-star" data-sinc="${k}">☆ Markera premium</button>`}</div>` : ""}
+    </div>`;
+}
+
+// Ryttare och övriga människor: en rad per modell och en för oidentifierade. Summan räknas
+// alltid fram ur raderna, så ingen figur kan räknas dubbelt.
+const peopleOf = (a, cat) => a.people.filter((p) => p.cat === cat);
+function peopleRows(a, cat) {
+  const { esc } = d;
+  const mine = peopleOf(a, cat);
+  const unknown = mine.find((p) => !p.id) ?? { id: null, cat, n: 0, star: 0 };
+  const line = (p) => {
+    const key = `${cat}|${p.id ?? ""}`;
+    const m = p.id ? personById(p.id) : null;
+    return `<div class="rc-person" data-person="${esc(key)}">${face(p.id ? m ?? p : null)}
+      <span class="rc-label"><b>${p.id ? esc(p.name) : "Oidentifierad"}</b>${p.n ? `<button type="button" class="rc-star" data-pstar="${esc(key)}" aria-pressed="${p.star > 0}">${p.star ? `⭐ Premium${p.star < p.n ? ` ${p.star} av ${p.n}` : ""}` : "☆ Markera premium"}</button>` : ""}</span>
+      <div class="rc-count"><button type="button" class="rc-btn" data-udec="${esc(key)}" aria-label="En mindre" ${p.n ? "" : "disabled"}>−</button><b class="rc-n">${p.n}</b><button type="button" class="rc-btn" data-uinc="${esc(key)}" aria-label="En till">+</button></div></div>`;
+  };
+  return `${mine.filter((p) => p.id).map(line).join("")}${line(unknown)}
+    <div class="l-row"><button type="button" class="primary big" data-pick="${cat}">＋ ${cat === "ryttare" ? "Lägg till ryttare" : "Välj med smeknamn"}</button>${unknown.n ? `<button type="button" class="secondary" data-identify="${cat}">Identifiera ${unknown.n}</button>` : ""}</div>`;
+}
+
+const foldKeys = { hastar: ["hast", "fol", "bayala_hast", "bayala_fol"], ryttare: ["ryttare"], ovrigt: ["manniska", "djur", "tillbehor"] };
+const foldTotal = (a, id) => sumLines(rowLines(a), (l) => foldKeys[id].includes(l.category));
+function groupBlocks(a) {
+  const old = Object.keys(LEGACY).filter((k) => a.counts[k] > 0);
+  return `${old.length ? `<div class="rc-legacy"><p class="hint">Räknat innan kategorierna fanns. Låt stå, eller flytta över till rätt kategori.</p>${old.map((k) => counter(a, k)).join("")}</div>` : ""}
+    ${fold("hastar", "Hästar och föl", foldTotal(a, "hastar"), foldKeys.hastar.map((k) => counter(a, k)).join(""), true)}
+    ${fold("ryttare", "Ryttare", foldTotal(a, "ryttare"), peopleRows(a, "ryttare"), true)}
+    ${fold("ovrigt", "Övriga människor, djur och tillbehör", foldTotal(a, "ovrigt"), `<div class="rc-sub"><b>Övriga människor</b> <span class="muted small">ridlärare, hästskötare och andra</span></div>${peopleRows(a, "manniska")}${counter(a, "djur")}${counter(a, "tillbehor")}`, foldTotal(a, "ovrigt") > 0)}`;
+}
+
+// En figur till eller färre av en modell. ⭐ följer raden: nya ryttare får den från början.
+function stepPerson(x, key, by, name) {
+  const [cat, id] = key.split("|");
+  let p = x.active.people.find((y) => y.cat === cat && (y.id ?? "") === id);
+  if (!p && by > 0) x.active.people.push((p = { id: id || null, name: id ? name ?? personById(id)?.full ?? id : null, cat, n: 0, star: 0 }));
+  if (!p) return;
+  if (by > 0 && (p.n ? p.star === p.n : CATEGORIES[cat].star)) p.star++;
+  p.n += by;
+  p.star = Math.min(p.star, p.n);
+  if (p.n <= 0) x.active.people = x.active.people.filter((y) => y !== p);
+}
+
+// Väljaren ligger öppen så att du kan trycka en gång per figur. move = identifiera de
+// oidentifierade: varje tryck flyttar en, och rutan stängs när ingen är kvar.
+function pickPeople(cat, move = false) {
+  const left = () => peopleOf(draft.active, cat).find((p) => !p.id)?.n ?? 0;
+  const opts = {
+    kind: cat,
+    title: move ? `Identifiera · ${left()} kvar` : cat === "ryttare" ? "Lägg till ryttare" : "Lägg till människa",
+    unknown: !move,
+    once: move && left() === 1,
+    count: (id) => draft.active.people.find((p) => p.id === id && (id || p.cat === cat))?.n ?? 0,
+    onPick: (p) => {
+      change((x) => {
+        if (move) stepPerson(x, `${cat}|`, -1);
+        stepPerson(x, `${p?.kind ?? cat}|${p?.id ?? ""}`, 1, p?.full);
+      });
+      if (move) {
+        opts.once = left() === 0;
+        const h = document.querySelector("#people h2");
+        if (h) h.textContent = `Identifiera · ${left()} kvar`;
+      }
+    },
+  };
+  pickPerson(opts);
 }
 
 // Platsval: föreslagen ledig låda, nästa kolumn, senaste lådor eller egen kod.
@@ -356,7 +450,7 @@ function boxList(rows) {
     ${rows
       .sort((x, y) => boxCompare(x.box, y.box))
       .map(
-        (r) => `<div class="rc-boxrow${r.id === draft.active.id ? " on" : ""}"><span><b>${esc(r.box || "utan plats")}</b> · ${esc(groupLine(r.counts))} · ${sum(r.counts)} st <span class="pill wait">utkast</span></span>${r.id === draft.active.id ? `<span class="muted small">aktiv</span>` : `<button type="button" class="link" data-edit="${esc(r.id)}">Redigera</button>`}</div>`,
+        (r) => `<div class="rc-boxrow${r.id === draft.active.id ? " on" : ""}"><span><b>${esc(r.box || "utan plats")}</b> · ${esc(groupLine(r))} · ${rowTotal(r)} st <span class="pill wait">utkast</span></span>${r.id === draft.active.id ? `<span class="muted small">aktiv</span>` : `<button type="button" class="link" data-edit="${esc(r.id)}">Redigera</button>`}</div>`,
       )
       .join("")}
     ${booked.map((b) => `<div class="rc-boxrow"><span><b>${esc(b.location)}</b> · ${b.n} st <span class="pill ok">bokad</span></span>${d.openBoxPhoto ? `<button type="button" class="link" data-boxphoto="${esc(b.location)}">📷 Fotografera</button>` : ""}</div>`).join("")}
@@ -368,7 +462,7 @@ function otherBlock() {
   const o = draft.other;
   const has = o.bags || o.utred || o.kassation || draft.parts.length;
   const list = (ctx?.articles ?? []).map((x) => `<option value="${esc(x)}">`).join("");
-  return `<details class="fold" ${has ? "open" : ""}><summary>Reservdelar, påse, utred och kassation${has ? ` (${[partsQty() && `${partsQty()} delar`, o.bags && `${o.bags} påse`, o.utred && `${o.utred} utred`, o.kassation && `${o.kassation} kasserade`].filter(Boolean).join(", ")})` : ""}</summary>
+  return `<details class="fold rc-other" ${has ? "open" : ""}><summary>Reservdelar, påse, utred och kassation${has ? ` (${[partsQty() && `${partsQty()} delar`, o.bags && `${o.bags} påse`, o.utred && `${o.utred} utred`, o.kassation && `${o.kassation} kasserade`].filter(Boolean).join(", ")})` : ""}</summary>
     <p class="hint">Räknas inte som fotoexemplar.</p>
     ${OTHER.map(
       (g) => `<div class="rc-row" data-g="${g.key}">
@@ -393,40 +487,45 @@ function otherBlock() {
 
 // Stall och byggnader samt fordon: ett exemplar var med egen valfri plats (t.ex. STALL-1).
 // De väntar på genomgång (Ej kontrollerat) och räknas aldrig i lådans räknare eller fotokö.
-export const LARGE_LABEL = { stall: "Stall och byggnader", fordon: "Fordon" };
-function largeBlock() {
+export const LARGE_LABEL = LARGE_CATS;
+function largeBlock(kind) {
   const { esc } = d;
-  const list = draft.large ?? [];
-  return `<details class="fold rc-large" ${list.length ? "open" : ""}><summary>Stall och fordon${list.length ? ` (${list.length})` : ""}</summary>
-    <p class="hint">Ett exemplar var. Modell och kompletthet kan vara okänt: de väntar på genomgång utan att hindra fotograferingen av resten.</p>
+  const list = (draft.large ?? []).map((l, i) => [l, i]).filter(([l]) => l.kind === kind);
+  return `<details class="fold rc-fold rc-large" data-large="${kind}" ${list.length ? "open" : ""}><summary><span>${LARGE_LABEL[kind]}</span><b>${list.length || ""}</b></summary>
+    <p class="hint">Ett lager-ID var. Allt får lämnas tomt: de väntar på genomgång utan att hindra fotograferingen av resten.</p>
     ${list
       .map(
-        (l, i) => `<div class="rc-largerow">
-        <div class="l-row"><b>${esc(LARGE_LABEL[l.kind] ?? l.kind)}</b><button type="button" class="link small" data-ldel="${i}" aria-label="Ta bort">✕ Ta bort</button></div>
-        <input data-lloc="${i}" value="${esc(l.location ?? "")}" placeholder="Plats, valfri (t.ex. STALL-1)" autocapitalize="characters" aria-label="Plats">
+        ([l, i], k) => `<div class="rc-largerow">
+        <div class="l-row"><b>${kind === "stall" ? "Stall" : "Fordon"} ${k + 1}</b><button type="button" class="link small" data-ldel="${i}" aria-label="Ta bort">✕ Ta bort</button></div>
+        <input data-lmodel="${i}" value="${esc(l.model ?? "")}" placeholder="Modell eller nummer (frivilligt)" aria-label="Modell">
+        <input data-lloc="${i}" value="${esc(l.location ?? "")}" placeholder="Plats, valfri (t.ex. ${kind === "stall" ? "STALL-1" : "FORDON-1"})" autocapitalize="characters" aria-label="Plats">
+        <select data-lcomp="${i}" aria-label="Kompletthet">${["", "Komplett", "Delar saknas"].map((v) => `<option value="${v}" ${(l.completeness ?? "") === v ? "selected" : ""}>${v || "Okänd kompletthet"}</option>`).join("")}</select>
         <select data-lcalc="${i}" aria-label="Budkalkyl">
           <option value="" ${!l.calc ? "selected" : ""}>Okänt om det var med i budkalkylen</option>
           <option value="med" ${l.calc === "med" ? "selected" : ""}>Med i budkalkylen</option>
           <option value="utanför" ${l.calc === "utanför" ? "selected" : ""}>Inte med i budkalkylen</option>
         </select>
-        <input data-lnote="${i}" value="${esc(l.note ?? "")}" placeholder="Anteckning (frivilligt), t.ex. modell om du vet" aria-label="Anteckning">
+        <input data-lnote="${i}" value="${esc(l.note ?? "")}" placeholder="Anteckning (frivilligt)" aria-label="Anteckning">
       </div>`,
       )
       .join("")}
-    <div class="l-row"><button type="button" class="secondary" data-rc="addstall">＋ Stall och byggnader</button><button type="button" class="secondary" data-rc="addfordon">＋ Fordon</button></div>
+    <button type="button" class="secondary big" data-rc="add${kind}">＋ ${kind === "stall" ? "Lägg till stall eller byggnad" : "Lägg till fordon"}</button>
   </details>`;
 }
 
 function reuseBlock() {
   const { esc } = d;
   const rows = effectiveRows(draft);
+  // Kategorin får väljas, annars behåller exemplaret bara sin grupp.
+  const options = (v) => [["", "Inte med"], ...GROUP_KEYS.slice(0, 2).map((g) => [`${g}|`, LEGACY[g].label]), ...Object.keys(CATEGORIES).flatMap((c) => (c === "tillbehor" ? [["tillbehor|tillbehor", "Tillbehör"]] : [[`standard|${c}`, categoryLabel(c)], [`premium|${c}`, `${categoryLabel(c)} ⭐`]]))]
+    .map(([val, label]) => `<option value="${val}" ${v?.grp && (val === `${v.grp}|${v.cat ?? ""}` || (val === "tillbehor|tillbehor" && v.grp === "tillbehor")) ? "selected" : ""}>${label}</option>`).join("");
   const where = (v) => (v?.row ? rows.find((r) => r.id === v.row)?.box ?? draft.active.box : null);
   return `<details class="fold"><summary>${ctx.reuse.length} exemplar finns redan från dina annonser i inköpet</summary>
     <p class="hint">Återanvänds i stället för att skapas igen. Räkna dem i lådan som vanligt; appen skapar bara det som saknas. Ett val gäller den aktiva lådan.</p>
     ${ctx.reuse
       .map(
         (r) => `<label class="l-item rc-reuse">${r.image ? `<img class="l-thumb" src="${esc(r.image)}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}<span><b>${esc(r.id)}</b> ${esc(r.title ?? "")}${where(draft.reuse[r.id]) ? ` · 📍 ${esc(where(draft.reuse[r.id]))}` : ""}</span>
-        <select data-reuse="${esc(r.id)}"><option value="">Inte med</option>${KEYS.map((g) => `<option value="${g}" ${draft.reuse[r.id]?.grp === g ? "selected" : ""}>${LABEL[g]}</option>`).join("")}</select></label>`,
+        <select data-reuse="${esc(r.id)}">${options(draft.reuse[r.id])}</select></label>`,
       )
       .join("")}
   </details>`;
@@ -436,7 +535,17 @@ function renderBar() {
   const s = $("rc-sum");
   if (s) s.textContent = summaryText();
   const i = $("rc-inbox");
-  if (i) i.textContent = String(sum(act()));
+  if (i) i.textContent = String(rowTotal(draft.active));
+  // Siffror som skrivs in uppdaterar resten utan att ritas om, så att fältet behåller fokus.
+  for (const id of Object.keys(foldKeys)) {
+    const el = document.querySelector(`[data-total="${id}"]`);
+    if (el) el.textContent = foldTotal(draft.active, id) || "";
+  }
+  for (const [k, n] of Object.entries(draft.active.counts)) {
+    document.querySelector(`.rc-row[data-g="${k}"]`)?.classList.toggle("empty", !n);
+    const of = document.querySelector(`[data-of="${k}"]`);
+    if (of) of.textContent = n;
+  }
   const u = document.querySelector('[data-rc="undo"]');
   if (u) u.disabled = !undo.length;
 }
@@ -446,15 +555,21 @@ function wire() {
   box.addEventListener("click", onClick);
   box.addEventListener("change", onChange);
   box.addEventListener("input", onInput);
+  for (const el of box.querySelectorAll("[data-fold]"))
+    el.addEventListener("toggle", () => {
+      try {
+        localStorage.setItem("lager_receive_folds", JSON.stringify({ ...folds(), [el.dataset.fold]: el.open }));
+      } catch {}
+    });
 }
 
 // Sparar den aktiva lådan som rad (tomma rader sparas inte).
 function commitActive(x) {
   const a = x.active;
   const i = x.rows.findIndex((r) => r.id === a.id);
-  if (sum(a.counts) > 0) {
-    if (i >= 0) x.rows[i] = { ...a, counts: { ...a.counts } };
-    else x.rows.push({ ...a, counts: { ...a.counts } });
+  if (rowTotal(a) > 0) {
+    if (i >= 0) x.rows[i] = fullRow(a);
+    else x.rows.push(fullRow(a));
   } else if (i >= 0) x.rows.splice(i, 1);
 }
 
@@ -468,7 +583,7 @@ function chooseBox(code, col = null) {
     picking = false;
     return change((x) => {
       commitActive(x);
-      x.active = { ...inDraft, counts: { ...inDraft.counts } };
+      x.active = fullRow(inDraft);
       x.column = columnOf(inDraft.box) ?? x.column;
     });
   }
@@ -490,12 +605,29 @@ function chooseBox(code, col = null) {
   rememberColumn(draft.column);
 }
 
+// ⭐ kan aldrig vara fler än antalet.
+function setCount(row, k, n) {
+  row.counts[k] = Math.max(0, n);
+  row.star[k] = Math.min(Number(row.star[k]) || 0, row.counts[k]);
+}
+
 function onClick(e) {
   const t = e.target.closest("button");
   if (!t) return;
   const ds = t.dataset;
   if (ds.inc) return change((x) => (x.active.counts[ds.inc] = (Number(x.active.counts[ds.inc]) || 0) + 1));
-  if (ds.dec) return change((x) => (x.active.counts[ds.dec] = Math.max(0, (Number(x.active.counts[ds.dec]) || 0) - 1)));
+  if (ds.dec) return change((x) => setCount(x.active, ds.dec, (Number(x.active.counts[ds.dec]) || 0) - 1));
+  if (ds.sinc) return change((x) => (x.active.star[ds.sinc] = Math.min(Number(x.active.counts[ds.sinc]) || 0, (Number(x.active.star[ds.sinc]) || 0) + 1)));
+  if (ds.sdec) return change((x) => (x.active.star[ds.sdec] = Math.max(0, (Number(x.active.star[ds.sdec]) || 0) - 1)));
+  if (ds.uinc) return change((x) => stepPerson(x, ds.uinc, 1));
+  if (ds.udec) return change((x) => stepPerson(x, ds.udec, -1));
+  if (ds.pstar)
+    return change((x) => {
+      const p = x.active.people.find((y) => `${y.cat}|${y.id ?? ""}` === ds.pstar);
+      if (p) p.star = p.star ? 0 : p.n;
+    });
+  if (ds.pick) return pickPeople(ds.pick);
+  if (ds.identify) return pickPeople(ds.identify, true);
   if (ds.oinc)
     return change((x) => {
       x.other[ds.oinc] = (Number(x.other[ds.oinc]) || 0) + 1;
@@ -515,7 +647,7 @@ function onClick(e) {
       const r = x.rows.find((y) => y.id === ds.edit);
       if (!r) return;
       commitActive(x);
-      x.active = { ...r, counts: { ...r.counts } };
+      x.active = fullRow(r);
       picking = false;
     });
   if (ds.boxphoto) return d.openBoxPhoto?.(ds.boxphoto);
@@ -534,7 +666,7 @@ function onClick(e) {
       return change((x) => {
         const next = suggestAfter();
         commitActive(x);
-        x.active = { id: rid(), box: next, counts: zero() };
+        x.active = newRow(next);
         picking = false;
       });
     case "pause":
@@ -549,12 +681,12 @@ function onClick(e) {
     }
     case "addstall":
     case "addfordon":
-      return change((x) => (x.large = [...(x.large ?? []), { id: rid(), kind: ds.rc === "addstall" ? "stall" : "fordon", location: "", calc: "", note: "" }]));
+      return change((x) => (x.large = [...(x.large ?? []), { id: rid(), kind: ds.rc === "addstall" ? "stall" : "fordon", model: "", location: "", completeness: "", calc: "", note: "" }]));
     case "addpart":
       return change((x) => x.parts.push({ article: "", qty: 0, location: x.active.box || null }));
     case "take":
       draft = { ...draft, ...conflict.data, purchase_id: draft.purchase_id, receipt_id: draft.receipt_id, base_version: conflict.version, dirty: false };
-      if (!draft.active) draft.active = { id: rid(), box: suggest(), counts: zero() };
+      if (!draft.active) draft.active = newRow(suggest());
       conflict = null;
       writeLocal(draft);
       setSave("Hämtade den nyare versionen", "ok");
@@ -605,8 +737,9 @@ async function pause() {
 function onChange(e) {
   const t = e.target;
   if (t.dataset.reuse)
-    return change((x) => (t.value ? (x.reuse[t.dataset.reuse] = { grp: t.value, row: x.active.id }) : delete x.reuse[t.dataset.reuse]), { rerender: false });
+    return change((x) => (t.value ? (x.reuse[t.dataset.reuse] = { grp: t.value.split("|")[0], cat: t.value.split("|")[1] || null, row: x.active.id }) : delete x.reuse[t.dataset.reuse]), { rerender: false });
   if (t.id === "rc-photo") return photo(t);
+  if (t.dataset.lcomp) return change((x) => (x.large[t.dataset.lcomp].completeness = t.value), { rerender: false });
   if (t.dataset.lcalc) return change((x) => (x.large[t.dataset.lcalc].calc = t.value), { rerender: false });
 }
 
@@ -614,11 +747,12 @@ function onInput(e) {
   const t = e.target;
   const quiet = { rerender: false };
   const num = (v) => Math.max(0, Math.round(Number(v) || 0));
-  if (t.dataset.num) return change((x) => (x.active.counts[t.dataset.num] = num(t.value)), quiet);
+  if (t.dataset.num) return change((x) => setCount(x.active, t.dataset.num, num(t.value)), quiet);
   if (t.dataset.onum) return change((x) => (x.other[t.dataset.onum] = num(t.value)), quiet);
   if (t.dataset.partQty) return change((x) => (x.parts[t.dataset.partQty].qty = num(t.value)), quiet);
   if (t.dataset.partName) return change((x) => (x.parts[t.dataset.partName].article = t.value), quiet);
   if (t.id === "rc-kass") return change((x) => (x.kassation_reason = t.value), quiet);
+  if (t.dataset.lmodel) return change((x) => (x.large[t.dataset.lmodel].model = t.value), quiet);
   if (t.dataset.lloc) return change((x) => (x.large[t.dataset.lloc].location = t.value), quiet);
   if (t.dataset.lnote) return change((x) => (x.large[t.dataset.lnote].note = t.value), quiet);
   if (t.id === "rc-note") return change((x) => (x.note = t.value), quiet);
@@ -651,7 +785,7 @@ async function review() {
   const { esc, kr } = d;
   const p = ctx?.purchase ?? {};
   const { rows, by, items } = totals();
-  const booked = (ctx?.booked ?? []).reduce((a, b) => a + KEYS.reduce((s, k) => s + (b.counts?.[k] ?? 0), 0) + (b.counts?.["äldre"] ?? 0), 0);
+  const booked = (ctx?.booked ?? []).reduce((a, b) => a + GROUP_KEYS.reduce((s, k) => s + (b.counts?.[k] ?? 0), 0) + (b.counts?.["äldre"] ?? 0), 0);
   const o = draft.other;
   const pc = Number(draft.parts_cost) > 0 ? Math.round(Number(draft.parts_cost) * 100) : 0;
   const large = draft.large ?? [];
@@ -684,7 +818,7 @@ async function review() {
       effect = `<p class="small rc-effect">Med ${large.length} stall/fordon: ${withL.after.n} exemplar à ${each(withL.after)}${without?.after ? ` · utan: ${without.after.n} à ${each(without.after)}` : ""}.${unclear ? ` <b>Fördelningen markeras preliminär</b>: ${unclear} är inte med i budkalkylen eller okänt. Fastställ senare under Stall och fordon.` : ""}</p>`;
   }
   const other = [
-    ...large.map((l) => [esc(LARGE_LABEL[l.kind] ?? l.kind), 1, [l.location ? `📍 ${esc(normBox(l.location))}` : "utan plats", l.calc === "med" ? "med i budkalkylen" : l.calc === "utanför" ? "inte med i budkalkylen" : "okänt om budkalkylen", "Ej kontrollerat"].join(" · ")]),
+    ...large.map((l) => [esc(LARGE_LABEL[l.kind] ?? l.kind), 1, [l.model ? esc(l.model) : null, l.location ? `📍 ${esc(normBox(l.location))}` : "utan plats", l.calc === "med" ? "med i budkalkylen" : l.calc === "utanför" ? "inte med i budkalkylen" : "okänt om budkalkylen", l.completeness ? esc(l.completeness.toLowerCase()) : null, "Ej kontrollerat"].filter(Boolean).join(" · ")]),
     partsQty() ? [`Räknade reservdelar`, partsQty(), draft.parts.filter((l) => l.qty > 0).map((l) => `${l.qty} ${esc(l.article || "?")}`).join(", ")] : null,
     o.bags ? [`Oräknade påsar`, o.bags, "räknas när du har tid"] : null,
     o.utred ? [`Utred`, o.utred, "spärrat tills du bedömt dem"] : null,
@@ -697,7 +831,7 @@ async function review() {
         .sort((x, y) => boxCompare(x.box, y.box))
         .map((r) => {
           const c = info(r.box);
-          return `<tr><td><b>${esc(r.box || "utan plats")}</b> <span class="muted small">${esc(groupLine(r.counts))}</span>${c?.occupied ? `<br><span class="small ${c.conflict && !r.fill ? "warn" : "muted"}">${c.conflict && !r.fill ? "⚠️ " : ""}innehåller redan ${esc(c.text)}${r.fill ? " · påfyllning" : ""}</span>` : ""}${c?.lookalikes?.length ? `<br><span class="small muted">möjlig dubbelbeteckning: ${esc(c.lookalikes.join(", "))}</span>` : ""}</td><td class="n"><b>${sum(r.counts)}</b></td></tr>`;
+          return `<tr><td><b>${esc(r.box || "utan plats")}</b> <span class="muted small">${esc(groupLine(r))}</span>${c?.occupied ? `<br><span class="small ${c.conflict && !r.fill ? "warn" : "muted"}">${c.conflict && !r.fill ? "⚠️ " : ""}innehåller redan ${esc(c.text)}${r.fill ? " · påfyllning" : ""}</span>` : ""}${c?.lookalikes?.length ? `<br><span class="small muted">möjlig dubbelbeteckning: ${esc(c.lookalikes.join(", "))}</span>` : ""}</td><td class="n"><b>${rowTotal(r)}</b></td></tr>`;
         })
         .join("") || `<tr><td class="muted">Inga exemplar i lådor</td><td class="n">0</td></tr>`}
       <tr><td>Summa per grupp<br><span class="muted small">${by.premium} premium, ${by.standard} standard, ${by.tillbehor} tillbehör</span></td><td class="n"><b>${items}</b></td></tr>
@@ -716,26 +850,41 @@ async function review() {
   $("rc-review").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+// Antal utan kategori går som förut per grupp, övriga per kategori, ⭐ och modell.
+const sendLines = (lines) => ({
+  counts: Object.fromEntries(GROUP_KEYS.map((g) => [g, sumLines(lines, (l) => !l.category && l.grp === g)])),
+  lines: lines.filter((l) => l.category && l.n > 0).map((l) => ({ category: l.category, premium: l.grp === "premium", n: l.n, ...(l.person_id ? { person_id: l.person_id, person_name: l.person_name } : {}) })),
+});
+
 // Bodyn till receive_groups: lådrader med nya exemplar per grupp, och återanvända exemplar
 // knutna till exakt en rad.
 export function confirmBody(dr) {
   const rows = effectiveRows(dr);
   const reuse = [];
-  const used = new Map(rows.map((r) => [r.id, zero()]));
+  const lines = new Map(rows.map((r) => [r.id, rowLines(r)]));
   for (const [item_id, v] of Object.entries(dr.reuse ?? {})) {
     if (!v?.grp) continue;
+    // Ett exemplar som redan finns ersätter ett av de räknade: samma kategori först, annars
+    // samma grupp. Kategori och modell följer bara med när de är entydiga i lådan.
+    const fits = (l) => l.n > 0 && l.grp === v.grp && (!v.cat || l.category === v.cat);
     let row = rows.find((r) => r.id === v.row);
     // Utan vald låda: första lådan med plats för gruppen, annars första lådan.
-    if (!row) row = rows.find((r) => (r.counts[v.grp] ?? 0) > used.get(r.id)[v.grp]) ?? rows[0] ?? null;
-    if (row) used.get(row.id)[v.grp]++;
-    reuse.push({ item_id, grp: v.grp, row_id: row?.id ?? null });
+    if (!row) row = rows.find((r) => lines.get(r.id).some(fits)) ?? rows[0] ?? null;
+    const mine = row ? lines.get(row.id) : [];
+    const exact = mine.filter(fits);
+    const hits = exact.length ? exact : mine.filter((l) => l.n > 0 && v.cat && l.category === v.cat);
+    const only = hits.length === 1 ? hits[0] : null;
+    if (hits.length) hits.at(-1).n--;
+    const category = v.cat ?? only?.category ?? null;
+    reuse.push({ item_id, grp: v.grp, row_id: row?.id ?? null, ...(category ? { category } : {}), ...(only?.person_id ? { person_id: only.person_id, person_name: only.person_name } : {}) });
   }
   const loc = (k) => dr.other_loc?.[k] || rows[0]?.box || dr.active?.box || null;
   return {
+    v: 3,
     purchase_id: dr.purchase_id,
     receipt_id: dr.receipt_id,
     location: rows[0]?.box || dr.active?.box || null,
-    boxes: rows.map((r) => ({ row_id: r.id, location: r.box || null, fill: Boolean(r.fill), counts: Object.fromEntries(KEYS.map((k) => [k, Math.max(0, (Number(r.counts[k]) || 0) - used.get(r.id)[k])])) })),
+    boxes: rows.map((r) => ({ row_id: r.id, location: r.box || null, fill: Boolean(r.fill), ...sendLines(lines.get(r.id)) })),
     reuse,
     parts: dr.parts.filter((l) => Number(l.qty) > 0).map((l) => ({ article: l.article, qty: Number(l.qty), location: l.location || loc("bags") })),
     bags: { count: Number(dr.other.bags) || 0, location: loc("bags") },
@@ -745,16 +894,36 @@ export function confirmBody(dr) {
     image: dr.image || null,
     delivered: Boolean(dr.delivered),
     // Stall och fordon: ett exemplar per post, egen valfri plats, aldrig i lådans räknare.
-    large: (dr.large ?? []).map((l) => ({ row_id: l.id, kind: l.kind, location: normBox(l.location) || null, calc: l.calc || null, note: l.note || null })),
+    large: (dr.large ?? []).map((l) => ({ row_id: l.id, kind: l.kind, location: normBox(l.location) || null, calc: l.calc || null, note: l.note || null, title: l.model || null, model_number: /(?<!\d)\d{5}(?!\d)/.exec(l.model ?? "")?.[0] ?? null, completeness: l.completeness || null })),
     ...(dr.parts_cost !== "" && dr.parts_cost != null ? { parts_cost: dr.parts_cost } : {}),
   };
 }
 
 async function confirmReceive() {
+  if (confirming) return;
   const btn = document.querySelector('[data-rc="confirm"]');
   if (btn) btn.disabled = true;
+  confirming = true;
+  clearTimeout(saveTimer);
+  await inflight;
+  try {
+    await sendConfirm(btn);
+  } finally {
+    confirming = false;
+    if (draft?.dirty) scheduleSave();
+  }
+}
+
+async function sendConfirm(btn) {
   const body = confirmBody(draft);
   d.status("Tar emot…");
+  // Under en uppdatering kan appen vara nyare än servern, som då inte förstår kategorierna.
+  if (!ctx?.lines) ctx = (await d.inv("receive_context", { purchase_id: draft.purchase_id }).catch(() => null)) ?? ctx;
+  if (!ctx?.lines) {
+    d.status("⚠️ Servern svarar inte eller uppdateras just nu. Utkastet ligger kvar – försök igen om en stund.");
+    if (btn) btn.disabled = false;
+    return;
+  }
   // Samma mottagnings-ID vid varje försök: ett nytt försök efter nätfel ger samma resultat.
   let r = null;
   for (let i = 0; i < 3 && !r; i++) {
@@ -790,5 +959,5 @@ async function confirmReceive() {
 export function hasLocalDraft(pid) {
   const l = readLocal(pid);
   if (!l) return false;
-  return Boolean(effectiveRows(l).length || Object.values(l.other ?? {}).some((x) => x > 0) || (l.parts ?? []).length);
+  return Boolean(effectiveRows(l).length || l.large?.length || Object.values(l.other ?? {}).some((x) => x > 0) || (l.parts ?? []).length);
 }

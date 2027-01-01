@@ -255,8 +255,8 @@ test("10. Äldre enplatsutkast, äldre anrop och tidigare inköp: ingen tyst fö
   // Äldre utkast: en plats för allt, premium i en egen plats, påse och kassation.
   const legacy = { purchase_id: 2, receipt_id: "R2-legacy", base_version: 3, dirty: false, counts: { premium: 2, standard: 7, tillbehor: 1, bags: 1, utred: 0, kassation: 2 }, location: "a1", group_loc: { premium: "B4" }, parts: [{ article: "Staket", qty: 3 }], reuse: {}, kassation_reason: "trasig", note: "", delivered: false, parts_cost: "" };
   const up = upgradeDraft(legacy);
-  assert.equal(up.v, 2);
-  assert.deepEqual(effectiveRows(up).map((r) => [r.box, r.counts.premium, r.counts.standard, r.counts.tillbehor]), [["B4", 2, 0, 0], ["A1", 0, 7, 1]]);
+  assert.equal(up.v, 3);
+  assert.deepEqual(effectiveRows(up).map((r) => [r.box, r.counts.premium ?? 0, r.counts.standard ?? 0, r.counts.tillbehor]), [["B4", 2, 0, 0], ["A1", 0, 7, 1]]);
   assert.deepEqual([up.other.bags, up.other.kassation, up.parts[0].qty, up.receipt_id, up.base_version], [1, 2, 3, "R2-legacy", 3], "inga rader försvinner");
   buy(db, 2);
   up.active = { id: "new", box: "A2", counts: { premium: 0, standard: 0, tillbehor: 0 } };

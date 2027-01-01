@@ -13,6 +13,7 @@
 // en nyckel (ref / mottagnings-ID) så att ett omförsök efter nätfel ger samma resultat.
 import { toOre } from "../../lib/inventory/alloc.js";
 import { boxCompare, normBox, parseBox, sameBox } from "../../public/boxes.js";
+import { CATEGORIES, PERSONS, PERSON_ID, categoryLabel, groupOf, rowTotal } from "../../public/categories.js";
 import { Blocked, all, allocTotalOre, batchCostOre, code, ensureLocation, event, int, itemId, liveReservation, nextBatchCode, one, reallocate, str } from "./inventory.js";
 
 export const GROUPS = {
@@ -65,12 +66,13 @@ export function itemInsert(db, f, purchaseId, receiptId, now) {
   return db
     .prepare(
       `INSERT INTO inventory_items (id, seq, purchase_id, receipt_id, location, status, cost_ore, cost_source, grp, class, received_at, created_at, updated_at,
-         check_status, calc_status, alloc_rule, title, model_number, note, image)
-       VALUES (?1, ?2, ?3, ?4, ?5, 'i_lager', ?6, ?7, ?8, ?9, ?10, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)`,
+         check_status, calc_status, alloc_rule, title, model_number, note, image, completeness, category, person_id, person_name)
+       VALUES (?1, ?2, ?3, ?4, ?5, 'i_lager', ?6, ?7, ?8, ?9, ?10, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)`,
     )
     .bind(
       f.id, f.seq, purchaseId, receiptId, f.location ?? null, f.cost_ore, f.cost_source, f.grp, ALL_GROUPS[f.grp].class, now,
       f.check_status ?? null, f.calc_status ?? null, f.alloc_rule ?? null, f.title ?? null, f.model_number ?? null, f.note ?? null, f.image ?? null,
+      f.completeness ?? null, f.category ?? null, f.person_id ?? null, f.person_name ?? null,
     );
 }
 
@@ -88,6 +90,8 @@ export function largeEntry(l) {
     model_number: str(l.model_number, 20),
     note: str(l.note, 300),
     image: str(l.image, 300),
+    completeness: str(l.completeness, 200),
+    category: l.kind,
     check_status: "ej_kontrollerat",
     calc_status: calc,
     alloc_rule: calc === "med" ? "andel" : "oklar",
@@ -121,19 +125,22 @@ export function summarize(s) {
 // mottagningsutkast har tagit i anspråk. En enhets osynkade lokala utkast syns inte här.
 const draftBoxes = (data) => {
   const out = [];
-  const add = (loc, c) => {
-    const n = GROUP_KEYS.reduce((a, g) => a + count(c?.[g]), 0);
+  const add = (loc, row) => {
+    const n = rowTotal(row);
     if (normBox(loc) && n) out.push({ location: normBox(loc), n });
   };
   if (Array.isArray(data?.rows)) {
-    for (const r of data.rows) add(r.box, r.counts);
-    if (data.active && !data.rows.some((r) => r.id === data.active.id)) add(data.active.box, data.active.counts);
+    for (const r of data.rows) add(r.box, r);
+    if (data.active && !data.rows.some((r) => r.id === data.active.id)) add(data.active.box, data.active);
   } else if (data?.counts) {
     // Äldre utkast med en plats för allt och en plats per grupp.
-    for (const g of GROUP_KEYS) add(data.group_loc?.[g] || data.location, { [g]: data.counts[g] });
+    for (const g of GROUP_KEYS) add(data.group_loc?.[g] || data.location, { counts: { [g]: data.counts[g] } });
   }
   return out;
 };
+
+// Ett utkast vars mottagning redan är bekräftad är överflödigt och räknas aldrig med.
+const OPEN_DRAFT = "NOT EXISTS (SELECT 1 FROM batch_receipts r WHERE r.id = d.receipt_id)";
 
 export async function occupancy(db, { exceptReceipt = null } = {}) {
   const [items, bags, ins, bal, drafts] = await Promise.all([
@@ -147,7 +154,7 @@ export async function occupancy(db, { exceptReceipt = null } = {}) {
     all(db, "SELECT location, purchase_id, COUNT(*) AS n FROM inv_bags WHERE status = 'oräknad' AND location IS NOT NULL GROUP BY location, purchase_id"),
     all(db, "SELECT DISTINCT location, purchase_id, kind, article FROM inv_qty_moves WHERE qty > 0 AND location IS NOT NULL AND kind IN ('del', 'utred')"),
     all(db, "SELECT purchase_id, kind, article, SUM(qty) AS n FROM inv_qty_moves WHERE kind IN ('del', 'utred') GROUP BY purchase_id, kind, article HAVING SUM(qty) > 0"),
-    all(db, "SELECT receipt_id, purchase_id, data FROM inv_receipt_drafts"),
+    all(db, `SELECT receipt_id, purchase_id, data FROM inv_receipt_drafts d WHERE ${OPEN_DRAFT}`),
   ]);
   const map = new Map();
   const at = (loc) => {
@@ -246,7 +253,7 @@ async function receiveContext(db, body) {
     // Exemplar som annonsimporten redan skapat i inköpet och som inte sorterats i grupp.
     all(db, "SELECT id, title, image, model_number, location FROM inventory_items WHERE purchase_id = ?1 AND status = 'i_lager' AND grp IS NULL AND receipt_id LIKE 'APP-%' ORDER BY seq LIMIT 200", p.id),
     all(db, "SELECT location, MAX(updated_at) AS at FROM inventory_items WHERE location IS NOT NULL GROUP BY location ORDER BY at DESC LIMIT 8"),
-    one(db, "SELECT * FROM inv_receipt_drafts WHERE purchase_id = ?1 ORDER BY updated_at DESC LIMIT 1", p.id),
+    one(db, `SELECT * FROM inv_receipt_drafts d WHERE purchase_id = ?1 AND ${OPEN_DRAFT} ORDER BY updated_at DESC LIMIT 1`, p.id),
     all(db, "SELECT id, received_at, count, summary FROM batch_receipts WHERE purchase_id = ?1 ORDER BY received_at", p.id),
     all(db, "SELECT article, MAX(article_name) AS name, COUNT(*) AS n FROM inv_qty_moves WHERE kind = 'del' AND article IS NOT NULL GROUP BY article ORDER BY n DESC LIMIT 200"),
   ]);
@@ -257,6 +264,7 @@ async function receiveContext(db, body) {
     draft: draft ? { ...draft, data: JSON.parse(draft.data) } : null,
     receipts: receipts.map((r) => ({ ...r, summary: r.summary ? JSON.parse(r.summary) : null })),
     articles: articles.map((a) => a.name ?? a.article),
+    lines: true, // tar emot kategorier och modeller; appen bekräftar inte mot en äldre server
     occupied: occupiedList(await occupancy(db, { exceptReceipt: draft?.receipt_id ?? null })),
     known_locations: await knownLocations(db),
     booked: await bookedBoxes(db, p.id),
@@ -277,16 +285,20 @@ async function draftSave(db, body, now) {
   const base = int(body.base_version) ?? 0;
   if (cur && cur.version !== base) return { conflict: true, draft: { ...cur, data: JSON.parse(cur.data) } };
   const version = (cur?.version ?? 0) + 1;
-  // Villkoret på versionen gör att två samtidiga sparningar inte båda går igenom.
+  // Villkoret på versionen gör att två samtidiga sparningar inte båda går igenom. Villkoret på
+  // mottagningen prövas i samma sats som raden skrivs: en sparning som var på väg när
+  // mottagningen bekräftades kan då inte lägga tillbaka utkastet efteråt.
   await db
     .prepare(
-      `INSERT INTO inv_receipt_drafts (receipt_id, purchase_id, data, version, device, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+      `INSERT INTO inv_receipt_drafts (receipt_id, purchase_id, data, version, device, updated_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM batch_receipts WHERE id = ?1)
        ON CONFLICT(receipt_id) DO UPDATE SET data = excluded.data, version = excluded.version, device = excluded.device, updated_at = excluded.updated_at
        WHERE inv_receipt_drafts.version = ?7`,
     )
     .bind(receiptId, purchaseId, data, version, str(body.device, 60), now, base)
     .run();
   const saved = await one(db, "SELECT * FROM inv_receipt_drafts WHERE receipt_id = ?1", receiptId);
+  if (!saved) return { done: true };
   if (saved.version !== version) return { conflict: true, draft: { ...saved, data: JSON.parse(saved.data) } };
   return { version, updated_at: now };
 }
@@ -297,6 +309,29 @@ async function draftDelete(db, body) {
 }
 
 // ---------- bekräfta mottagning ----------
+// Figurerna i en lådrad, en post per blivande exemplar. counts = antal per grupp (äldre anrop
+// och utkast från tiden före kategorierna), lines = antal per kategori, ⭐ och modell.
+// Ordningen premium, standard, tillbehör är densamma som förut, så lager-ID och örena i
+// fördelningen hamnar som tidigare.
+function rowUnits(b) {
+  const units = GROUP_KEYS.flatMap((grp) => Array.from({ length: Math.min(MAX_ITEMS + 1, count(b.counts?.[grp])) }, () => ({ grp })));
+  for (const l of (Array.isArray(b.lines) ? b.lines : []).slice(0, 300)) {
+    if (!CATEGORIES[l?.category]) throw new Error("Okänd kategori i mottagningen");
+    const who = personOf(l, l.category);
+    for (let i = 0; i < Math.min(MAX_ITEMS + 1, count(l.n)); i++) units.push({ grp: groupOf(l.category, l.premium === true), category: l.category, ...who });
+  }
+  return units.sort((x, y) => GROUPS[x.grp].order - GROUPS[y.grp].order);
+}
+
+// Modellen på en ryttare eller människa. Utan ID är figuren oidentifierad, och det är tillåtet.
+function personOf(l, category) {
+  if (l.person_id == null || l.person_id === "") return { person_id: null, person_name: null };
+  if (!PERSONS.includes(category)) throw new Error("Bara ryttare och övriga människor kan ha ett smeknamn");
+  if (!PERSON_ID.test(String(l.person_id))) throw new Error("Ogiltigt modell-ID");
+  return { person_id: String(l.person_id), person_name: str(l.person_name, 120) };
+}
+const tally = (list, key) => list.reduce((m, x) => (x[key] ? { ...m, [x[key]]: (m[x[key]] ?? 0) + 1 } : m), {});
+
 export async function receiveGroups(db, body, now) {
   const receiptId = str(body.receipt_id, 60);
   if (!receiptId) throw new Error("Mottagnings-ID saknas");
@@ -305,6 +340,11 @@ export async function receiveGroups(db, body, now) {
   const purchase = await one(db, "SELECT * FROM purchases WHERE id = ?1", int(body.purchase_id));
   if (!purchase) throw new Error("Inköpet finns inte");
   if (purchase.closed_at) throw new Error("Kostnadsfördelningen är slutförd för inköpet");
+
+  // En app som är öppen sedan före uppdateringen ser inte kategorierna i utkastet och skulle
+  // bekräfta färre figurer än du räknat. Då stoppas mottagningen och utkastet ligger kvar.
+  const open = await one(db, "SELECT data FROM inv_receipt_drafts WHERE receipt_id = ?1", receiptId);
+  if (open && body.v !== 3 && /"v":3\b/.test(open.data)) throw new Error("Appen har uppdaterats. Ladda om sidan och bekräfta igen, utkastet är sparat");
 
   const groups = body.groups ?? {};
   const defaultLoc = code(body.location);
@@ -315,8 +355,8 @@ export async function receiveGroups(db, body, now) {
     row_id: str(b.row_id, 40) ?? `r${i}`,
     location: code(b.location) ?? defaultLoc,
     fill: b.fill === true,
-    counts: Object.fromEntries(GROUP_KEYS.map((g) => [g, count(b.counts?.[g])])),
-  }));
+    units: rowUnits(b),
+  })).map((r) => ({ ...r, counts: Object.fromEntries(GROUP_KEYS.map((g) => [g, r.units.filter((u) => u.grp === g).length])) }));
   if (new Set(rows.map((r) => r.row_id)).size !== rows.length) throw new Error("Två lådrader har samma id");
   const rowOf = new Map(rows.map((r) => [r.row_id, r]));
   const newCounts = Object.fromEntries(GROUP_KEYS.map((g) => [g, rows.reduce((a, r) => a + r.counts[g], 0)]));
@@ -334,7 +374,8 @@ export async function receiveGroups(db, body, now) {
       const it = found.find((x) => x.id === String(r.item_id));
       if (!it || it.purchase_id !== purchase.id || it.status !== "i_lager") throw new Error(`${r.item_id} kan inte återanvändas i det här inköpet`);
       const row = rowOf.get(str(r.row_id, 40));
-      if (!it.grp) reuse.push({ ...it, grp: r.grp, to: row?.location ?? code(groups[r.grp]?.location) ?? defaultLoc });
+      const category = CATEGORIES[r.category] ? r.category : null;
+      if (!it.grp) reuse.push({ ...it, grp: r.grp, category, ...personOf(r, category), to: row?.location ?? code(groups[r.grp]?.location) ?? defaultLoc });
     }
   }
   const parts = (Array.isArray(body.parts) ? body.parts : [])
@@ -376,13 +417,15 @@ export async function receiveGroups(db, body, now) {
   // Kostnaden fördelas en gång för hela inköpet, aldrig per låda.
   const fresh = [];
   for (const r of rows)
-    for (const g of GROUP_KEYS) for (let i = 0; i < r.counts[g]; i++) fresh.push({ seq: start + fresh.length, id: itemId(start + fresh.length), grp: g, location: r.location });
+    for (const u of r.units) fresh.push({ ...u, seq: start + fresh.length, id: itemId(start + fresh.length), location: r.location });
   for (const l of large) fresh.push({ ...l, seq: start + fresh.length, id: itemId(start + fresh.length) });
   const alloc = await reallocate(db, purchase, fresh, now, "ny mottagning");
   const summary = summarize({
     ...newCounts,
     ...Object.fromEntries(LARGE_KEYS.map((k) => [k, large.filter((l) => l.grp === k).length]).filter(([, n]) => n)),
     reused: reuse.length,
+    categories: tally([...fresh, ...reuse], "category"),
+    people: tally([...fresh, ...reuse], "person_id"),
     parts_qty: parts.reduce((a, l) => a + l.qty, 0),
     parts_lines: parts.length,
     bags,
@@ -408,11 +451,11 @@ export async function receiveGroups(db, body, now) {
   for (const l of locs) stmts.push(ensureLocation(db, l));
   for (const f of fresh) {
     const c = alloc.fresh.get(f.id);
-    stmts.push(itemInsert(db, { ...f, ...c }, purchase.id, receiptId, now), event(db, now, { item_id: f.id, purchase_id: purchase.id, kind: "mottagen", new: f.location, reason: ALL_GROUPS[f.grp].label, ref: receiptId }));
+    stmts.push(itemInsert(db, { ...f, ...c }, purchase.id, receiptId, now), event(db, now, { item_id: f.id, purchase_id: purchase.id, kind: "mottagen", new: f.location, reason: [ALL_GROUPS[f.grp].label, LARGE[f.grp] ? null : categoryLabel(f.category), f.person_name].filter(Boolean).join(" · "), ref: receiptId }));
   }
   for (const r of reuse) {
     stmts.push(
-      db.prepare("UPDATE inventory_items SET grp = ?2, class = ?3, location = COALESCE(location, ?4), updated_at = ?5 WHERE id = ?1").bind(r.id, r.grp, GROUPS[r.grp].class, r.to, now),
+      db.prepare("UPDATE inventory_items SET grp = ?2, class = ?3, location = COALESCE(location, ?4), updated_at = ?5, category = ?6, person_id = ?7, person_name = ?8 WHERE id = ?1").bind(r.id, r.grp, GROUPS[r.grp].class, r.to, now, r.category, r.person_id, r.person_name),
       event(db, now, { item_id: r.id, purchase_id: purchase.id, kind: "ändrad", old: null, new: GROUPS[r.grp].label, reason: "återanvänt vid mottagning (skapat från annonsen)", ref: receiptId }),
     );
   }
@@ -447,7 +490,7 @@ export async function receiveGroups(db, body, now) {
 
 async function receiptView(db, r) {
   const p = await one(db, "SELECT * FROM purchases WHERE id = ?1", r.purchase_id);
-  const items = await all(db, "SELECT id, grp, cost_ore, cost_source, location FROM inventory_items WHERE receipt_id = ?1 ORDER BY seq", r.id);
+  const items = await all(db, "SELECT id, grp, cost_ore, cost_source, location, category, person_id, person_name FROM inventory_items WHERE receipt_id = ?1 ORDER BY seq", r.id);
   const bags = await all(db, "SELECT id, location FROM inv_bags WHERE receipt_id = ?1 ORDER BY id", r.id);
   return {
     receipt_id: r.id,
@@ -673,13 +716,13 @@ async function decideLoss(db, body, now) {
 // stämma av: på A/B-exemplaren, avsatt för C, eller ofördelad (med vad som saknas).
 // state är tydliga statusfält som styr knapparna i appen (ingen textmatchning).
 export async function purchaseClasses(db, p) {
-  const [items, moves, bags, receipts, photo, draft, large] = await Promise.all([
+  const [items, moves, bags, receipts, photo, draft, large, cats] = await Promise.all([
     all(db, "SELECT COALESCE(grp, 'äldre') AS grp, COUNT(*) AS n, COALESCE(SUM(cost_ore), 0) AS cost FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' GROUP BY 1", p.id),
     all(db, "SELECT kind, SUM(qty) AS qty, SUM(CASE WHEN qty > 0 THEN qty ELSE 0 END) AS qty_in FROM inv_qty_moves WHERE purchase_id = ?1 GROUP BY kind", p.id),
     all(db, "SELECT status, COUNT(*) AS n FROM inv_bags WHERE purchase_id = ?1 GROUP BY status", p.id),
     one(db, "SELECT COUNT(*) AS n FROM batch_receipts WHERE purchase_id = ?1", p.id),
     photoSummary(db, "i.purchase_id = ?1", [p.id]).catch(() => null),
-    one(db, "SELECT receipt_id, data, device, updated_at FROM inv_receipt_drafts WHERE purchase_id = ?1 ORDER BY updated_at DESC LIMIT 1", p.id),
+    one(db, `SELECT receipt_id, data, device, updated_at FROM inv_receipt_drafts d WHERE purchase_id = ?1 AND ${OPEN_DRAFT} ORDER BY updated_at DESC LIMIT 1`, p.id),
     one(
       db,
       `SELECT COUNT(*) AS n, SUM(CASE WHEN check_status <> 'klar' THEN 1 ELSE 0 END) AS waiting, SUM(CASE WHEN alloc_rule = 'oklar' THEN 1 ELSE 0 END) AS unclear,
@@ -687,6 +730,7 @@ export async function purchaseClasses(db, p) {
        FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' AND check_status IS NOT NULL`,
       p.id,
     ),
+    all(db, "SELECT category, person_id, MAX(person_name) AS person_name, COUNT(*) AS n FROM inventory_items WHERE purchase_id = ?1 AND status <> 'borta' AND category IS NOT NULL GROUP BY category, person_id ORDER BY n DESC", p.id),
   ]);
   let draftData = null;
   try {
@@ -721,6 +765,10 @@ export async function purchaseClasses(db, p) {
             : null;
   return {
     groups: Object.fromEntries([...GROUP_KEYS, ...LARGE_KEYS, "äldre"].map((g) => [g, by[g]?.n ?? 0])),
+    // Antal per kategori och vilka figurer som är identifierade (bara varor mottagna med kategori).
+    categories: Object.keys(CATEGORIES)
+      .map((k) => ({ category: k, label: CATEGORIES[k].label, n: cats.filter((c) => c.category === k).reduce((a, c) => a + c.n, 0), people: cats.filter((c) => c.category === k && c.person_id).map((c) => ({ id: c.person_id, name: c.person_name, n: c.n })) }))
+      .filter((c) => c.n),
     // Stall och fordon: hur många väntar på genomgång och om fördelningen är fastställd.
     large: large?.n ? { total: large.n, waiting: large.waiting ?? 0, unclear: large.unclear ?? 0, outside_calc: large.outside ?? 0, calc_unknown: large.calc_unknown ?? 0 } : null,
     items: n,
@@ -791,7 +839,7 @@ export const PHOTO_DONE = ["synk", "bildgrupp", "granska", "publicerad"];
 const AD_STATE = { "Laddar upp": "synk", Väntar: "bildgrupp", Bearbetas: "bildgrupp", Klar: "granska", Fel: "granska", Godkänd: "publicerad", Exporterad: "publicerad" };
 const STATE_RANK = { ingen: 0, lagerfoto: 1, synk: 2, bildgrupp: 3, granska: 4, publicerad: 5 };
 
-const PHOTO_SQL = `SELECT i.id, i.title, i.image, i.grp, i.location, i.purchase_id, i.seq, p.batch_code,
+const PHOTO_SQL = `SELECT i.id, i.title, i.image, i.grp, i.category, i.person_id, i.person_name, i.location, i.purchase_id, i.seq, p.batch_code,
     (SELECT r.order_id FROM inv_reservations r WHERE r.item_id = i.id AND r.released_at IS NULL LIMIT 1) AS reserved_order,
     (SELECT COUNT(*) FROM inv_listing_items li JOIN inv_listings l ON l.id = li.listing_id WHERE li.item_id = i.id AND l.status = 'aktiv') AS live
   FROM inventory_items i LEFT JOIN purchases p ON p.id = i.purchase_id`;
@@ -885,7 +933,7 @@ async function photoQueue(db, body) {
   const [next, left] = await Promise.all([
     one(
       db,
-      `SELECT i.id, i.title, i.grp, i.location, i.purchase_id, p.batch_code FROM inventory_items i LEFT JOIN purchases p ON p.id = i.purchase_id WHERE ${cond}
+      `SELECT i.id, i.title, i.grp, i.category, i.person_id, i.person_name, i.location, i.purchase_id, p.batch_code FROM inventory_items i LEFT JOIN purchases p ON p.id = i.purchase_id WHERE ${cond}
        ORDER BY CASE i.grp WHEN 'premium' THEN 0 WHEN 'standard' THEN 1 WHEN 'tillbehor' THEN 2 ELSE 3 END, i.seq LIMIT 1`,
       ...args,
     ),
@@ -912,10 +960,38 @@ async function setGroup(db, body, now) {
   if ((await liveReservation(db, [it.id])).size && GROUPS[body.grp].class !== (it.class ?? "A")) throw new Error("Exemplaret är reserverat i en order");
   if (it.grp === body.grp) return { item_id: it.id, grp: it.grp };
   await db.batch([
-    db.prepare("UPDATE inventory_items SET grp = ?2, class = ?3, updated_at = ?4 WHERE id = ?1").bind(it.id, body.grp, GROUPS[body.grp].class, now),
+    // Byts en figur till tillbehör, eller tvärtom, stämmer inte kategorin längre.
+    db
+      .prepare(`UPDATE inventory_items SET grp = ?2, class = ?3, updated_at = ?4${it.category && (body.grp === "tillbehor") !== (it.category === "tillbehor") ? ", category = NULL, person_id = NULL, person_name = NULL" : ""} WHERE id = ?1`)
+      .bind(it.id, body.grp, GROUPS[body.grp].class, now),
     event(db, now, { item_id: it.id, purchase_id: it.purchase_id, kind: "ändrad", old: it.grp ? GROUPS[it.grp]?.label : null, new: GROUPS[body.grp].label, reason: "ny grupp" }),
   ]);
   return { item_id: it.id, grp: body.grp };
+}
+
+// Kategori och modell i efterhand: identifiera en ryttare, rätta en felvald kategori eller ta
+// bort kopplingen (person_id null). Gruppen, och därmed kostnad och prissteg, ändras inte.
+async function setCategory(db, body, now) {
+  const ids = [...new Set((Array.isArray(body.ids) ? body.ids : [body.item_id]).filter(Boolean).map(String))].slice(0, 90);
+  if (!ids.length) throw new Error("Inga exemplar valda");
+  const rows = await all(db, `SELECT id, purchase_id, grp, check_status, category, person_id, person_name FROM inventory_items WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(", ")})`, ...ids);
+  if (rows.length !== ids.length) throw new Error("Exemplaret finns inte");
+  const stmts = [];
+  for (const it of rows) {
+    if (it.check_status) throw new Error("Stall och fordon har egna kategorier");
+    const category = body.category === undefined ? it.category : body.category || null;
+    if (category && !CATEGORIES[category]) throw new Error("Okänd kategori");
+    if (category && (category === "tillbehor") !== (it.grp === "tillbehor") && it.grp) throw new Error("Byt grupp först: tillbehör och figurer är olika grupper");
+    const who = body.person_id !== undefined ? personOf(body, category) : PERSONS.includes(category) ? { person_id: it.person_id, person_name: it.person_name } : { person_id: null, person_name: null };
+    if (category === it.category && who.person_id === it.person_id && who.person_name === it.person_name) continue;
+    const text = (c, name) => [categoryLabel(c), name].filter(Boolean).join(" · ") || null;
+    stmts.push(
+      db.prepare("UPDATE inventory_items SET category = ?2, person_id = ?3, person_name = ?4, updated_at = ?5 WHERE id = ?1").bind(it.id, category, who.person_id, who.person_name, now),
+      event(db, now, { item_id: it.id, purchase_id: it.purchase_id, kind: "ändrad", old: text(it.category, it.person_name), new: text(category, who.person_name), reason: who.person_id ? `modell ${who.person_id}` : "kategori" }),
+    );
+  }
+  if (stmts.length) await db.batch(stmts);
+  return { items: await all(db, `SELECT id, grp, category, person_id, person_name FROM inventory_items WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(", ")}) ORDER BY seq`, ...ids) };
 }
 
 export const RECEIVE_OPS = {
@@ -934,6 +1010,7 @@ export const RECEIVE_OPS = {
   decide_loss: decideLoss,
   photo_queue: photoQueue,
   set_group: setGroup,
+  set_category: setCategory,
   box_check: boxCheck,
   photo_boxes: photoBoxes,
   box_photo: boxPhoto,

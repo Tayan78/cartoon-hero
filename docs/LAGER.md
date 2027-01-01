@@ -312,7 +312,8 @@ Att öppna och stänga mottagningen utan att trycka något sparar ingenting.
    eller egen kod. Lådor med innehåll, reserverade varor, påsar eller andras utkast föreslås
    aldrig; väljer du en sådan ändå visar appen innehållet och frågar om påfyllning. Inget
    flyttas. A01 och A1 räknas som samma låda och appen varnar för dubbelbeteckning.
-2. Tryck + och − för premium, standard och tillbehör i den aktiva lådan.
+2. Tryck + och − för hästar, föl, ryttare och övrigt i den aktiva lådan, se
+   [Kategorier och ryttare](#kategorier-och-ryttare).
 3. **Klar med A1 – fortsätt till A2** sparar raden; nästa låda börjar på noll. Tidigare
    lådor ligger i listan med **Redigera**.
 4. Reservdelar, oräknad påse, utred och kassation ligger under en egen rubrik och räknas
@@ -430,6 +431,35 @@ Monteringsuttagen ligger kvar som vanliga uttag ur reservdelssaldot.
 - **Ingår inte:** monterade delars eventuella kostnad flyttas inte mellan partier, eftersom
   reservdelar bär 0 kr om inget belopp avsatts. Ingen automatisk prissättning,
   lagerkarta, QR eller paketbyggare.
+
+## Kategorier och ryttare
+
+Mottagningen räknar per kategori: häst, föl, Bayala häst, Bayala föl, ryttare, övriga människor,
+övriga djur och tillbehör. Stall och byggnader samt fordon har var sin del, med modell, plats,
+kompletthet och anteckning. Allt utom antalet är frivilligt.
+
+- **⭐ Premium** är en egenskap på figuren och går att sätta på alla kategorier utom tillbehör.
+  Ryttare har den från början. Kategorin och ⭐ blir de vanliga grupperna premium, standard och
+  tillbehör, så prissteg, fotoordning och kostnadsfördelning räknas som förut.
+- **Ryttare och övriga människor** väljs med bild i [registret](PRODUKTREGISTER.md#ryttare-och-människor).
+  Ett tryck är en figur. **Oidentifierad** går alltid bra, och kan bytas i mottagningen
+  (*Identifiera*), vid fotograferingen eller i Lager (filtret *Oidentifierade ryttare och människor*).
+- Antalet ryttare är alltid summan av raderna, så ingen räknas två gånger.
+- Vid bekräftelsen får varje figur ett eget lager-ID med kategori, modell-ID och smeknamn.
+  Namnet ligger i ett eget fält och ändrar inte exemplarets titel. Det följer med till
+  fotograferingen, annonsens anteckning och annonsens inställningar (`person_id`, `person_name`).
+- **Äldre utkast** öppnas som de är. Antal i premium och standard visas som "utan kategori" tills
+  du själv flyttar dem. Lager som fanns innan har ingen kategori och ändras inte.
+
+**Utkast efter bekräftelse.** En sparning som redan var på väg kunde tidigare komma fram strax efter
+bekräftelsen och lägga tillbaka utkastet. Nu väntar appen in den, servern skriver aldrig ett utkast
+vars mottagning är bekräftad, och ett sådant utkast spärrar ingen låda.
+
+**Migrering 0042** (`worker/migrations/0042_kategorier_modell.sql`) lägger till tre tomma kolumner och ett
+index på `inventory_items`. Inga rader ändras. Återställning: `worker/rollback/0042_kategorier_modell.down.sql`,
+ta bort raden ur `d1_migrations` och återställ koden. Kategori och modell på exemplaren försvinner då,
+men grupp, plats och kostnad är kvar. Gå inte tillbaka till äldre kod med en påbörjad mottagning:
+bekräfta den först.
 
 ## Etapp 4: ekonomi
 

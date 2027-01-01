@@ -40,7 +40,7 @@ async function copy(btn, text) {
 
 // Bilderna är privata och hämtas med appens lösenord, bara när de syns.
 let seen = null;
-function loadImages(root) {
+export function loadImages(root) {
   seen ??= new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;

@@ -6,6 +6,7 @@
 // telefonen innan den laddas upp, så en nätstörning varken tappar foton eller skapar
 // dubbletter. Vilka exemplar som återstår räknas fram av servern (annonser med lager-ID)
 // och telefonens väntande bildgrupper; hoppade exemplar kommer tillbaka sist i kön.
+import { PERSONS, categoryLabel } from "./categories.js";
 import { clearResume, setResume } from "./resume.js";
 
 const DONE = ["synk", "bildgrupp", "granska", "publicerad"];
@@ -20,7 +21,7 @@ const PHOTO_TEXT = {
 };
 const KEY = "lager_boxphoto";
 
-let d; // { inv, esc, status, sthlm, createAd, pendingAds, setGroup }
+let d; // { inv, esc, status, sthlm, createAd, pendingAds, identify }
 let cur = null; // box_photo-svaret för öppen låda
 let pending = []; // telefonens bildgrupper med lager-ID som inte är klara på servern
 const $ = (id) => document.getElementById(id);
@@ -132,7 +133,8 @@ function render() {
       next
         ? `<div class="bp-item">
         ${next.image ? `<img class="bp-img" src="${esc(next.image)}" alt="" loading="lazy">` : `<span class="bp-img l-nothumb">📷</span>`}
-        <div><p class="bp-id"><b>${esc(next.id)}</b> · ${esc(GROUP_LABEL[next.grp] ?? "Övrigt")}</p>
+        <div><p class="bp-id"><b>${esc(next.id)}</b> · ${esc(next.category ? `${categoryLabel(next.category)}${next.grp === "premium" ? " ⭐" : ""}` : GROUP_LABEL[next.grp] ?? "Övrigt")}</p>
+        ${PERSONS.includes(next.category) ? `<p class="bp-person">${next.person_name ? `<b>${esc(next.person_name)}</b>` : "❓ Oidentifierad"} <button type="button" class="link" data-identify="${esc(next.id)}">${next.person_name ? "Ändra" : "Identifiera"}</button></p>` : ""}
         <p class="small">${[next.title ? esc(next.title) : "", next.short_code ? `<span class="${many ? "" : "muted"}">${many ? "⚠️ " : ""}parti ${esc(next.short_code)}</span>` : ""].filter(Boolean).join(" · ")}</p>
         <p class="muted small">${esc(PHOTO_TEXT[next.photo] ?? "")}</p>
         <label class="small">Fel grupp? <select data-fixgrp="${esc(next.id)}">${Object.entries(GROUP_LABEL).map(([g, l]) => `<option value="${g}" ${g === next.grp ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
@@ -164,10 +166,14 @@ async function onClick(e) {
     writeBox(cur.location, { skipped: [...(st.skipped ?? []).filter((x) => x !== ds.skip), ds.skip] });
     return render();
   }
+  if (ds.identify && cur) {
+    const item = cur.items.find((i) => i.id === ds.identify);
+    return d.identify(item, (r) => (Object.assign(item, r), render()));
+  }
   if (ds.shoot && cur) {
     const item = cur.items.find((i) => i.id === ds.shoot);
     writeBox(cur.location, { last: ds.shoot, paused_at: null });
-    return d.createAd({ id: item.id, purchase_id: item.purchase_id, box: cur.location, grp: item.grp, title: item.title, vinted: Boolean(boxState(cur.location).vinted) });
+    return d.createAd({ id: item.id, purchase_id: item.purchase_id, box: cur.location, grp: item.grp, title: item.title, category: item.category, person_id: item.person_id, person_name: item.person_name, vinted: Boolean(boxState(cur.location).vinted) });
   }
   switch (ds.pb) {
     case "list":
