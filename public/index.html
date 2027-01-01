@@ -978,8 +978,15 @@
     </section>
 
     <section id="view-scout" class="view" hidden>
-      <button id="sc-quick" type="button" class="primary big">Snabbvärdera</button>
-      <div class="hist-head">
+      <div class="hist-head sc-simplebar">
+        <div id="sc-simple" class="chips" role="group" aria-label="Visa">
+          <button type="button" class="chip on" data-simple="open">Nya</button>
+          <button type="button" class="chip" data-simple="relevanta">Intressanta</button>
+        </div>
+        <button id="sc-refresh2" type="button" class="chip" aria-label="Uppdatera">↻</button>
+      </div>
+      <button id="sc-quick" type="button" class="primary big sc-adv">Snabbvärdera</button>
+      <div class="hist-head sc-adv">
         <div id="sc-filter" class="chips" role="group" aria-label="Visa">
           <button type="button" class="chip on" data-filter="partier">Partier</button>
           <button type="button" class="chip" data-filter="relevanta">Mina relevanta</button>
@@ -991,27 +998,27 @@
         </div>
         <button id="sc-refresh" type="button" class="chip">↻</button>
       </div>
-      <div id="sc-prio" class="chips" role="group" aria-label="Prioritet"></div>
-      <div id="sc-source" class="chips" role="group" aria-label="Källa">
+      <div id="sc-prio" class="chips sc-adv" role="group" aria-label="Prioritet"></div>
+      <div id="sc-source" class="chips sc-adv" role="group" aria-label="Källa">
         <button type="button" class="chip on" data-source="all">Alla källor</button>
         <button type="button" class="chip" data-source="tradera">Tradera</button>
         <button type="button" class="chip" data-source="blocket">Blocket</button>
         <button type="button" class="chip" data-source="vinted">Vinted</button>
       </div>
-      <div id="sc-order" class="chips" role="group" aria-label="Ordning">
+      <div id="sc-order" class="chips sc-adv" role="group" aria-label="Ordning">
         <button type="button" class="chip on" data-order="newest">Nyast först</button>
         <button type="button" class="chip" data-order="oldest">Äldst först</button>
         <button id="sc-reviewed" type="button" class="chip" aria-pressed="false">Visa granskade</button>
       </div>
-      <p class="hint sc-info"><span id="sc-run" hidden></span><span id="sc-status"></span><span id="sc-external"></span></p>
+      <p class="hint sc-info"><span id="sc-run" hidden></span><span id="sc-status" class="sc-adv"></span><span id="sc-external" class="sc-adv"></span></p>
       <p id="sc-undo" class="hint" role="status" hidden></p>
       <ul id="sc-list" class="sc-list"></ul>
       <p id="sc-empty" class="hint" hidden>Inget att visa här.</p>
       <p id="sc-count" class="hint"></p>
       <button id="sc-more" type="button" class="secondary" hidden>Visa fler</button>
-      <button id="sc-mark-all" type="button" class="secondary" hidden></button>
+      <button id="sc-mark-all" type="button" class="secondary sc-adv" hidden></button>
       <p id="sc-msg" class="hint"></p>
-      <details id="sc-add-fold" class="fold">
+      <details id="sc-add-fold" class="fold sc-adv">
         <summary>Lägg till annons från Blocket eller Vinted</summary>
         <form id="sc-add" autocomplete="off">
           <label class="field"><span>Länk</span><input id="sc-add-url" type="url" inputmode="url" placeholder="https://www.vinted.se/items/…" required></label>
@@ -1021,14 +1028,15 @@
           <p id="sc-add-msg" class="hint" role="status"></p>
         </form>
       </details>
-      <details id="sc-trial-fold" class="fold">
+      <details id="sc-trial-fold" class="fold sc-adv">
         <summary>Köpnotiser (provläge)</summary>
         <div id="sc-trial"></div>
       </details>
-      <details id="sc-follow-fold" class="fold">
+      <details id="sc-follow-fold" class="fold sc-adv">
         <summary>Uppföljning</summary>
         <div id="sc-follow"></div>
       </details>
+      <button id="sc-mode" type="button" class="link"></button>
     </section>
 
     <!-- Snabbvärdera: egna bilder av ett parti → antal, värde och maxbud (public/quick.js) -->

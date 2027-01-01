@@ -1010,6 +1010,10 @@ body[data-view="home"] > .top { display: none; }
 .sc-seller .sc-table td:last-child { white-space: nowrap; }
 .sc-seller .sc-table td:last-child .muted { white-space: normal; }
 @media (min-width: 700px) { #sc-list, .sc-ads { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+#view-scout.simple .sc-adv, #view-scout.simple .sc-models, #view-scout:not(.simple) .sc-simplebar { display: none; }
+#view-scout.simple #sc-undo { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 60px); z-index: 2; background: var(--surface-2); border-radius: 10px; padding: 8px 12px; }
+#view-scout.simple .sc-labels .chip { flex: 1; min-height: 48px; justify-content: center; }
+#sc-mode { display: block; margin: 24px auto 8px; min-height: 44px; }
 .sc-row { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
 .sc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .sc-top a { font-weight: 600; }

@@ -19,6 +19,22 @@ const GROUP_TEXT = { parti: "Möjligt häst-/ryttarparti", oklart: "Oklart", ens
 const COUNT_TEXT = { horses: "hästar", riders: "ryttare", accessories: "tillbehör", figures: "figurer", parts: "delar", unspecified: "ospecificerat" };
 
 let d = null; // { api }
+// Den enkla listan är förvald: nya Schleich-partier på Tradera med bild, pris, länk och två
+// knappar. Alla verktyg (källor, kalkyl, Gemini, Snabbvärdera, provnotiser) ligger kvar och
+// slås på med "Visa alla verktyg". Valet sparas i telefonen.
+export const simpleScout = () => localStorage.getItem("scout_full") !== "1";
+let simple = true;
+function setMode(on) {
+  simple = on;
+  $("view-scout").classList.toggle("simple", on);
+  $("sc-mode").textContent = on ? "Visa alla verktyg" : "Visa den enkla listan";
+  filter = on ? "open" : "partier";
+  source = on ? "tradera" : "all";
+  order = "newest";
+  reviewed = false;
+  prio = null;
+  rows = [];
+}
 let filter = "partier"; // partier | relevanta | sma (gallringen, lib/lotgate.js) | open | labeled | all | older
 let prio = null; // A, B eller C i Partier
 let prios = null;
@@ -399,7 +415,15 @@ function tileHtml(r) {
 
 const inside = (html, more) => html.replace(/<\/li>\s*$/, () => `${more}</li>`);
 const foldable = (r) => inside(cardHtml(r), `<button type="button" class="secondary sc-fold" data-fold>Visa som liten bild</button>`);
+const SIMPLE_LABELS = { rakna: "Intressant", ointressant: "Inte intressant" };
+const simpleHtml = (r) => `<li class="sc-row" data-key="${esc(r.key)}">
+    <div class="sc-preview">${previewHtml(r)}</div>
+    <p class="sc-price">${priceLine(r)}</p>
+    <p class="sc-open"><a href="${esc(r.url)}" target="_blank" rel="noopener">Öppna på Tradera ↗</a></p>
+    ${r.label ? `<button type="button" class="link" data-unlabel>Ta bort från Intressanta</button>` : `<div class="sc-labels">${Object.entries(SIMPLE_LABELS).map(([k, t]) => `<button type="button" class="chip" data-label="${k}">${t}</button>`).join("")}</div>`}
+  </li>`;
 function rowHtml(r) {
+  if (simple) return simpleHtml(r);
   if (r.ads) return sellerHtml(r);
   if (!inGallery(r)) return cardHtml(r);
   return opened.has(r.key) ? foldable(r) : tileHtml(r);
@@ -614,9 +638,10 @@ function render() {
   $("sc-reviewed").classList.toggle("on", reviewed);
   $("sc-reviewed").setAttribute("aria-pressed", reviewed);
   $("sc-empty").hidden = rows.length > 0;
-  $("sc-empty").textContent = filter === "partier" ? "Inga nya partier just nu. Resten finns under Visa granskade och Små och bortsorterade." : filter === "relevanta" ? "Du har inte märkt någon annons som relevant än." : "Inget att visa här.";
+  $("sc-empty").textContent = simple && filter === "open" ? "Inga nya annonser just nu." : filter === "partier" ? "Inga nya partier just nu. Resten finns under Visa granskade och Små och bortsorterade." : filter === "relevanta" ? "Du har inte märkt någon annons som relevant än." : "Inget att visa här.";
   $("sc-more").hidden = !next;
   $("sc-count").textContent = total ? `Visar ${rows.length} av ${total}` : "";
+  for (const b of document.querySelectorAll("#sc-simple .chip")) b.classList.toggle("on", b.dataset.simple === filter);
   for (const b of document.querySelectorAll("#sc-filter .chip")) b.classList.toggle("on", b.dataset.filter === filter);
   for (const b of document.querySelectorAll("#sc-source .chip")) b.classList.toggle("on", b.dataset.source === source);
   for (const b of document.querySelectorAll("#sc-order .chip")) b.classList.toggle("on", b.dataset.order === order);
@@ -685,7 +710,7 @@ async function load(more = false) {
   }
   try {
     if (!more) await loadStatus();
-    const r = await d.api({ op: "scout_list", v: 2, source, filter, order, reviewed, sellers: true, ...(filter === "partier" && prio ? { prio } : {}), limit: PAGE, after: more ? next : null });
+    const r = await d.api({ op: "scout_list", v: 2, source, filter, order, reviewed, sellers: !simple, ...(filter === "partier" && prio ? { prio } : {}), limit: PAGE, after: more ? next : null });
     if (version !== loadVersion) return; // ett nyare filter har valts under tiden
     const got = (r.rows ?? []).map(withKey);
     rows = more ? [...rows, ...got.filter((x) => !rows.some((y) => y.key === x.key))] : got;
@@ -789,6 +814,30 @@ async function loadFollowup() {
   }
 }
 
+// Den enkla listan: annonsen försvinner när du har svarat. Ångra finns tills nästa svar.
+let lastAnswer = null;
+function settled(key, label) {
+  const row = adOf(key);
+  rows = rows.filter((r) => r.key !== key);
+  total = Math.max(0, total - 1);
+  document.querySelector(`#sc-list [data-key="${key}"]`)?.remove();
+  $("sc-count").textContent = total ? `Visar ${rows.length} av ${total}` : "";
+  $("sc-empty").hidden = rows.length > 0;
+  lastAnswer = { key, label: label === null ? "rakna" : null };
+  $("sc-undo").hidden = false;
+  $("sc-undo").innerHTML = `${esc(row && previews.get(row.id)?.title || "Annonsen")}: ${label ? SIMPLE_LABELS[label].toLowerCase() : "borttagen"}. <button type="button" class="link" data-undo-answer>Ångra</button>`;
+  if (!rows.length && next) load();
+}
+async function undoAnswer() {
+  const { key, label } = lastAnswer;
+  try {
+    await d.api({ op: "scout_label", v: 2, key, label, id: Number(key.split(":")[1]) });
+    await load();
+  } catch (err) {
+    $("sc-msg").textContent = `Kunde inte ångra: ${err.message}`;
+  }
+}
+
 async function setLabel(key, label) {
   const old = adOf(key);
   if (!old) return;
@@ -796,6 +845,7 @@ async function setLabel(key, label) {
   try {
     const r = await d.api({ op: "scout_label", v: 2, key, label, ...(isTradera(old) ? { id: old.id } : {}) });
     change(key, (x) => ({ ...x, system: undefined, ...withKey(r.row), calc: x.calc, gate: x.gate, gemini: x.gemini }));
+    if (simple) return settled(key, label);
     render();
     loadStatus().catch(() => {});
   } catch (err) {
@@ -823,8 +873,10 @@ async function addManual(e) {
 }
 
 export function openScout() {
+  if (simple !== simpleScout() || !$("sc-mode").textContent) setMode(simpleScout());
   load();
   keepFresh();
+  if (simple) return;
   if ($("sc-follow-fold").open) loadFollowup();
   if ($("sc-trial-fold").open) loadTrial();
 }
@@ -836,6 +888,20 @@ export function setupScout({ api, openProduct, openQuick }) {
     const b = e.target.closest("[data-filter]");
     if (!b) return;
     filter = b.dataset.filter;
+    load();
+  });
+  $("sc-simple").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-simple]");
+    if (!b) return;
+    filter = b.dataset.simple;
+    load();
+  });
+  $("sc-refresh2").addEventListener("click", () => load());
+  $("sc-mode").addEventListener("click", () => {
+    localStorage.setItem("scout_full", simple ? "1" : "0");
+    setMode(simpleScout());
+    $("sc-list").innerHTML = "";
+    window.scrollTo(0, 0);
     load();
   });
   $("sc-prio").addEventListener("click", (e) => {
@@ -863,7 +929,7 @@ export function setupScout({ api, openProduct, openQuick }) {
     load();
   });
   $("sc-mark-all").addEventListener("click", markAll);
-  $("sc-undo").addEventListener("click", (e) => e.target.closest("[data-undo]") && undoAll());
+  $("sc-undo").addEventListener("click", (e) => (e.target.closest("[data-undo-answer]") ? undoAnswer() : e.target.closest("[data-undo]") && undoAll()));
   $("sc-list").addEventListener("change", (e) => {
     const g = e.target.matches("[data-pick]") && sellerOf(e.target);
     if (!g) return;

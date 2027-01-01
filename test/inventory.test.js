@@ -318,3 +318,9 @@ test("Import: låda för låda, ingen återaktivering, återställning utan att 
   assert.equal((await inv(db, { op: "listings", q: "757417367" })).listings.length, 0, "orörd annons togs bort");
   assert.equal((await inv(db, { op: "items", location: "A01" })).items.length, 8, "exemplaren finns kvar");
 });
+
+test("Ett tillfälligt databasfel visas som det är, inte som att lagret saknas", async () => {
+  const broken = (message) => ({ prepare: () => ({ all: async () => { throw new Error(message); } }) });
+  await assert.rejects(inventory(broken("D1_ERROR: storage operation exceeded timeout"), { op: "dashboard" }), /exceeded timeout/);
+  await assert.rejects(inventory(broken("D1_ERROR: no such table: inventory_items"), { op: "dashboard" }), /inte aktiverat/);
+});
