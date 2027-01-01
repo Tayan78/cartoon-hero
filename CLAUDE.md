@@ -34,6 +34,8 @@ Merge till `master` är produktion.
 - **Kostnadsspärrar och provlägen:** höj inga tak och slå inte på skarpa notiser (`NOTICE_MODE`) utan uttryckligt ja.
 - **Beteende som ändras:** uppdatera testet och rätt dokument i samma PR. Ändras ett synligt flöde, uppdatera även `scripts/smoke.mjs`.
 
+Hooks i `.claude/hooks/vakt.mjs` bevakar reglerna om `VERSION` och gamla migrationer: de stoppar ändringen eller påminner innan Claude avslutar.
+
 ## Dokument (läs det som rör uppgiften)
 
 - `docs/SYSTEM.md`: helheten, tjänster, miljövariabler och flöden. Börja här.
