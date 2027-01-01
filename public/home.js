@@ -18,8 +18,9 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // ---------- uppgifter ----------
 // src: { sync: {error, stale_at}, lager: {risk, to_pack, unmatched, large_waiting} | null,
 //        photoBoxes: [{location}] | null, listings: {ready, approved} | null, unsent, resume }
-// Prioritet: synkfel, dubbelförsäljning, packa, omatchade, granska, exportera, skicka till
-// AI, foto, genomgång. Samma arbete räknas en gång: lådan i Fortsätt räknas inte i fotokön.
+// Prioritet: synkfel, dubbelförsäljning, packa, omatchade, foto, utgångna, granska, exportera,
+// skicka till AI. Samma arbete räknas en gång: lådan i Fortsätt räknas inte i fotokön.
+// Det som inte brådskar (Vinted-paket att reda ut, stall och fordon) finns bara i Lager.
 export function buildTasks(src) {
   const t = [];
   const add = (key, n, text, go, level = "") => n && t.push({ key, n, text, go, level });
@@ -29,17 +30,17 @@ export function buildTasks(src) {
   const l = src.lager ?? {};
   add("risk", l.risk, `Avpublicera ${plural(l.risk, "annons", "annonser")} – risk för dubbelförsäljning`, "lager:tasks", "bad");
   add("pack", l.to_pack, `Packa ${plural(l.to_pack, "order", "ordrar")}`, "lager:orders");
-  add("unmatched", l.unmatched, `Koppla ${plural(l.unmatched, "försäljning", "försäljningar")} till lagret`, "lager:tasks");
+  add("unmatched", l.unmatched, `Koppla ${plural(l.unmatched, "Tradera-försäljning", "Tradera-försäljningar")} till lagret`, "lager:tasks");
+  const resumeBox = src.resume?.kind === "photo" ? src.resume.box : null;
+  const boxes = (src.photoBoxes ?? []).filter((b) => b.location !== resumeBox);
+  add("photo", boxes.length, `Fotografera ${plural(boxes.length, "låda", "lådor")}${boxes.length <= 3 ? ` (${boxes.map((b) => b.location).join(", ")})` : ""}`, "lager:photo");
+  add("expired", l.expired, `Lägg ut ${plural(l.expired, "utgången annons", "utgångna annonser")} igen`, "lager:items:utgangna");
   const li = src.listings ?? {};
   add("review", li.ready, `Granska ${plural(li.ready, "annons", "annonser")}`, "groups:review");
   add("approved", li.approved, `Exportera ${plural(li.approved, "godkänd annons", "godkända annonser")} (Tradera-export)`, "groups:ready");
   const draftId = src.resume?.kind === "draft" ? src.resume.id : null;
   const unsent = Math.max(0, (src.unsent ?? 0) - (draftId ? 1 : 0));
   add("send", unsent, `Skicka ${plural(unsent, "annons", "annonser")} till AI`, "groups:send");
-  const resumeBox = src.resume?.kind === "photo" ? src.resume.box : null;
-  const boxes = (src.photoBoxes ?? []).filter((b) => b.location !== resumeBox);
-  add("photo", boxes.length, `Fotografera ${plural(boxes.length, "låda", "lådor")}${boxes.length <= 3 ? ` (${boxes.map((b) => b.location).join(", ")})` : ""}`, "lager:photo");
-  add("large", l.large_waiting, `Gå igenom ${plural(l.large_waiting, "stall/fordon", "stall/fordon")}`, "lager:large");
   // Prisstegen: bara beslut som kräver åtgärd och budgetvarning (inga kvittenser).
   const ps = src.priceSteps;
   if (ps) {
@@ -268,8 +269,8 @@ function syncState(ops) {
 }
 
 function go(target) {
-  const [view, panel] = String(target).split(":");
-  if (view === "lager") return d.openLager(panel);
+  const [view, panel, filter] = String(target).split(":");
+  if (view === "lager") return d.openLager(panel, filter ? { filter } : {});
   if (view === "groups") return d.openGroups(panel);
   if (view === "ops") return d.openOps();
   if (view === "campaign") return d.openAutomation();

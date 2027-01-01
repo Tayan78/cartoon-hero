@@ -580,6 +580,7 @@
           <select id="l-filter" aria-label="Filter">
             <option value="">Alla i lager</option>
             <option value="saknar_plats">Saknar plats</option>
+            <option value="utgangna">Utgångna på Tradera</option>
             <option value="opublicerat">Ej publicerade</option>
             <option value="reserverat">Reserverade</option>
             <option value="saknas">Saknas</option>
@@ -590,6 +591,10 @@
           </select>
         </div>
         <p id="l-count" class="muted small"></p>
+        <div id="l-relist" class="home-card" hidden>
+          <p class="small">De här har löpt ut osålda. Lägg ut dem igen på Tradera, så kopplar appen de nya annonserna till rätt exemplar nästa gång dina annonser hämtas. Behåll rubriken som den är.</p>
+          <a class="primary link-btn" href="https://www.tradera.com/my/listings" target="_blank" rel="noopener">Öppna Mina annonser på Tradera</a>
+        </div>
         <div id="l-items" class="l-list"></div>
         <div id="l-actions" class="l-actions" hidden>
           <span id="l-sel" class="small"></span>

@@ -79,19 +79,20 @@ test("Hem: uppgifter i prioritetsordning, samma arbete en gång och ikapp-regeln
   let t = buildTasks({ lager: { to_pack: 2 }, listings: { ready: 0, approved: 0 }, unsent: 0, photoBoxes: [] });
   assert.deepEqual(t.map((x) => x.key), ["pack"]);
   assert.match(t[0].text, /Packa 2 ordrar/);
-  // Synkfel först, sedan risk, packa, omatchade, granska, exportera, skicka, foto.
+  // Synkfel först, sedan risk, packa, omatchade, foto, utgångna, granska, exportera, skicka.
   t = buildTasks({
     sync: { error: "Tradera-kontot är utloggat" },
-    lager: { risk: 1, to_pack: 1, unmatched: 3, large_waiting: 1 },
+    lager: { risk: 1, to_pack: 1, unmatched: 3, expired: 116, large_waiting: 4 },
     listings: { ready: 4, approved: 2 },
     unsent: 2,
     photoBoxes: [{ location: "A3" }, { location: "B1" }],
   });
-  assert.deepEqual(t.map((x) => x.key), ["sync", "risk", "pack", "unmatched", "review", "approved", "send", "photo", "large"]);
+  assert.deepEqual(t.map((x) => x.key), ["sync", "risk", "pack", "unmatched", "photo", "expired", "review", "approved", "send"]);
+  assert.deepEqual([t[5].text, t[5].go], ["Lägg ut 116 utgångna annonser igen", "lager:items:utgangna"]);
   assert.equal(t[0].go, "ops");
   // A3 i Fortsätt räknas inte i fotokön; utkastet i Fortsätt räknas inte i Skicka.
   t = buildTasks({ photoBoxes: [{ location: "A3" }, { location: "B1" }], unsent: 1, resume: { kind: "photo", box: "A3" } });
-  assert.deepEqual(t.map((x) => [x.key, x.n]), [["send", 1], ["photo", 1]]);
+  assert.deepEqual(t.map((x) => [x.key, x.n]), [["photo", 1], ["send", 1]]);
   assert.match(t.find((x) => x.key === "photo").text, /\(B1\)/);
   t = buildTasks({ unsent: 1, resume: { kind: "draft", id: "G1" } });
   assert.equal(t.length, 0);
