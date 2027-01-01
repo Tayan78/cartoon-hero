@@ -39,7 +39,7 @@ async function env() {
   await l("a", "2", "Schleich Tinker sto 13773", "Såld", 90, "2026-11-20");
   await l("b", "1", "Schleich Tinker sto 13773", "Såld", 110, "2026-11-25");
   await l("c", "2", "Schleich Tinker 13773", "Osåld", 150, "2026-11-10");
-  await l("d", "2", "Schleich Tinker 13773", "Aktiv", 85, "2027-01-01");
+  await l("d", "2", "Schleich Tinker 13773", "Aktiv", 85, "2099-01-01");
   await l("e", "2", "Schleich 99999 okänd", "Såld", 40, "2026-11-01", "99999");
   await l("f", "2", "Bruder 62501 Ridutrustning till stall & hästar", "Såld", 89, "2026-12-04", "62501");
   await l("g", "2", "Playmobil Novelmore 70227", "Såld", 145, "2026-12-04", "70227");

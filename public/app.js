@@ -3076,6 +3076,33 @@ const EXT_MODE = { off: "Avstängd", import: "Import", shadow: "Provläge (fynde
 const EXT_BUTTONS = { off: "Av", shadow: "Prov", live: "Igång" };
 const EXT_ERROR = { tom_sida: "sidan var tom", nekad: "källan nekade", for_manga_anrop: "för många anrop", timeout: "svarade inte i tid", lasfel: "gick inte att läsa", verifiering_eller_inloggning: "krävde verifiering eller inloggning", fel_adress: "fel adress", fel_sortering: "fel sortering", fel_filter: "fel filter", pris_bortfall: "priser saknades", for_stor_sida: "sidan var för stor" };
 const EXT_BLOCK = { notiser_av: "notiser avstängda", over_tak: "över pristaket", ej_tydlig: "inte tydligt parti", uppsamlad: "uppsamlad", aldre_annons: "äldre än ett dygn", betald_placering: "betald placering", lage_shadow: "provläge", lage_import: "import", timtak: "timtaket nått", tak_noll: "pristak 0" };
+// Notiserna i provläge: vad som skulle ha skickats och vad som stoppades (docs/NOTISER.md).
+const NOTICE_SENT = { direkt: "A och B direkt", saljarnotis: "samlat per säljare", dygnsnotis: "C samlat per dygn" };
+const NOTICE_HELD = { sokord: "bara sökord", bort: "bortsorterade", samlas: "C, till dygnsnotisen", saljare: "över säljartaket", timtak: "över timtaket" };
+function noticeCard(n) {
+  if (!n) return [];
+  const el = (tag, className, textContent) => Object.assign(document.createElement(tag), { className, textContent });
+  const c = el("div", "metric wide ops-run notice-card", "");
+  const from = new Date(Date.now() - 6 * 86400000).toLocaleDateString("sv-SE");
+  const total = (k) => Object.entries(n.days).filter(([d]) => d >= from).reduce((s, [, x]) => s + (x[k] ?? 0), 0);
+  const list = (names) => Object.entries(names).map(([k, text]) => `${text} ${nf(total(k))}`).join(", ");
+  const sum = Object.keys(NOTICE_SENT).reduce((s, k) => s + total(k), 0);
+  c.append(
+    el("span", "metric-label", `Notiser från Tradera · ${n.live ? "påslagna" : "provläge"}`),
+    el("span", "metric-note", `${n.live ? "Skickas till Telegram." : "Inget skickas. Så här hade det blivit."} Senaste 7 dygnen: ${nf(sum)} ${sum === 1 ? "notis" : "notiser"} (${list(NOTICE_SENT)}). Utan egen notis: ${list(NOTICE_HELD)}.`),
+  );
+  for (const r of n.log) {
+    const row = el("div", "ops-run-row", "");
+    const sent = r.outcome in NOTICE_SENT;
+    row.append(el("b", "", `${fmtTime(r.at)} · ${sent ? "Notis" : "Ingen egen notis"}: ${NOTICE_SENT[r.outcome] ?? NOTICE_HELD[r.outcome]}${r.n ? ` (${nf(r.n)})` : ""}`));
+    if (r.id) {
+      row.append(Object.assign(el("a", "", `${r.prio ? `${r.prio} · ` : ""}Köp nu ${nf(r.kr)} kr · Öppna på Tradera`), { href: `https://www.tradera.com/item/${r.id}`, target: "_blank", rel: "noopener" }));
+      row.append(el("small", "", r.why ?? ""));
+    }
+    c.append(row);
+  }
+  return [c];
+}
 function externalCards(ext) {
   const card = (label, text) => {
     const c = Object.assign(document.createElement("div"), { className: "metric wide ops-run" });
@@ -3335,11 +3362,11 @@ function renderOps(d) {
       textContent: w
         ? `${w.running ? "Igång" : w.paused ? "Pausad" : "Stoppad"} · senaste sökning ${w.stats?.last_poll ? ago(w.stats.last_poll) : "–"} · ${nf(w.stats?.polls)} sökningar, ${nf(w.stats?.items)} nya annonser, ${nf(w.stats?.candidates)} kandidater, ${nf(w.stats?.deals)} notiser sedan start` +
           (w.stats?.last_deal ? ` · senaste träff ${fmtTime(w.stats.last_deal.at)}: ${w.stats.last_deal.title}` : "") +
-          ` · Telegram: ${w.telegram?.linked ?? "inte kopplat"}${w.scout_enabled ? " · Inköparen " + w.scout_max_sek + " kr · " + (w.stats?.failed_alerts ?? 0) + " misslyckade utskick" : " · Inköparen avstängd"}`
+          ` · Telegram: ${w.telegram?.linked ?? "inte kopplat"}${w.scout_enabled ? " · Inköparen " + (w.scout_max_sek > 0 ? w.scout_max_sek + " kr" : "annonsnotiser pausade") + " · " + (w.stats?.failed_alerts ?? 0) + " misslyckade utskick" : " · Inköparen avstängd"}`
         : "Svarar inte.",
     }),
   );
-  $("o-runs").replaceChildren(...runCards, wc, ...externalCards(d.external), ...followCard(d.external?.follow), ...analysisCard(d.analysis));
+  $("o-runs").replaceChildren(...runCards, wc, ...noticeCard(w?.notices), ...externalCards(d.external), ...followCard(d.external?.follow), ...analysisCard(d.analysis));
 
   // Anrop i dag (mot gränsen) + summa senaste 7 dagarna.
   const today = new Date().toISOString().slice(0, 10);

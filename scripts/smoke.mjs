@@ -37,6 +37,14 @@ import { readFileSync } from "node:fs";
 import { applyChanges, reconcile, simulate, undoChange } from "../lib/pricestep-run.js";
 const SHOT_STYLE = "#tabbar, .ps-actions, .vt-foot { position: static !important; }";
 
+// Notiserna i provläge, som bevakningen lämnar dem till Drift.
+const NOTICE_DAY = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Stockholm" });
+const NOTICES = { live: false, ceiling: 0, waiting: 0, days: { [NOTICE_DAY]: { direkt: 1, dygnsnotis: 1, samlas: 3, sokord: 48 } }, log: [
+  { at: new Date().toISOString(), outcome: "dygnsnotis", n: 3 },
+  { at: new Date().toISOString(), outcome: "direkt", id: 101, kr: 149, prio: "B", why: "Antalet är okänt. Tecken på parti: hästar i plural." },
+  { at: new Date().toISOString(), outcome: "sokord", id: 102, kr: 89, prio: "C", why: "Antalet är okänt. Rubriken är bara sökord." },
+] };
+
 // Lagret körs mot den riktiga logiken i en tom testdatabas (syntetiska data).
 const lagerDb = fakeD1();
 lagerDb.sqlite.exec(`INSERT INTO sellers (id, alias, own) VALUES ('s1', 'Jag', 1);
@@ -54,9 +62,9 @@ const VT_ENV = { DB: lagerDb, IMAGE_BASE: "https://app.local/img", IMAGES: { get
 // Partiförsöket: egen testdatabas med påhittade sökträffar (inga riktiga annonser).
 const SC_ENV = { DB: fakeD1(), LOT_SCOUT: "1" };
 await recordPage(SC_ENV.DB, [
-  { id: 900000001, shortDescription: "Schleich 6 st hästar och 2 ryttare", itemType: "Auction", buyItNowPrice: 0, nextBid: 150, bidCount: 3, maxBid: 140, endDate: "2026-12-30T20:00:00+01:00" },
-  { id: 900000002, shortDescription: "Schleich parti 10 st djur", itemType: "PureBuyItNow", buyItNowPrice: 450, endDate: "2026-12-30T20:00:00+01:00" },
-  { id: 900000003, shortDescription: "Schleich häst 13773", itemType: "PureBuyItNow", buyItNowPrice: 99, endDate: "2026-12-30T20:00:00+01:00" },
+  { id: 900000001, shortDescription: "Schleich 6 st hästar och 2 ryttare", itemType: "Auction", buyItNowPrice: 0, nextBid: 150, bidCount: 3, maxBid: 140, endDate: "2099-12-30T20:00:00+01:00" },
+  { id: 900000002, shortDescription: "Schleich parti 10 st djur", itemType: "PureBuyItNow", buyItNowPrice: 450, endDate: "2099-12-30T20:00:00+01:00" },
+  { id: 900000003, shortDescription: "Schleich häst 13773", itemType: "PureBuyItNow", buyItNowPrice: 99, endDate: "2099-12-30T20:00:00+01:00" },
 ]);
 
 // Snabbvärdera: den riktiga kön och bildtjänstens körning, med en låtsad container.
@@ -254,7 +262,7 @@ const handler = async (route) => {
       return route.fulfill({ json: { ok: true, ...(await books(lagerDb, rest, globalThis.HOME_NOW)) } });
     }
     if (body.action === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ json: { ok: true, own_auth: { connected: true, expires: "2026-01-01T00:00:00Z", synced_at: "2026-01-01T00:00:00Z" } } });
-    if (body.action === "dashboard" && globalThis.EXT_STATUS) return route.fulfill({ json: { ok: true, ...(await dashboard(SC_ENV.DB)), watcher: null, external: globalThis.EXT_STATUS, analysis: await analysisStatus(SC_ENV) } });
+    if (body.action === "dashboard" && globalThis.EXT_STATUS) return route.fulfill({ json: { ok: true, ...(await dashboard(SC_ENV.DB)), watcher: { running: true, scout_enabled: true, scout_max_sek: 0, stats: {}, notices: NOTICES }, external: globalThis.EXT_STATUS, analysis: await analysisStatus(SC_ENV) } });
     if (body.action === "inventory" && body.op === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ status: 503, json: { ok: false, error: "D1 överbelastad" } });
     // Verksamheten: startlager och en kostnad med kvitto.
     if (body.action === "books" && body.op === "overview") {
@@ -1299,6 +1307,8 @@ await smokeVintedQueue({ browser, handler, fail, errors, shot: process.env.SHOT_
   if (!/Blocket utan sortering[\s\S]*6 av 14 dagar[\s\S]*Före \(4,6 d\)[\s\S]*Nya annonser4,13,3−20 %[\s\S]*Relevanta1,31,5\+15 %[\s\S]*2 h i median\. 15 av 20[\s\S]*9 äldre annonser/.test(await pg.textContent("#o-follow"))) fail(`uppföljningen av Blocket är fel: ${await pg.textContent("#o-follow")}`);
   if (process.env.SHOT_SC) await pg.locator("#o-follow").screenshot({ path: process.env.SHOT_SC.replace(".png", "-blocket-uppfoljning.png") });
   // Analyskön: läget syns och schablonerna går att ändra.
+  if (!/annonsnotiser pausade[\s\S]*Notiser från Tradera · provläge[\s\S]*Inget skickas[\s\S]*2 notiser \(A och B direkt 1, samlat per säljare 0, C samlat per dygn 1\)[\s\S]*bara sökord 48[\s\S]*Köp nu 149 kr/.test(ops)) fail(`Notiserna i provläge visas inte: ${ops}`);
+  if (process.env.SHOT_SC) await pg.locator("#o-runs .notice-card").screenshot({ path: process.env.SHOT_SC.replace(".png", "-notiser.png") });
   if (!/Automatisk värdering[\s\S]*Igång[\s\S]*\d+ klara[\s\S]*\d+ med kalkyl/.test(ops)) fail(`Analyskön visas inte i Drift: ${ops}`);
   await pg.click("#o-analysis summary");
   if ((await pg.inputValue('#o-analysis input[name="horse"]')) !== "45") fail("fel startvärde för häst");

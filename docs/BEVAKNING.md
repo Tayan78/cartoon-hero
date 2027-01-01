@@ -7,8 +7,7 @@ Körs i Cloudflare (`worker/`), oberoende av appen och telefonen.
 Med `LOT_SCOUT=1` används enbart den nya klassningen i `lib/lotscout.js`. Sökningen tar de 50 senaste i kategori 1000532 med cirka 30 sekunders intervall. Första omgången registrerar befintliga id utan utskick. En avstängd flagga stoppar både nya notiser och kölagring.
 
 - Analys → Inköparen visar möjliga och oklara partier samt tidigare märkningar. Äldre länkar via #lots stöds.
-- Nya Schleich-partier med fast pris eller ett aktivt Köp nu-pris upp till `SCOUT_MAX_SEK` (standard 500 kr, exklusive frakt och köparskydd) kan ge en Telegram-notis. Ange taket som en Worker-hemlighet. Noll stänger av annonsnotiserna.
-- Notisen är ett tips för manuell granskning. Inget krav på antal, historiska styckpriser eller AI. Rena auktioner ger inga snabbnotiser.
+- Annonsnotiserna är i provläge och skickas inte. Reglerna och hur de slås på: [NOTISER.md](NOTISER.md).
 - Id lagras före utskicket. En misslyckad leverans räknas i stats.failed_alerts och försöks inte automatiskt igen. Vid fel på D1 kan en notis komma utan en sparad rad. Kontrollera /status och verifiera kanalen via /test efter aktivering.
 
 - Efter notiserna väcks analyskön ([ANALYSKO.md](ANALYSKO.md)). Bevakningen väntar aldrig på den.

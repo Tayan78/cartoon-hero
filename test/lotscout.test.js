@@ -428,8 +428,8 @@ test("Endast Inköparen larmar, en gång per id även vid D1-fel", async () => {
   assert.equal(off.sent.length, 0);
   assert.equal(off.scout, null);
   const db = fakeD1();
-  const on = await runWatcher({ LOT_SCOUT: "1", DB: db });
-  const broken = await runWatcher({ LOT_SCOUT: "1", DB: { prepare() { throw new Error("D1 nere"); } } });
+  const on = await runWatcher({ LOT_SCOUT: "1", NOTICE_MODE: "live", DB: db });
+  const broken = await runWatcher({ LOT_SCOUT: "1", NOTICE_MODE: "live", DB: { prepare() { throw new Error("D1 nere"); } } });
   assert.equal(on.sent.length, 1);
   assert.match(on.sent[0].text, /10 st hästar/);
   assert.equal(on.sent[0].chat_id, 42);

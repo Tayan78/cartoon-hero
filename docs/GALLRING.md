@@ -7,7 +7,7 @@ per rad: pris, plattform och en länk till annonsen. Tryck på bilden för hela 
 Resten av de prövade annonserna ligger under **Små och bortsorterade**. Märkta och Alla visar allt.
 
 Gallringen läser det som redan är insamlat när vyn öppnas. Den sparar inget, anropar ingen AI och påverkar varken
-insamling, köer eller notiser. Reglerna finns i `lib/lotgate.js`, urvalet i `worker/src/lots.js`.
+insamling eller köer. Notiserna använder samma regler. Reglerna finns i `lib/lotgate.js`, urvalet i `worker/src/lots.js`.
 
 ## Reglerna
 
@@ -20,7 +20,8 @@ Antalet tas från det säkraste som finns: dina antal, Gemini, annonstexten och 
 | C | Går ihop bara om det finns ryttare med, eller sorten är okänd | Alla andra |
 
 Tecken på parti är hästar eller ryttare i plural, ord som paket och samling, flera modellnummer, stall och fordon, och ett pris
-som är högt för en ensam figur. Bara ordet "hästar" ger C. Nämns inte Schleich i rubriken blir det högst C, tills du eller Gemini
+som är högt för en ensam figur. Bara ordet "hästar" ger C. Är rubriken på Tradera bara sökord, som "häst, djur, hästar, figur",
+blir det högst C ([NOTISER.md](NOTISER.md)). Nämns inte Schleich i rubriken blir det högst C, tills du eller Gemini
 har räknat.
 
 **Okänt antal** räcker aldrig för att sortera bort en annons, inte heller tillsammans med ett högt pris. Hittar den lokala

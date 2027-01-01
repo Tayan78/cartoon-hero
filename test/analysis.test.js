@@ -397,9 +397,9 @@ test("Bevakningen väntar aldrig på analysen, och notisen är densamma när ana
   const lot = () => hits(1, 1, { shortDescription: "Schleich paket 10 st hästar", buyItNowPrice: 200 });
   const ns = (kick) => ({ idFromName: () => 1, get: () => ({ kick }) });
   let kicks = 0;
-  const hang = await evicted({ DB: fakeD1(), ANALYZER: ns(() => (kicks++, new Promise(() => {}))) }, 3, { page: lot });
-  const crash = await evicted({ DB: fakeD1(), ANALYZER: ns(() => { throw new Error("nere"); }) }, 3, { page: lot });
-  const none = await evicted({ DB: fakeD1() }, 3, { page: lot });
+  const hang = await evicted({ DB: fakeD1(), NOTICE_MODE: "live", ANALYZER: ns(() => (kicks++, new Promise(() => {}))) }, 3, { page: lot });
+  const crash = await evicted({ DB: fakeD1(), NOTICE_MODE: "live", ANALYZER: ns(() => { throw new Error("nere"); }) }, 3, { page: lot });
+  const none = await evicted({ DB: fakeD1(), NOTICE_MODE: "live" }, 3, { page: lot });
   assert.deepEqual([hang.sent.length, kicks, hang.waiting.length], [1, 1, 1]);
   assert.deepEqual([crash.sent, none.sent], [hang.sent, hang.sent]);
   await Promise.all(crash.waiting); // kastar inte
