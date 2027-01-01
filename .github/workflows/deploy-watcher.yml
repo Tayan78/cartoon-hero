@@ -5,14 +5,17 @@ name: Deploya bevakningen
 on:
   push:
     branches: [master]
+    # Allt workern importerar ska finnas här (test/deploy-paths.test.js kontrollerar det).
     paths:
       - worker/**
       - lib/**
       - collector/**
       - public/boxes.js
+      - public/categories.js
       - public/lotcalc.js
       - public/marks.js
       - public/vinted-ref.js
+      - package-lock.json
       - .github/workflows/deploy-watcher.yml
   workflow_dispatch:
 
