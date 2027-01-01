@@ -8,6 +8,7 @@
 // och telefonens väntande bildgrupper; hoppade exemplar kommer tillbaka sist i kön.
 import { PERSONS, categoryLabel } from "./categories.js";
 import { clearResume, setResume } from "./resume.js";
+import { thumbUrl } from "./thumb.js";
 
 const DONE = ["synk", "bildgrupp", "granska", "publicerad"];
 const GROUP_LABEL = { premium: "Premium", standard: "Standard", tillbehor: "Tillbehör" };
@@ -132,7 +133,7 @@ function render() {
     ${
       next
         ? `<div class="bp-item">
-        ${next.image ? `<img class="bp-img" src="${esc(next.image)}" alt="" loading="lazy">` : `<span class="bp-img l-nothumb">📷</span>`}
+        ${next.image ? `<img class="bp-img" src="${esc(thumbUrl(next.image, 400))}" alt="" loading="lazy">` : `<span class="bp-img l-nothumb">📷</span>`}
         <div><p class="bp-id"><b>${esc(next.id)}</b> · ${esc(next.category ? `${categoryLabel(next.category)}${next.grp === "premium" ? " ⭐" : ""}` : GROUP_LABEL[next.grp] ?? "Övrigt")}</p>
         ${PERSONS.includes(next.category) ? `<p class="bp-person">${next.person_name ? `<b>${esc(next.person_name)}</b>` : "❓ Oidentifierad"} <button type="button" class="link" data-identify="${esc(next.id)}">${next.person_name ? "Ändra" : "Identifiera"}</button></p>` : ""}
         <p class="small">${[next.title ? esc(next.title) : "", next.short_code ? `<span class="${many ? "" : "muted"}">${many ? "⚠️ " : ""}parti ${esc(next.short_code)}</span>` : ""].filter(Boolean).join(" · ")}</p>

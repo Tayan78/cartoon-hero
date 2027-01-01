@@ -262,7 +262,7 @@ const handler = async (route) => {
       if (globalThis.HOME_FAIL) return route.fulfill({ status: 503, json: { ok: false, error: "Databasen svarar inte" } });
       return route.fulfill({ json: { ok: true, ...(await books(lagerDb, rest, globalThis.HOME_NOW)) } });
     }
-    if (body.action === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ json: { ok: true, own_auth: { connected: true, expires: "2026-01-01T00:00:00Z", synced_at: "2026-01-01T00:00:00Z" } } });
+    if (body.action === "tradera_status" && globalThis.HOME_FAIL) return route.fulfill({ json: { ok: true, connected: true, expires: "2026-01-01T00:00:00Z", sync: { synced_at: "2026-01-01T00:00:00Z" } } });
     if (body.action === "dashboard" && globalThis.EXT_STATUS) return route.fulfill({ json: { ok: true, ...(await dashboard(SC_ENV.DB)), watcher: { running: true, scout_enabled: true, scout_max_sek: 0, stats: {}, notices: NOTICES }, external: globalThis.EXT_STATUS, analysis: await analysisStatus(SC_ENV) } });
     if (body.action === "inventory" && body.op === "dashboard" && globalThis.HOME_FAIL) return route.fulfill({ status: 503, json: { ok: false, error: "D1 överbelastad" } });
     // Verksamheten: startlager och en kostnad med kvitto.

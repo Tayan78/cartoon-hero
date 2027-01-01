@@ -225,14 +225,14 @@ export async function renderHome() {
     d.allGroups().then((g) => g.filter((x) => !x.send).length).catch(() => 0),
     d.homeListings().catch(() => (failed.push("annonserna"), null)),
     d.lagerEnabled().catch(() => false),
-    d.marketApi({ action: "dashboard" }).catch(() => null),
+    d.marketApi({ action: "tradera_status" }).catch(() => null),
     validResume(),
     d.priceSteps ? d.priceSteps().catch(() => null) : null,
   ]);
   let lager = null;
   let photoBoxes = null;
   if (lagerOn) {
-    const [dash, ph] = await Promise.all([d.inv("dashboard").catch(() => null), d.inv("photo_boxes").catch(() => null)]);
+    const [dash, ph] = await Promise.all([d.inv("dashboard", { brief: true }).catch(() => null), d.inv("photo_boxes").catch(() => null)]);
     if (!dash) failed.push("lagret");
     lager = dash;
     photoBoxes = ph?.boxes ?? null;
@@ -243,12 +243,24 @@ export async function renderHome() {
   paintTasks(tasks);
   paintResume(resume);
   $("h-caught").hidden = !caughtUp(tasks, resume, !failed.length && Boolean(ops));
+  refreshOrders(my, lager, ops);
+}
+
+// Ligger ordrar och väntar frågar appen Tradera i bakgrunden om de redan är skickade
+// (högst var 10:e minut). Stängs någon ritas Hem om.
+const RESYNC_MS = 10 * 60000;
+let resynced = 0;
+async function refreshOrders(my, lager, ops) {
+  if (!lager?.to_pack || !ops?.connected || Date.now() - resynced < RESYNC_MS) return;
+  resynced = Date.now();
+  const r = await d.marketApi({ action: "tradera_sync" }).catch(() => null);
+  if (r?.sync?.shipped?.closed && my === gen) renderHome();
 }
 
 // Synkfel som påverkar order eller lager: Tradera-kontot (ordrarna) och hur gamla de är.
 function syncState(ops) {
-  const oa = ops?.own_auth;
-  if (!oa) return null;
+  if (!ops || ops.error) return null;
+  const oa = { ...ops, synced_at: ops.sync?.synced_at };
   const left = oa.expires ? (Date.parse(oa.expires) - Date.now()) / 86400000 : null;
   if (oa.connected && left != null && left < 0) return { error: "Tradera-kontot är utloggat – nya ordrar hämtas inte. Koppla igen" };
   if (oa.synced_at && Date.now() - Date.parse(oa.synced_at) > 36 * 3600000) return { stale: d.ago(oa.synced_at) };

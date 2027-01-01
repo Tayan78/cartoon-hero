@@ -11,6 +11,7 @@
 // - Kopiering och bildhämtning ändrar ingen status. "Publicerad – nästa" registrerar
 //   annonsen en gång och går vidare först efter lyckat svar.
 import { SHARED_DIR, filesPresent, folderSink, isPrepared, paceText, pickLine, planPrep, runPrep, zipSink } from "./vinted-prep.js";
+import { thumbUrl } from "./thumb.js";
 import { VINTED_TITLE_MAX, priceText, vintedTitle } from "./vinted-ref.js";
 
 const $ = (id) => document.getElementById(id);
@@ -586,7 +587,7 @@ function renderQueue() {
   const row = (it) => {
     const fl = flagsOf(it);
     return `<li><button type="button" class="vt-qrow${cur?.ad_id === it.ad_id ? " on" : ""}" data-open="${esc(it.ad_id)}">
-      <span class="vt-qthumb">${it.images[0] ? `<img src="${esc(it.images[0].url)}" alt="" loading="lazy">` : "📷"}</span>
+      <span class="vt-qthumb">${it.images[0] ? `<img src="${esc(thumbUrl(it.images[0].url))}" alt="" loading="lazy">` : "📷"}</span>
       <span><b>${esc(it.item_id ?? "utan lager-ID")}</b> ${esc(it.title || "(ingen rubrik än)")}<br><span class="muted small">${[it.location ? `Låda ${esc(it.location)}` : "", STATE_TEXT[it.state] ?? "", `${it.images.length} ${it.images.length === 1 ? "bild" : "bilder"}`, it.images.length ? (isReady(it) ? "✓ förberedda" : "ej förberedda") : ""].filter(Boolean).join(" · ")}</span>
       ${fl.length ? `<br>${fl.map(([c, t]) => `<span class="${c} small">${esc(t)}</span>`).join(" · ")}` : ""}</span></button></li>`;
   };
