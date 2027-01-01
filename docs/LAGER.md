@@ -182,11 +182,9 @@ finns kvar under "Fotolänk" för den som vill klistra in en adress.
 
 ## Gå igenom i telefonen: från Nytt inköp till Skickad
 
-1. **Hem → 📦 Lager → Partier → ➕ Nytt inköp.** Skriv vad, datum, var, pris och
-   väntat antal. Spara.
-2. **Ta emot** (öppnas direkt). Skriv antalet du räknat och platsen (IN01). Kryssa
-   "stäng partiet" om allt kommit. Du får batch-ID, id-serien (S00001 till S00065),
-   kostnaden och eventuell avvikelse.
+1. **Lager → Partier → Nytt inköp.** Skriv vad, pris, var och antal om du vet det. Spara.
+2. **Ta emot partiet.** Räkna ner figurerna, välj låda och tryck **Klar**. Du får antalet,
+   lådan att märka, batch-ID och id-serien (S00001 till S00065).
 3. **Lager.** Sök eller filtrera. Bocka i exemplar, skriv ny plats och tryck
    **Flytta markerade**. 🏷️ **Etiketter** skriver ut id, modell och plats.
    Tryck på ett exemplar för modell, skick, fotolänk och historik.
@@ -230,14 +228,14 @@ mobilen: du kan bli avbruten och fortsätta senare utan att göra något två g�
 | Utred | spärrad | antal, inget exemplar förrän du bestämt | ingen förrän den lösts |
 | Kassation | D | bara antal | ingen |
 
-**Så går det till:** Partier → öppna inköpet → **📦 Ta emot** (eller chippet
-"📦 Ta emot" på inköpet i Inköp). Skriv platsen en gång, tryck + och − per låda,
-lägg till reservdelsrader och påsar. **Granska** visar väntat mot räknat och kostnad
-per exemplar. **Bekräfta mottagning** skapar allt i en transaktion.
+**Så går det till:** Partier → partiet → **Ta emot partiet** (eller chippet
+"📦 Ta emot" på inköpet i Inköp). Skriv platsen en gång, tryck +, +5 och − per sort,
+lägg till reservdelsrader och påsar. **Klar** skapar allt i en transaktion.
+**Granska kostnad och lådor först** visar väntat mot räknat och kostnad per exemplar.
 
-Tre separata knappar: **Bekräfta mottagning** (kan göras flera gånger, "Ta emot mer"),
-**Allt levererat** (inget mer väntas) och **Slutför kostnadsfördelning** (stänger partiet,
-kostnaden är inte längre preliminär).
+Mottagningen kan göras flera gånger (**Ta emot resten** eller **Ta emot fler**). Under
+**Ekonomi** finns **Allt är levererat** (inget mer väntas) och **Slutför kostnadsfördelningen**
+(stänger partiet, kostnaden är inte längre preliminär).
 
 ### Det här kan du hoppa över
 
@@ -304,6 +302,33 @@ Time Travel (se ovan) fungerar också.
 - Intäktsfördelning FIFO för delar och paketförslag kommer i etapp 2.
 - Ingen separat produkttabell; artikel är namnet (normaliserat).
 
+## Partier: lista och egna sidor
+
+Listan är grupperad efter vad som ska göras härnäst, med antalet figurer som återstår:
+
+| Grupp | `stage` | När |
+| --- | --- | --- |
+| Att ta emot | `ta_emot` | inget mottaget, eller färre än väntat och leveransen inte avslutad |
+| Att fota | `fota` | figurer mottagna i grupp saknar bildgrupp |
+| Att lägga ut | `lagg_ut` | allt fotat, men något är inte godkänt, exporterat eller utlagt |
+| Säljs | `salj` | det finns figurer kvar i lagret |
+| Klara | `klart` | inget kvar |
+
+Steget räknas alltid fram ur exemplaren av `batchProgress` i `worker/src/inventory-receive.js`
+och följer med både `batches` och `batch` som `progress`. Inget steg sparas. Partier utan väntat
+antal räknas som mottagna när något kommit. Äldre exemplar utan grupp räknas inte i foto och
+utlagt ("Räknas inte för äldre partier").
+
+Ett tryck öppnar partiets egen sida med de fyra stegen och en knapp för nästa steg. Därifrån nås
+**Innehåll** (sorter, lådor, alla exemplar, Identifiera, Rätta bort), **Ekonomi** (betalat,
+per figur, sålt, kvar att tjäna in, kostnadsfördelningen) och **Ta emot fler**. Varje sida är
+en post i historiken, så länken överst och telefonens bakåtsvep går samma väg. Koden ligger i
+`public/partier.js`.
+
+**Fel antal.** Räknade du in fler än du köpte frågar partiet: **Ja, 22 stämmer** ändrar det väntade
+antalet, **Räkna om** tar bort det som inte finns (bara figurer som varken är sålda eller utlagda,
+helst utan bild) och fördelar om kostnaden.
+
 ## En låda i taget: guide för första riktiga lådan
 
 Lådor märks med bokstav för kolumn (vänster till höger) och siffra för rad (uppifrån):
@@ -311,31 +336,34 @@ A1 överst till vänster, A2 under, B1 till höger. Du kan märka lösa lådor i
 finns. Ingen lagerkonfiguration, ingen kapacitet: du avgör själv när en låda är full.
 
 **Innan paketet kommer.** Registrera inköpet (Väntat antal är valfritt, lämna tomt om du
-inte vet). Partiet visar *Väntar på mottagning*, pris, frakt, avgifter och totalen. Inga
-knappar för leverans, kostnadsfördelning, förlust eller foto syns förrän något tagits emot.
+inte vet). Partiet ligger under *Att ta emot*. Pris, frakt och avgifter finns under Ekonomi.
+Knappar för leverans, kostnadsfördelning, förlust och foto syns först när något tagits emot.
 Att öppna och stänga mottagningen utan att trycka något sparar ingenting.
 
 **Packa upp (mobilen).**
 
-1. Partier → inköpet. Är det inte mottaget öppnas mottagningen direkt. Appen föreslår första lediga låda
-   (A1 i tomt lager; är A1 och A3 upptagna blir det A2). **Byt plats** för nästa kolumn
+1. Partier → inköpet → **Ta emot partiet**. Appen föreslår första lediga låda
+   (A1 i tomt lager; är A1 och A3 upptagna blir det A2). **Byt låda** för nästa kolumn
    eller egen kod. Lådor med innehåll, reserverade varor, påsar eller andras utkast föreslås
    aldrig; väljer du en sådan ändå visar appen innehållet och frågar om påfyllning. Inget
    flyttas. A01 och A1 räknas som samma låda och appen varnar för dubbelbeteckning.
 2. Skriv antalet **hästar, föl, ryttare och övrigt**. Mer behövs inte. Övrigt får ingen kategori
    och ryttare blir oidentifierade. Namn på ryttare, premium och fler sorter ligger hopfällt och
    kan lika gärna fyllas i när du fotar, se [Kategorier och ryttare](#kategorier-och-ryttare).
-3. Är lådan full: **Lådan är full, nästa låda: A2** sparar raden och börjar om på noll. Tidigare
+3. Är lådan full: **Lådan är full, ta nästa: A2** sparar raden och börjar om på noll. Tidigare
    lådor ligger i listan med **Redigera**.
-   Annars: **✓ Klar – lägg in i lagret**. Stämmer antalet med det väntade bokas allt direkt och
-   leveransen markeras som klar. Saknas väntat antal bokas allt direkt, men leveransen står öppen.
-   Granskningen (punkt 6) visas bara när något behöver ditt beslut: annat antal än väntat, upptagen
-   låda, stall och fordon, exemplar från annonser eller en nyare version på en annan enhet.
+   Annars: **Klar, lägg in 22 figurer**. Allt bokas direkt och en klarsida säger vilken låda som
+   ska märkas. Stämmer antalet, eller är det fler än väntat, markeras leveransen som klar. Är det
+   färre kommer en fråga: **Resten kommer senare** (partiet ligger kvar under Att ta emot) eller
+   **Det var allt, resten finns inte**. Kasserade och utred räknas med i antalet.
+   Saknas väntat antal bokas allt direkt, men leveransen står öppen.
+   Granskningen (punkt 6) visas bara när något annat behöver ditt beslut: upptagen låda, stall och
+   fordon, exemplar från annonser eller en nyare version på en annan enhet.
 4. Stall, fordon, reservdelar, oräknad påse, utred och kassation ligger hopfällt längst ned. Det sista räknas
    inte som fotoexemplar.
-5. **Pausa** när du blir avbruten. Allt sparas (rader, aktiv låda, mottagnings-ID). Partiet
-   visar *Påbörjad mottagning: A1 (15), A2 (12)* på alla enheter; tryck **Fortsätt ta emot
-   och sortera**. Står det "bara sparat i telefonen" skickas utkastet när nätet finns.
+5. Gå **tillbaka** när du blir avbruten. Allt sparas (rader, aktiv låda, mottagnings-ID). Partiet
+   visar *Påbörjad mottagning: A1 (15), A2 (12)* på alla enheter; tryck **Fortsätt ta emot**.
+   Står det "bara sparat i telefonen" skickas utkastet när nätet finns.
 6. **Granska kostnad och lådor först** visar antal per låda, summa per grupp, övrigt och kostnaden för
    hela köpet, t.ex. 1 801 kr på 35 exemplar: 25 × 51,46 kr och 10 × 51,45 kr.
    Kostnaden fördelas en gång per inköp, aldrig per låda.
