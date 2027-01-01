@@ -6,18 +6,40 @@ name: Deploya bildanalysen
 on:
   push:
     branches: [master]
+    # Allt tjänsten importerar ska finnas här (test/deploy-paths.test.js kontrollerar det).
     paths:
       - worker-bild/**
+      - lib/cardstate.js
+      - lib/db.js
+      - lib/decision.js
+      - lib/economics.js
+      - lib/external/assess.js
+      - lib/external/contract.js
+      - lib/geminiprompt.js
+      - lib/lotcount.js
+      - lib/lotgemini.js
+      - lib/lots.js
+      - lib/lotscout.js
       - lib/lotvalue.js
       - lib/lotvision.js
-      - lib/cardstate.js
+      - lib/marketdata.js
+      - lib/niches.js
       - lib/notifyrules.js
-      - lib/external/contract.js
-      - lib/partmatch.js
       - lib/partcrop.js
+      - lib/partmatch.js
+      - lib/products.js
+      - lib/seller.js
+      - lib/series.js
+      - lib/storage.js
+      - lib/tradera.js
+      - lib/usage.js
       - public/lotcalc.js
       - worker/src/analysis.js
+      - worker/src/gemini.js
       - worker/src/limits.js
+      - worker/src/monitor.js
+      - worker/src/soldat.js
+      - package-lock.json
       - .github/workflows/deploy-bild.yml
   workflow_dispatch:
 
