@@ -1,9 +1,9 @@
 // Inköparen söker nya Schleich-partier och skickar endast Scout-notiser.
 import { DurableObject } from "cloudflare:workers";
 import { searchAdvanced } from "../../lib/tradera.js";
-import { scoutAlert } from "../../lib/lotscout.js";
 import { addUsage } from "./monitor.js";
 import { kickAnalyzer } from "./analysis.js";
+import { CEILING, ceilingOf, isLive, noticesStatus, openNotices, runNotices } from "./notices.js";
 import { openState, packState, scoutEnabled, scoutPoll } from "./scout.js";
 import { SCOUT_DAILY_MAX } from "./limits.js";
 import { chatFromUpdates, pageOrder, pickOrderBy, searchBody, telegramMessage } from "./watch.js";
@@ -113,7 +113,7 @@ export class Watcher extends DurableObject {
 
     const initialized = Boolean(await s.get("initialized"));
     const enabled = scoutEnabled(this.env);
-    const alerts = [];
+    const fresh = [];
     const previous = new Set(seen);
     for (const item of items) {
       const id = String(item.id ?? item.Id);
@@ -121,13 +121,24 @@ export class Watcher extends DurableObject {
       seen.add(id);
       if (!initialized) continue;
       stats.items++;
-      if (!enabled) continue;
-      const alert = scoutAlert(item, this.env.SCOUT_MAX_SEK ?? 500);
-      if (alert) alerts.push(alert);
+      if (enabled) fresh.push(item);
     }
-    stats.candidates += alerts.length;
-    // Spara ID före utskick så samma annons inte skickas igen efter omstart.
-    await s.put({ initialized: true, seen: [...seen].slice(-SEEN_MAX), stats, last_error: null });
+    // Ett fel i notisreglerna får aldrig stoppa insamlingen.
+    const notices = openNotices(await s.get("notices"));
+    let run = { messages: [], changed: false, candidates: 0 };
+    let noticeError = null;
+    try {
+      // Taket 0 kr stoppar utskicken. Provläget räknar då med standardtaket.
+      if (enabled && initialized) run = runNotices(notices, fresh, { ceiling: ceilingOf(this.env) || CEILING, appUrl: this.env.APP_URL });
+    } catch (err) {
+      noticeError = String(err?.message ?? err).slice(0, 200);
+      this.count("fel_notis");
+    }
+    stats.candidates += run.candidates;
+    stats.notice_error = noticeError;
+    // Spara ID och notisläget före utskick så samma annons inte skickas igen efter omstart.
+    await s.put({ initialized: true, seen: [...seen].slice(-SEEN_MAX), stats, last_error: null, ...(run.changed ? { notices } : {}) });
+    const alerts = isLive(this.env) ? run.messages : [];
     for (const alert of alerts) {
       const via = await this.notify({ ...alert, topic: this.env.NTFY_TOPIC });
       if (via) {
@@ -237,9 +248,9 @@ export class Watcher extends DurableObject {
 
   async status() {
     const s = this.ctx.storage;
-    const [stats, lastError, orderBy, paused, alarm, notifyError, tgChat, tgError, scoutState] = await Promise.all([
+    const [stats, lastError, orderBy, paused, alarm, notifyError, tgChat, tgError, scoutState, notices] = await Promise.all([
       s.get("stats"), s.get("last_error"), s.get("order_by"), s.get("paused"), s.getAlarm(), s.get("notify_error"),
-      s.get("telegram_chat"), s.get("telegram_error"), s.get("scout_state"),
+      s.get("telegram_chat"), s.get("telegram_error"), s.get("scout_state"), s.get("notices"),
     ]);
     return {
       // Medan en sökning pågår finns ingen timer; då avgör den senaste sökningen.
@@ -247,7 +258,8 @@ export class Watcher extends DurableObject {
       paused: Boolean(paused),
       next_poll: alarm ? new Date(alarm).toISOString() : null,
       scout_enabled: scoutEnabled(this.env),
-      scout_max_sek: Number(this.env.SCOUT_MAX_SEK ?? 500),
+      scout_max_sek: ceilingOf(this.env),
+      notices: noticesStatus(this.env, notices),
       order_by: orderBy ?? "(inte vald än)",
       stats: stats ?? null,
       last_error: lastError ?? null,
