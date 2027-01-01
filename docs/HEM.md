@@ -32,12 +32,14 @@ Allt annat som tidigare låg på startsidan har flyttats (se nedan).
 | 1 | Ordrarna kan vara inaktuella (senaste lyckade hämtning) | `tradera_status` → `sync.synced_at` äldre än 36 h | Drift |
 | 2 | Avpublicera annonser, risk för dubbelförsäljning | lager `dashboard.risk` | Lager → Uppgifter |
 | 3 | Packa ordrar | `dashboard.to_pack`. Ordrar som är markerade som skickade på Tradera stängs av sig själva (`closeShipped`) | Lager → Order |
-| 4 | Koppla försäljningar till lagret | `dashboard.unmatched` (öppna utredningsuppgifter för Tradera-order och Vinted-försäljningar) | Lager → Uppgifter |
-| 5 | Granska annonser | `/api/home` listings.ready | Annonser → Granska |
-| 6 | Exportera godkända annonser (Tradera-export) | listings.approved | Annonser → Klara |
-| 7 | Skicka annonser till AI | telefonens bildgrupper utan "skicka" | Annonser → Skicka |
-| 8 | Fotografera lådor | lager `photo_boxes` | Lager → Foto |
-| 9 | Gå igenom stall/fordon | `dashboard.large_waiting` | Lager → Stall |
+| 4 | Koppla Tradera-försäljningar till lagret | `dashboard.unmatched` (öppna utredningsuppgifter för Tradera-order) | Lager → Uppgifter |
+| 5 | Fotografera lådor | lager `photo_boxes` | Lager → Foto |
+| 6 | Lägg ut utgångna annonser igen | `dashboard.expired` | Lager, filtret Utgångna på Tradera |
+| 7 | Granska annonser | `/api/home` listings.ready | Annonser → Granska |
+| 8 | Exportera godkända annonser (Tradera-export) | listings.approved | Annonser → Klara |
+| 9 | Skicka annonser till AI | telefonens bildgrupper utan "skicka" | Annonser → Skicka |
+
+Det som inte brådskar visas inte på Hem: Vinted-paket att reda ut ligger i Lager → Uppgifter, stall och fordon i Lager → Stall.
 
 Samma arbete räknas bara en gång. Lådan i Fortsätt räknas inte i fotokön, och utkastet i Fortsätt räknas inte i Skicka.
 

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { fakeD1 } from "./helpers/fake-d1.js";
 import { inventory } from "../worker/src/inventory.js";
 import { APP_ADS_OPS } from "../worker/src/inventory-ads.js";
-import { closeShipped, syncTraderaSales } from "../worker/src/inventory-sync.js";
+import { closeShipped, syncTraderaListings, syncTraderaSales } from "../worker/src/inventory-sync.js";
 import { own } from "../worker/src/own.js";
 
 const NOW = "2026-12-19T12:00:00.000Z";
@@ -53,12 +53,43 @@ test("Skickad på Tradera stänger lagerordern, men bara när alla annonser i de
   await syncTraderaSales(db, NOW);
   assert.deepEqual(await closeShipped(db, ["7001"], NOW), { closed: 0 }, "halva ordern räcker inte");
   const brief = () => inv(db, { op: "dashboard", brief: true });
-  assert.deepEqual({ ...(await brief()) }, { risk: 1, to_pack: 1, unmatched: 0, large_waiting: 0 });
+  assert.deepEqual({ ...(await brief()) }, { risk: 1, to_pack: 1, unmatched: 0, expired: 0 });
   assert.deepEqual(await own(db, { op: "shipped", item_ids: ["7001", "7002", "1"] }, NOW), { closed: 1 });
   assert.equal((await brief()).to_pack, 0);
   const items = db.sqlite.prepare("SELECT status FROM inventory_items WHERE id IN ('S00001', 'S00002')").all().map((i) => i.status);
   assert.deepEqual(items, ["skickad", "skickad"]);
   assert.deepEqual(await closeShipped(db, ["7001", "7002"], NOW), { closed: 0 }, "samma svar igen ändrar inget");
+});
+
+test("Utgångna annonser: avslutas i lagret, väcks igen och omlagda kopplas till rätt exemplar", async () => {
+  const db = await seed();
+  const x = (sql, ...a) => db.sqlite.prepare(sql).run(...a);
+  x("UPDATE inventory_items SET status = 'i_lager' WHERE id = 'S00003'");
+  x("INSERT INTO sellers (id, alias, own) VALUES ('9', 'jag', 1)");
+  const ad = (id, title, status, end, seller = "9") => x("INSERT INTO listings (id, seller_id, title, status, price, end_at, start_at) VALUES (?1, ?2, ?3, ?4, 55, ?5, '2026-12-19T01:00:00')", id, seller, title, status, end);
+  ad("7001", "Schleich häst", "Osåld", "2026-12-18T10:00:00");
+  ad("7002", "Schleich föl", "Osåld", "2026-12-18T10:00:00");
+  ad("7003", "Schleich ko", "Aktiv", "2027-01-18T10:00:00");
+  sale(db, 901, "7002", 50); // såld trots allt: rörs inte
+  assert.deepEqual(await syncTraderaListings(db, NOW), { expired: 1, revived: 0, relisted: 0 });
+  const ids = async () => (await inv(db, { op: "items", filter: "utgangna" })).items.map((i) => i.id);
+  assert.deepEqual(await ids(), ["S00001"]);
+  assert.equal((await inv(db, { op: "dashboard", brief: true })).expired, 1);
+  // Samma annons aktiv igen.
+  x("UPDATE listings SET status = 'Aktiv', end_at = '2027-02-01T10:00:00' WHERE id = '7001'");
+  assert.equal((await syncTraderaListings(db, NOW)).revived, 1);
+  assert.deepEqual(await ids(), []);
+  // Utgången och omlagd med nytt id. Andras annonser och fotade lager-ID kopplas aldrig så.
+  x("UPDATE listings SET status = 'Osåld', end_at = '2026-12-18T10:00:00' WHERE id = '7001'");
+  ad("8000", "Schleich häst", "Aktiv", "2027-02-01T10:00:00", "77");
+  assert.deepEqual(await syncTraderaListings(db, NOW), { expired: 1, revived: 0, relisted: 0 });
+  ad("8001", "Schleich  Häst", "Aktiv", "2027-02-01T10:00:00");
+  ad("8002", "Schleich häst", "Aktiv", "2027-02-01T10:00:00");
+  assert.equal((await syncTraderaListings(db, NOW)).relisted, 1, "ett exemplar får en annons");
+  assert.deepEqual(await ids(), []);
+  const own1 = db.sqlite.prepare("SELECT li.item_id, l.price_ore FROM inv_listings l JOIN inv_listing_items li ON li.listing_id = l.id WHERE l.external_id = '8001'").get();
+  assert.deepEqual({ ...own1 }, { item_id: "S00001", price_ore: 5500 });
+  assert.equal((await syncTraderaListings(db, NOW)).relisted, 0);
 });
 
 test("Exemplar som saknas: en utredningsuppgift med förklaring, bara en gång", async () => {

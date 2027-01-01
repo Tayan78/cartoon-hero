@@ -10,7 +10,7 @@
 //   utredningsuppgift med förklaring, en gång per order. Inget skrivs över.
 // - Bara försäljningar från 30 dagar före lagrets start räknas (äldre är historik).
 // - Köparens uppgifter finns inte i own_sales och läses aldrig.
-import { Blocked, enabled, orderStatus, sale } from "./inventory.js";
+import { Blocked, EXPIRED_ITEM, enabled, link, orderStatus, sale } from "./inventory.js";
 import { matchVintedSale } from "../../public/vinted-ref.js";
 
 const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
@@ -73,6 +73,56 @@ export async function syncTraderaSales(db, now = new Date().toISOString()) {
     }
   }
   return { created, blocked, remaining: Math.max(0, orders.size - MAX_ORDERS), ...(errors.length ? { errors: errors.slice(0, 5) } : {}) };
+}
+
+// Tradera-annonser löper ut av sig själva. Lagret följer med:
+// - osåld och avslutad på Tradera → annonsen blir avslutad i lagret, och exemplaret hamnar i
+//   filtret "Utgångna på Tradera"
+// - samma annons aktiv igen → aktiv i lagret
+// - omlagd med nytt annons-ID och exakt samma rubrik → kopplas till exemplaret som väntade
+// Underlaget är dina egna annonser i listings, som hämtas varje natt. Inget ändras på Tradera.
+export async function syncTraderaListings(db, now = new Date().toISOString()) {
+  if (!(await enabled(db))) return { skipped: "lagret är inte aktiverat" };
+  const expired = await all(
+    db,
+    `UPDATE inv_listings SET status = 'avslutad', checked_at = ?1, updated_at = ?1
+      WHERE channel = 'tradera' AND status = 'aktiv'
+        AND external_id IN (SELECT id FROM listings WHERE status = 'Osåld' AND end_at < ?1)
+        AND NOT EXISTS (SELECT 1 FROM own_sales s WHERE s.item_id = inv_listings.external_id)
+      RETURNING id`,
+    now,
+  );
+  const revived = await all(
+    db,
+    `UPDATE inv_listings SET status = 'aktiv', checked_at = ?1, updated_at = ?1
+      WHERE channel = 'tradera' AND status = 'avslutad'
+        AND external_id IN (SELECT id FROM listings WHERE status = 'Aktiv' AND end_at > ?1)
+      RETURNING id`,
+    now,
+  );
+  const fresh = await all(
+    db,
+    `SELECT l.id, l.title, l.price, l.url, l.start_at FROM listings l JOIN sellers s ON s.id = l.seller_id AND s.own = 1
+      WHERE l.status = 'Aktiv' AND l.end_at > ?1
+        AND NOT EXISTS (SELECT 1 FROM inv_listings x WHERE x.channel = 'tradera' AND x.external_id = l.id)
+        -- Fotad med lager-ID: annonsen hör till just det exemplaret och kopplas av importen.
+        AND NOT EXISTS (SELECT 1 FROM ads a WHERE lower(a.title) = lower(l.title) AND json_extract(a.settings, '$.inv_item') IS NOT NULL)
+      ORDER BY l.start_at, l.id`,
+    now,
+  );
+  let relisted = 0;
+  if (fresh.length) {
+    const waiting = await all(db, `SELECT i.id, l.title FROM inventory_items i JOIN inv_listing_items li ON li.item_id = i.id JOIN inv_listings l ON l.id = li.listing_id AND l.channel = 'tradera' AND l.status = 'avslutad' WHERE ${EXPIRED_ITEM} AND (SELECT COUNT(*) FROM inv_listing_items x WHERE x.listing_id = l.id) = 1 ORDER BY i.seq`);
+    const used = new Set();
+    for (const f of fresh) {
+      const hit = waiting.find((w) => !used.has(w.id) && norm(w.title) === norm(f.title));
+      if (!hit) continue;
+      used.add(hit.id);
+      await link(db, { channel: "tradera", external_id: f.id, title: f.title, price_ore: f.price != null ? Math.round(Number(f.price) * 100) : null, url: f.url, item_ids: [hit.id] }, now);
+      relisted += 1;
+    }
+  }
+  return { expired: expired.length, revived: revived.length, relisted };
 }
 
 // Tradera vet vilka köp du har markerat som skickade. En lagerorder stängs när alla dess

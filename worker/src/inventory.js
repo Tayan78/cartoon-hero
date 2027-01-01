@@ -202,7 +202,12 @@ const ITEM_SQL = `SELECT i.*, p.batch_code,
   (SELECT group_concat(l.channel, ',') FROM inv_listing_items li JOIN inv_listings l ON l.id = li.listing_id WHERE li.item_id = i.id AND l.status IN ('aktiv', 'spärrad')) AS channels
   FROM inventory_items i LEFT JOIN purchases p ON p.id = i.purchase_id`;
 
+// Löpt ut osåld på Tradera och inte utlagd där igen (en Vinted-annons räknas inte).
+const ON_TRADERA = "SELECT 1 FROM inv_listing_items xi JOIN inv_listings xl ON xl.id = xi.listing_id WHERE xi.item_id = i.id AND xl.channel = 'tradera' AND xl.status";
+export const EXPIRED_ITEM = `i.status = 'i_lager' AND EXISTS (${ON_TRADERA} = 'avslutad') AND NOT EXISTS (${ON_TRADERA} IN ('aktiv', 'spärrad', 'såld')) AND NOT EXISTS (SELECT 1 FROM inv_reservations xr WHERE xr.item_id = i.id AND xr.released_at IS NULL)`;
+
 const FILTERS = {
+  utgangna: EXPIRED_ITEM,
   saknar_plats: "i.location IS NULL AND i.status = 'i_lager'",
   opublicerat: "i.status = 'i_lager' AND reserved_order IS NULL AND active_listings = 0",
   reserverat: "reserved_order IS NOT NULL",
@@ -761,8 +766,8 @@ async function batches(db) {
 const TODO = {
   risk: "SELECT COUNT(*) FROM inv_tasks WHERE kind = 'avpublicera' AND status = 'öppen'",
   to_pack: "SELECT COUNT(*) FROM inv_orders WHERE status IN ('reserverad', 'packad')",
-  unmatched: "SELECT COUNT(*) FROM inv_tasks WHERE kind = 'utred' AND status = 'öppen' AND (note LIKE 'Tradera-order %' OR note LIKE 'Vinted-försäljning %')",
-  large_waiting: "SELECT COUNT(*) FROM inventory_items WHERE status = 'i_lager' AND check_status IN ('ej_kontrollerat', 'saknar_delar')",
+  unmatched: "SELECT COUNT(*) FROM inv_tasks WHERE kind = 'utred' AND status = 'öppen' AND note LIKE 'Tradera-order %'",
+  expired: `SELECT COUNT(*) FROM inventory_items i WHERE ${EXPIRED_ITEM}`,
 };
 const todo = (db) => one(db, `SELECT ${Object.entries(TODO).map(([k, sql]) => `(${sql}) AS ${k}`).join(", ")}`);
 

@@ -133,6 +133,16 @@ köparen). Direkt efter importen körs `syncVintedSales`:
 - Ingen träff: hoppas över (oftast något som inte ligger i lagret, t.ex. Lego).
 - Samma försäljning blir aldrig två order, och fel stoppar aldrig importen.
 
+### Skickade ordrar och utgångna annonser
+
+Körs efter varje hämtning av dina ordrar, varje natt och när Hem frågar Tradera:
+
+- **Skickat på Tradera** stänger lagerordern (`closeShipped`), när alla annonser i ordern är skickade där.
+- **Utgången osåld** blir `avslutad` i lagret (`syncTraderaListings`). Exemplaret visas i Lager-filtret **Utgångna på Tradera** och räknas på Hem. En aktiv Vinted-annons påverkar inte det.
+- **Omlagd** med samma rubrik kopplas till ett exemplar som väntade, ett exemplar per annons. Har annonsen fotats med lager-ID kopplas den av importen i stället. Är rubriken ändrad kopplar du för hand.
+
+Underlaget är dina egna annonser i `listings`. Appen lägger aldrig ut eller ändrar något på Tradera här.
+
 ## Etapp 3: foto från kameran
 
 Öppna ett exemplar under Lager och tryck **📷 Ta foto** (eller **Ta nytt foto**).

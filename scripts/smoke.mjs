@@ -790,9 +790,8 @@ if (process.env.SHOT_LG2) await page.screenshot({ path: process.env.SHOT_LG2, fu
 await page.dblclick('[data-rc="confirm"]');
 await waitText("#l-status", /5 exemplar/, "stallpartiet bokas inte");
 await waitText("#l-batch", /1 stall\/fordon utan fastställd fördelning/, "partiet visar inte preliminär fördelning");
-await page.click('[data-tab="home"]');
-await page.waitForTimeout(400);
-await homeTask(page, "lager:large");
+// Stall och fordon brådskar inte: de finns i Lager, inte på Hem.
+await page.click('#l-tabs [data-panel="large"]');
 await waitText("#lg-counts", /1 ej kontrollerade/, "arbetskön visar inte stallet");
 await page.click("#lg-list [data-lopen]");
 await page.fill("#lg-miss-name", "Tak");

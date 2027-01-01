@@ -233,6 +233,7 @@ async function loadItems() {
   state.items = r.items ?? [];
   shown = PAGE;
   $("l-count").textContent = `${state.items.length} exemplar${state.items.length >= 300 ? " (de första 300)" : ""}`;
+  $("l-relist").hidden = $("l-filter").value !== "utgangna" || !state.items.length;
   renderItems();
 }
 
