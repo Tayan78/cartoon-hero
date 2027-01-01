@@ -1,7 +1,7 @@
 // Ta emot och sortera ett inköp, en låda i taget, byggt för iPhone i korta pass.
 //
-// Du fyller en aktiv låda (A1, A2 …) med hästar, föl, ryttare med smeknamn och övrigt. "Klar med lådan"
-// sparar raden och nästa låda börjar på noll. Allt sparas direkt i telefonen och, en stund
+// Du skriver antalet hästar, föl, ryttare och övrigt i en låda (A1, A2 …) och trycker Klar. Allt
+// annat är frivilligt och ligger hopfällt. "Nästa låda" sparar raden och börjar om på noll. Allt sparas direkt i telefonen och, en stund
 // senare, som utkast på servern. Utkastet påverkar varken saldo eller resultat.
 // Mottagnings-ID:t skapas en gång per utkast, så en bekräftelse som skickas igen
 // (dubbeltryck, nätet bröts efter svaret) ger samma mottagning. En äldre version från en
@@ -177,6 +177,7 @@ export async function openReceive(deps, purchaseId) {
   undo = [];
   conflict = null;
   picking = false;
+  opened = {};
   checked = null;
   d.status("Hämtar inköpet…");
   try {
@@ -303,7 +304,7 @@ function render() {
   const rows = effectiveRows(draft);
   const next = suggestAfter();
   box.innerHTML = `<div class="home-card rc" id="rc">
-    <div class="hc-head"><b>${esc(p.title ?? "Inköp")} · ${kr(p.cost_ore)}</b><button type="button" class="link" data-rc="close">Stäng</button></div>
+    <div class="hc-head"><b>${esc(p.title ?? "Inköp")} · ${kr(p.cost_ore)}</b>${hasContent() ? `<button type="button" class="link" data-rc="pause">Pausa</button>` : `<button type="button" class="link" data-rc="close">Stäng</button>`}</div>
     ${p.item_count ? `<p class="small muted">Väntat ${esc(p.item_count)} st${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">annonsen</a>` : ""}</p>` : ""}
     <p id="rc-save" class="rc-save ${saveState.kind}">${esc(saveState.text)}</p>
     ${
@@ -314,21 +315,27 @@ function render() {
     }
     <div class="rc-active"><span class="small muted">Aktiv låda</span> <b id="rc-box" class="rc-boxcode">${esc(a.box || "–")}</b>${a.fill ? ` <span class="pill wait">påfyllning</span>` : ""} <button type="button" class="link" data-rc="pick">Byt plats</button></div>
     ${picking ? pickBlock() : ""}
-    <div class="rc-groups">${groupBlocks(a)}</div>
+    <div class="rc-groups">${SIMPLE.map((k) => simpleRow(a, k)).join("")}</div>
     <p class="rc-inbox">I ${esc(a.box || "lådan")}: <b id="rc-inbox">${rowTotal(a)}</b>${reusedIn(a.id) ? ` <span class="muted small">varav ${reusedIn(a.id)} från annonser</span>` : ""}</p>
-    <button type="button" class="primary big" data-rc="nextbox" id="rc-next">Klar med ${esc(a.box || "lådan")} – fortsätt till ${esc(next)}</button>
-    <div class="l-row"><button type="button" class="secondary" data-rc="pause">Pausa</button><button type="button" class="secondary" data-rc="review">Granska mottagning</button></div>
+    <button type="button" class="primary big" data-rc="done" id="rc-done" ${canFinish() ? "" : "disabled"}>${doneText()}</button>
+    <button type="button" class="secondary big" data-rc="nextbox" id="rc-next">Lådan är full, nästa låda: ${esc(next)}</button>
     ${boxList(rows)}
-    ${largeBlock("stall")}
-    ${largeBlock("fordon")}
-    ${otherBlock()}
     ${(ctx?.reuse ?? []).length ? reuseBlock() : ""}
+    ${fold("detalj", "Namn på ryttare, premium och fler sorter", detailTotal(a), detailBlock(a), detailTotal(a) > 0)}
+    ${fold(
+      "mer",
+      "Stall, fordon, reservdelar och foto",
+      extraTotal(),
+      `${largeBlock("stall")}${largeBlock("fordon")}${otherBlock()}
     <details class="fold"><summary>Översiktsfoto, anteckning och reservdelsbelopp</summary>
       <label class="l-file secondary">📷 ${draft.image ? "Byt översiktsfoto" : "Översiktsfoto (frivilligt)"}<input id="rc-photo" type="file" accept="image/*" capture="environment" hidden></label>
       ${draft.image ? `<img class="rc-thumb" src="${esc(draft.image)}" alt="Översiktsfoto">` : ""}
       <label class="field"><span>Avvikelse mot annonsen eller anteckning</span><input id="rc-note" value="${esc(draft.note)}"></label>
       <label class="field"><span>Belopp du betalat särskilt för reservdelar (kr, dras av före fördelningen)</span><input id="rc-pcost" type="number" inputmode="decimal" min="0" value="${esc(draft.parts_cost)}"></label>
-    </details>
+    </details>`,
+      extraTotal() > 0,
+    )}
+    <button type="button" class="link" data-rc="review">Granska kostnad och lådor först</button>
     <div id="rc-review"></div>
     <div class="rc-bar"><button type="button" class="secondary" data-rc="undo" ${undo.length ? "" : "disabled"}>↶ Ångra</button><span id="rc-sum" class="small">${esc(summaryText())}</span></div>
   </div>`;
@@ -337,29 +344,43 @@ function render() {
 }
 
 // ---------- kategorierna i den aktiva lådan ----------
-// Vilka delar som är utfällda minns telefonen.
-const folds = () => {
-  try {
-    return JSON.parse(localStorage.getItem("lager_receive_folds") || "{}");
-  } catch {
-    return {};
-  }
+// Det frivilliga är hopfällt varje gång du öppnar ett parti, om det inte redan är ifyllt.
+// Det du fäller ut ligger kvar utfällt medan du räknar.
+let opened = {};
+const fold = (id, title, n, body, open = false) => `<details class="fold rc-fold" data-fold="${id}" ${opened[id] ?? open ? "open" : ""}><summary><span>${title}</span><b data-total="${id}">${n || ""}</b></summary>${body}</details>`;
+
+// Det enda som behövs när du packar upp: fyra antal. "Övrigt" är allt annat och får ingen
+// kategori. Ryttare räknas som oidentifierade; namnet kan väljas här eller när du fotar.
+const SIMPLE = ["hast", "fol", "ryttare", "standard"];
+const SIMPLE_TEXT = { hast: ["Hästar"], fol: ["Föl"], ryttare: ["Ryttare"], standard: ["Övrigt", "andra djur, människor och tillbehör"] };
+const countOf = (a, k) => (CATEGORIES[k]?.person ? peopleOf(a, k).find((p) => !p.id)?.n ?? 0 : Number(a.counts[k]) || 0);
+
+const countBox = (k, label, n) => `<div class="rc-count">
+        <button type="button" class="rc-btn" data-dec="${k}" aria-label="En mindre: ${label}">−</button>
+        <input type="number" inputmode="numeric" min="0" class="rc-num" data-num="${k}" value="${n}" aria-label="${label}">
+        <button type="button" class="rc-btn" data-inc="${k}" aria-label="En till: ${label}">+</button>
+      </div>`;
+
+function simpleRow(a, k) {
+  const [label, hint] = SIMPLE_TEXT[k];
+  const named = k === "ryttare" ? sumLines(rowLines(a), (l) => l.category === k && l.person_id) : 0;
+  const note = named ? `och ${named} med namn` : hint;
+  return `<div class="rc-row" data-g="${k}"><div class="rc-label"><b>${label}</b>${note ? `<span class="muted small">${note}</span>` : ""}</div>${countBox(k, label, countOf(a, k))}</div>`;
+}
+
+const starLine = (a, k) => {
+  const n = Number(a.counts[k]) || 0;
+  const star = Number(a.star[k]) || 0;
+  return `<div class="rc-stars">${star ? `<button type="button" class="rc-mini" data-sdec="${k}" aria-label="En mindre premium">−</button><span>⭐ <b>${star}</b> premium av <span data-of="${k}">${n}</span></span><button type="button" class="rc-mini" data-sinc="${k}" aria-label="En till premium">+</button>` : `<button type="button" class="rc-star" data-sinc="${k}">☆ Markera premium</button>`}</div>`;
 };
-const fold = (id, title, n, body, open = false) => `<details class="fold rc-fold" data-fold="${id}" ${folds()[id] ?? open ? "open" : ""}><summary><span>${title}</span><b data-total="${id}">${n || ""}</b></summary>${body}</details>`;
 
 function counter(a, k) {
   const c = CATEGORIES[k] ?? LEGACY[k];
   const n = Number(a.counts[k]) || 0;
-  const star = Number(a.star[k]) || 0;
-  const canStar = CATEGORIES[k] && k !== "tillbehor";
   return `<div class="rc-row${n ? "" : " empty"}" data-g="${k}">
       <div class="rc-label"><b>${c.label}</b>${c.hint ? `<span class="muted small">${c.hint}</span>` : ""}</div>
-      <div class="rc-count">
-        <button type="button" class="rc-btn" data-dec="${k}" aria-label="En mindre: ${c.label}">−</button>
-        <input type="number" inputmode="numeric" min="0" class="rc-num" data-num="${k}" value="${n}" aria-label="${c.label}">
-        <button type="button" class="rc-btn" data-inc="${k}" aria-label="En till: ${c.label}">+</button>
-      </div>
-      ${canStar ? `<div class="rc-stars">${star ? `<button type="button" class="rc-mini" data-sdec="${k}" aria-label="En mindre premium">−</button><span>⭐ <b>${star}</b> premium av <span data-of="${k}">${n}</span></span><button type="button" class="rc-mini" data-sinc="${k}" aria-label="En till premium">+</button>` : `<button type="button" class="rc-star" data-sinc="${k}">☆ Markera premium</button>`}</div>` : ""}
+      ${countBox(k, c.label, n)}
+      ${CATEGORIES[k] && k !== "tillbehor" ? starLine(a, k) : ""}
     </div>`;
 }
 
@@ -377,19 +398,30 @@ function peopleRows(a, cat) {
       <span class="rc-label"><b>${p.id ? esc(p.name) : "Oidentifierad"}</b>${p.n ? `<button type="button" class="rc-star" data-pstar="${esc(key)}" aria-pressed="${p.star > 0}">${p.star ? `⭐ Premium${p.star < p.n ? ` ${p.star} av ${p.n}` : ""}` : "☆ Markera premium"}</button>` : ""}</span>
       <div class="rc-count"><button type="button" class="rc-btn" data-udec="${esc(key)}" aria-label="En mindre" ${p.n ? "" : "disabled"}>−</button><b class="rc-n">${p.n}</b><button type="button" class="rc-btn" data-uinc="${esc(key)}" aria-label="En till">+</button></div></div>`;
   };
-  return `${mine.filter((p) => p.id).map(line).join("")}${line(unknown)}
+  // Ryttare utan namn räknas i huvudraden.
+  return `${mine.filter((p) => p.id).map(line).join("")}${cat === "ryttare" ? "" : line(unknown)}
     <div class="l-row"><button type="button" class="primary big" data-pick="${cat}">＋ ${cat === "ryttare" ? "Lägg till ryttare" : "Välj med smeknamn"}</button>${unknown.n ? `<button type="button" class="secondary" data-identify="${cat}">Identifiera ${unknown.n}</button>` : ""}</div>`;
 }
 
-const foldKeys = { hastar: ["hast", "fol", "bayala_hast", "bayala_fol"], ryttare: ["ryttare"], ovrigt: ["manniska", "djur", "tillbehor"] };
-const foldTotal = (a, id) => sumLines(rowLines(a), (l) => foldKeys[id].includes(l.category));
-function groupBlocks(a) {
-  const old = Object.keys(LEGACY).filter((k) => a.counts[k] > 0);
-  return `${old.length ? `<div class="rc-legacy"><p class="hint">Räknat innan kategorierna fanns. Låt stå, eller flytta över till rätt kategori.</p>${old.map((k) => counter(a, k)).join("")}</div>` : ""}
-    ${fold("hastar", "Hästar och föl", foldTotal(a, "hastar"), foldKeys.hastar.map((k) => counter(a, k)).join(""), true)}
-    ${fold("ryttare", "Ryttare", foldTotal(a, "ryttare"), peopleRows(a, "ryttare"), true)}
-    ${fold("ovrigt", "Övriga människor, djur och tillbehör", foldTotal(a, "ovrigt"), `<div class="rc-sub"><b>Övriga människor</b> <span class="muted small">ridlärare, hästskötare och andra</span></div>${peopleRows(a, "manniska")}${counter(a, "djur")}${counter(a, "tillbehor")}`, foldTotal(a, "ovrigt") > 0)}`;
+// Det frivilliga: namn, premium och finare sorter.
+const DETAIL = ["bayala_hast", "bayala_fol", "djur", "tillbehor"];
+const detailTotal = (a) => sumLines(rowLines(a), (l) => DETAIL.includes(l.category) || l.category === "manniska" || l.person_id || (!l.category && l.grp === "premium"));
+function detailBlock(a) {
+  return `<p class="hint">Frivilligt. Det går lika bra att fylla i när du fotar.</p>
+    ${a.counts.premium > 0 ? `<div class="rc-legacy">${counter(a, "premium")}</div>` : ""}
+    <div class="rc-sub"><b>Ryttare med namn</b></div>${peopleRows(a, "ryttare")}
+    ${["hast", "fol"].map((k) => `<div class="rc-sub"><b>${SIMPLE_TEXT[k][0]}</b>${starLine(a, k)}</div>`).join("")}
+    ${DETAIL.map((k) => counter(a, k)).join("")}
+    <div class="rc-sub"><b>Övriga människor</b> <span class="muted small">ridlärare, hästskötare och andra</span></div>${peopleRows(a, "manniska")}`;
 }
+
+const extraTotal = () => (draft.large?.length ?? 0) + partsQty() + OTHER.reduce((n, g) => n + (Number(draft.other[g.key]) || 0), 0);
+const hasContent = () => totals().items + extraTotal() + draft.parts.length > 0;
+const canFinish = () => totals().items + extraTotal() > 0;
+const doneText = () => {
+  const n = totals().items + (draft.large?.length ?? 0);
+  return n ? `✓ Klar – lägg in ${n} i lagret` : "✓ Klar – lägg in i lagret";
+};
 
 // En figur till eller färre av en modell. ⭐ följer raden: nya ryttare får den från början.
 function stepPerson(x, key, by, name) {
@@ -538,9 +570,14 @@ function renderBar() {
   const i = $("rc-inbox");
   if (i) i.textContent = String(rowTotal(draft.active));
   // Siffror som skrivs in uppdaterar resten utan att ritas om, så att fältet behåller fokus.
-  for (const id of Object.keys(foldKeys)) {
+  for (const [id, n] of [["detalj", detailTotal(draft.active)], ["mer", extraTotal()]]) {
     const el = document.querySelector(`[data-total="${id}"]`);
-    if (el) el.textContent = foldTotal(draft.active, id) || "";
+    if (el) el.textContent = n || "";
+  }
+  const done = $("rc-done");
+  if (done) {
+    done.textContent = doneText();
+    done.disabled = !canFinish();
   }
   for (const [k, n] of Object.entries(draft.active.counts)) {
     document.querySelector(`.rc-row[data-g="${k}"]`)?.classList.toggle("empty", !n);
@@ -557,11 +594,7 @@ function wire() {
   box.addEventListener("change", onChange);
   box.addEventListener("input", onInput);
   for (const el of box.querySelectorAll("[data-fold]"))
-    el.addEventListener("toggle", () => {
-      try {
-        localStorage.setItem("lager_receive_folds", JSON.stringify({ ...folds(), [el.dataset.fold]: el.open }));
-      } catch {}
-    });
+    el.addEventListener("toggle", () => (opened[el.dataset.fold] = el.open));
 }
 
 // Sparar den aktiva lådan som rad (tomma rader sparas inte).
@@ -608,6 +641,11 @@ function chooseBox(code, col = null) {
 
 // ⭐ kan aldrig vara fler än antalet.
 function setCount(row, k, n) {
+  if (CATEGORIES[k]?.person) {
+    const by = Math.min(999, Math.max(0, n)) - countOf(row, k);
+    for (let i = 0; i < Math.abs(by); i++) stepPerson({ active: row }, `${k}|`, Math.sign(by));
+    return;
+  }
   row.counts[k] = Math.max(0, n);
   row.star[k] = Math.min(Number(row.star[k]) || 0, row.counts[k]);
 }
@@ -616,8 +654,8 @@ function onClick(e) {
   const t = e.target.closest("button");
   if (!t) return;
   const ds = t.dataset;
-  if (ds.inc) return change((x) => (x.active.counts[ds.inc] = (Number(x.active.counts[ds.inc]) || 0) + 1));
-  if (ds.dec) return change((x) => setCount(x.active, ds.dec, (Number(x.active.counts[ds.dec]) || 0) - 1));
+  if (ds.inc) return change((x) => setCount(x.active, ds.inc, countOf(x.active, ds.inc) + 1));
+  if (ds.dec) return change((x) => setCount(x.active, ds.dec, countOf(x.active, ds.dec) - 1));
   if (ds.sinc) return change((x) => (x.active.star[ds.sinc] = Math.min(Number(x.active.counts[ds.sinc]) || 0, (Number(x.active.star[ds.sinc]) || 0) + 1)));
   if (ds.sdec) return change((x) => (x.active.star[ds.sdec] = Math.max(0, (Number(x.active.star[ds.sdec]) || 0) - 1)));
   if (ds.uinc) return change((x) => stepPerson(x, ds.uinc, 1));
@@ -699,6 +737,8 @@ function onClick(e) {
       writeLocal(draft);
       scheduleSave(0);
       return render();
+    case "done":
+      return finish();
     case "review":
       return review();
     case "confirm":
@@ -781,6 +821,24 @@ export function splitText(totalOre, n, kr) {
   return rest ? `${rest} × ${kr(base + 1)} och ${n - rest} × ${kr(base)}` : `${n} × ${kr(base)}`;
 }
 
+// Klar: bokar direkt när inget behöver ett beslut. Annars visas granskningen med det som
+// behöver redas ut (upptagen låda, annat antal än väntat, stall, exemplar från annonser).
+let finishing = false;
+async function finish() {
+  if (finishing || confirming) return;
+  finishing = true;
+  d.status("Kontrollerar…");
+  try {
+    const r = await review();
+    if (!r?.clear) return d.status("Kontrollera och bekräfta nedan.");
+    // Allt du väntade på har kommit: leveransen är klar.
+    if (r.complete && !draft.delivered) change((x) => (x.delivered = true), { rerender: false });
+    await confirmReceive();
+  } finally {
+    finishing = false;
+  }
+}
+
 // Granskning: antal per låda, summa per grupp, övrigt innehåll och kostnaden för hela köpet.
 async function review() {
   const { esc, kr } = d;
@@ -849,6 +907,10 @@ async function review() {
   </div>`;
   $("rc-delivered").addEventListener("change", (e) => change((x) => (x.delivered = e.target.checked), { rerender: false }));
   $("rc-review").scrollIntoView({ behavior: "smooth", block: "start" });
+  const complete = Boolean(expected) && items + booked === Number(expected);
+  const clear =
+    !conflict && !conflicts.length && !missingNames && !empty && !large.length && !(ctx?.reuse ?? []).length && (!expected || complete) && (!rows.length || Boolean(checked)) && !(checked?.boxes ?? []).some((c) => c.lookalikes?.length);
+  return { clear, complete };
 }
 
 // Antal utan kategori går som förut per grupp, övriga per kategori, ⭐ och modell.

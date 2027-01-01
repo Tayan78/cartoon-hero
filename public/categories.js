@@ -13,8 +13,8 @@ export const CATEGORIES = {
   djur: { label: "Övriga djur", one: "övrigt djur", many: "övriga djur" },
   tillbehor: { label: "Tillbehör", one: "tillbehör", many: "tillbehör", hint: "säljbara sadlar, träns, täcken" },
 };
-// Antal från utkast som påbörjades innan kategorierna fanns. De gissas aldrig om.
-export const LEGACY = { premium: { label: "Premium (utan kategori)", one: "premium", many: "premium" }, standard: { label: "Standard (utan kategori)", one: "standard", many: "standard" } };
+// Antal utan kategori. Standard är "Övrigt" i mottagningen. Premium finns bara i äldre utkast.
+export const LEGACY = { premium: { label: "Premium (utan kategori)", one: "premium", many: "premium" }, standard: { label: "Övrigt (utan kategori)", one: "övrig", many: "övriga" } };
 export const LARGE_CATS = { stall: "Stall och byggnader", fordon: "Fordon" };
 export const COUNTED = Object.keys(CATEGORIES).filter((k) => !CATEGORIES[k].person); // räknas med ett enda antal
 export const PERSONS = Object.keys(CATEGORIES).filter((k) => CATEGORIES[k].person); // räknas per modell

@@ -99,7 +99,7 @@ test("Utkast från tiden före kategorierna öppnas utan att något antal försv
   const up = upgradeDraft(old);
   assert.equal(up.v, 3);
   assert.deepEqual(effectiveRows(up).map(rowTotal), [17, 2]);
-  assert.match(linesText(rowLines(up.rows[0])), /^7 premium, 4 standard, 6 tillbehör$/);
+  assert.match(linesText(rowLines(up.rows[0])), /^7 premium, 4 övriga, 6 tillbehör$/);
   assert.deepEqual(upgradeDraft(up), up, "att öppna igen ändrar inget");
   // Nya kategorier kan räknas i samma låda innan mottagningen bekräftas.
   up.active.people.push(milla(1));

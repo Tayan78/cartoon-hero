@@ -610,7 +610,7 @@ async function loadBatches() {
   if (!r) return;
   $("l-batches").innerHTML =
     r.batches
-      .map((b) => `<button type="button" class="home-card hc-button" data-batch="${b.id}"><div class="hc-head"><b>${esc(b.batch_code ?? "Ej mottaget")}</b><span class="muted small">${b.received}${b.item_count ? ` av ${b.item_count}` : ""} mottagna${b.closed_at ? "" : " · öppet"}</span></div><small class="muted">${esc(b.title ?? "")} · ${esc(b.bought_at ?? "")}</small></button>`)
+      .map((b) => `<button type="button" class="home-card hc-button" data-batch="${b.id}" ${!b.received && !b.closed_at ? "data-new" : ""}><div class="hc-head"><b>${esc(b.batch_code ?? "Ej mottaget")}</b><span class="muted small">${b.received}${b.item_count ? ` av ${b.item_count}` : ""} mottagna${b.closed_at ? "" : " · öppet"}</span></div><small class="muted">${esc(b.title ?? "")} · ${esc(b.bought_at ?? "")}</small>${!b.received && !b.closed_at ? `<span class="secondary rc-cont rc-go">📦 Ta emot</span>` : ""}</button>`)
       .join("") || `<p class="hint">Inga inköp än.</p>`;
 }
 
@@ -1200,7 +1200,10 @@ export function setupLager(deps) {
   });
   $("l-batches").addEventListener("click", (e) => {
     const b = e.target.closest("[data-batch]");
-    if (b) openBatch(Number(b.dataset.batch));
+    if (!b) return;
+    // Ett parti som inte är mottaget öppnas direkt i mottagningen. Stäng visar partiet.
+    const id = Number(b.dataset.batch);
+    return "new" in b.dataset ? startReceive(id) : openBatch(id);
   });
   $("l-batch").addEventListener("click", async (e) => {
     const ds = e.target.dataset;
