@@ -36,6 +36,7 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
 
 - Projekt kopplat till GitHub-repot `Tayan78/cartoon-hero`. **Merge till `master` = ny produktion** (`https://cartoon-hero-theta.vercel.app`). Varje PR får en förhandsversion.
 - `vercel.json`: statiska filer från `public/`, funktioner i `api/*.js` med max 120 s, `/bild/:file` → `api/image`.
+- `api/thumb.js`: miniatyrer av egna annonsbilder (160 eller 400 punkter) till listorna. Listor ska använda `thumbUrl` i `public/thumb.js`, aldrig hela foton: några hundra uppackade foton får en iPhone att stänga appen.
 - Långa jobb körs vidare med `waitUntil` och kedjar sig själva (selfCall med `x-script-secret`).
 
 | Endpoint | Gör |

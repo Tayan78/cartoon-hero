@@ -27,11 +27,11 @@ Allt annat som tidigare låg på startsidan har flyttats (se nedan).
 
 | Ordning | Rad | Källa | Öppnar |
 |---|---|---|---|
-| 1 | Synkfel: Tradera-kontot utloggat | ops `dashboard.own_auth` | Drift |
+| 1 | Synkfel: Tradera-kontot utloggat | `tradera_status` | Drift |
 | 1 | Kunde inte hämta lagret eller annonserna | misslyckat anrop | kön |
-| 1 | Ordrarna kan vara inaktuella (senaste lyckade hämtning) | `own_auth.synced_at` äldre än 36 h | Drift |
+| 1 | Ordrarna kan vara inaktuella (senaste lyckade hämtning) | `tradera_status` → `sync.synced_at` äldre än 36 h | Drift |
 | 2 | Avpublicera annonser, risk för dubbelförsäljning | lager `dashboard.risk` | Lager → Uppgifter |
-| 3 | Packa ordrar | `dashboard.to_pack` | Lager → Order |
+| 3 | Packa ordrar | `dashboard.to_pack`. Ordrar som är markerade som skickade på Tradera stängs av sig själva (`closeShipped`) | Lager → Order |
 | 4 | Koppla försäljningar till lagret | `dashboard.unmatched` (öppna utredningsuppgifter för Tradera-order och Vinted-försäljningar) | Lager → Uppgifter |
 | 5 | Granska annonser | `/api/home` listings.ready | Annonser → Granska |
 | 6 | Exportera godkända annonser (Tradera-export) | listings.approved | Annonser → Klara |
@@ -42,6 +42,10 @@ Allt annat som tidigare låg på startsidan har flyttats (se nedan).
 Samma arbete räknas bara en gång. Lådan i Fortsätt räknas inte i fotokön, och utkastet i Fortsätt räknas inte i Skicka.
 
 "Du är ikapp!" visas bara när alla källor har svarat utan fel och det varken finns uppgifter eller pågående arbete. Finns bara pågående arbete döljs Att göra-kortet.
+
+Hem hämtar bara lätta svar: lagrets `dashboard` med `brief: true` och `tradera_status`. Den tunga driftöversikten (`dashboard` i `api/marketdata.js`) hämtas bara i Drift.
+
+Väntar ordrar på att packas frågar Hem Tradera i bakgrunden, högst var 10:e minut (`tradera_sync`). Samma kontroll görs varje natt. En order stängs bara när alla dess annonser är skickade på Tradera.
 
 ## Fortsätt (utan extra registrering)
 

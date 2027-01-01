@@ -11,6 +11,7 @@ import { CATEGORIES, COUNTED, GROUP_KEYS, LARGE_CATS, LEGACY, categoryLabel, lin
 import { face, loadPeople, personById, pickPerson } from "./people.js";
 import { loadImages } from "./produkt.js";
 import { clearResume, setResume } from "./resume.js";
+import { thumbUrl } from "./thumb.js";
 
 const OTHER = [
   { key: "bags", label: "Oräknad påse", hint: "blandat smått, räknas senare" },
@@ -524,7 +525,7 @@ function reuseBlock() {
     <p class="hint">Återanvänds i stället för att skapas igen. Räkna dem i lådan som vanligt; appen skapar bara det som saknas. Ett val gäller den aktiva lådan.</p>
     ${ctx.reuse
       .map(
-        (r) => `<label class="l-item rc-reuse">${r.image ? `<img class="l-thumb" src="${esc(r.image)}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}<span><b>${esc(r.id)}</b> ${esc(r.title ?? "")}${where(draft.reuse[r.id]) ? ` · 📍 ${esc(where(draft.reuse[r.id]))}` : ""}</span>
+        (r) => `<label class="l-item rc-reuse">${r.image ? `<img class="l-thumb" src="${esc(thumbUrl(r.image))}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}<span><b>${esc(r.id)}</b> ${esc(r.title ?? "")}${where(draft.reuse[r.id]) ? ` · 📍 ${esc(where(draft.reuse[r.id]))}` : ""}</span>
         <select data-reuse="${esc(r.id)}">${options(draft.reuse[r.id])}</select></label>`,
       )
       .join("")}

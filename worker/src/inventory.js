@@ -758,8 +758,18 @@ async function batches(db) {
   };
 }
 
-// Startsidan: det som kräver åtgärd, med antal som öppnar filtrerade listor.
+const TODO = {
+  risk: "SELECT COUNT(*) FROM inv_tasks WHERE kind = 'avpublicera' AND status = 'öppen'",
+  to_pack: "SELECT COUNT(*) FROM inv_orders WHERE status IN ('reserverad', 'packad')",
+  unmatched: "SELECT COUNT(*) FROM inv_tasks WHERE kind = 'utred' AND status = 'öppen' AND (note LIKE 'Tradera-order %' OR note LIKE 'Vinted-försäljning %')",
+  large_waiting: "SELECT COUNT(*) FROM inventory_items WHERE status = 'i_lager' AND check_status IN ('ej_kontrollerat', 'saknar_delar')",
+};
+const todo = (db) => one(db, `SELECT ${Object.entries(TODO).map(([k, sql]) => `(${sql}) AS ${k}`).join(", ")}`);
+
+// Det som kräver åtgärd, med antal som öppnar filtrerade listor.
 async function dashboard(db, body, now) {
+  // Hem visar bara det som ska göras. De tunga siffrorna räknas i Lager.
+  if (body.brief) return todo(db);
   const since = new Date(Date.parse(now) - 30 * 864e5).toISOString();
   const [risk, pack, noLoc, missing, unpub, stale, checked, received] = await Promise.all([
     one(db, "SELECT COUNT(*) AS n FROM inv_tasks WHERE kind = 'avpublicera' AND status = 'öppen'"),

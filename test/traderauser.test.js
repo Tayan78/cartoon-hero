@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchUserToken, saleRows, syncOwnOrders } from "../lib/traderauser.js";
+import { fetchUserToken, saleRows, shippedItems, syncOwnOrders } from "../lib/traderauser.js";
 
 const ORDER = {
   orderId: 501,
@@ -30,6 +30,12 @@ test("ordrar → försäljningar: verkligt pris per objekt, köparens namn och a
   assert.deepEqual(saleRows(null), []);
 });
 
+test("skickat: en annons med flera köp räknas först när alla är skickade", () => {
+  const t = (id, isMarkedAsShipped) => ({ isMarkedAsShipped, item: { id } });
+  assert.deepEqual(shippedItems([t(1, true), t(2, true), t(2, false), t(3, false)]), ["1"]);
+  assert.deepEqual(shippedItems(null), []);
+});
+
 test("nyckeln: hämtas med engångsnyckeln och ditt användar-id, ogiltig engångsnyckel stoppas", async () => {
   process.env.TRADERA_APP_ID = "1";
   process.env.TRADERA_APP_KEY = "k";
@@ -55,15 +61,18 @@ test("nattlig hämtning: från förra hämtningen, med din nyckel, sparar radern
     return {};
   };
   const urls = [];
-  const fetchImpl = async (url, init) => (urls.push([url, init.headers]), new Response(JSON.stringify([ORDER])));
+  const sold = [{ isMarkedAsShipped: true, item: { id: 7001 } }, { isMarkedAsShipped: false, item: { id: 7002 } }];
+  const fetchImpl = async (url, init) => (urls.push([url, init.headers]), new Response(JSON.stringify(url.includes("seller-transactions") ? sold : [ORDER])));
   const r = await syncOwnOrders({ now, own, fetchImpl });
   assert.equal(r.fetched, 2);
-  assert.equal(urls.length, 1, "ett fönster (förra hämtningen − 2 dygn)");
+  assert.equal(urls.length, 2, "ett fönster (förra hämtningen − 2 dygn) och vad som är skickat");
+  assert.match(urls[1][0], /seller-transactions\?minTransactionDate=2026-09-12.*&filter=4$/);
+  assert.deepEqual(saved.at(-1), { op: "shipped", item_ids: ["7001"] });
   assert.match(urls[0][0], /fromDate=2026-11-07T03%3A00%3A00\.000Z/);
   assert.equal(urls[0][1]["X-User-Token"], "T");
   assert.equal(urls[0][1]["X-User-Id"], "9");
   assert.equal(saved[0].rows.length, 2);
-  assert.equal(saved.at(-1).synced_at, "2026-11-10T03:00:00.000Z");
+  assert.equal(saved.at(-2).synced_at, "2026-11-10T03:00:00.000Z");
   const none = await syncOwnOrders({ now, own: async () => ({ auth: null }), fetchImpl });
   assert.match(none.skipped, /inte kopplat/);
   const expired = await syncOwnOrders({ now, own: async () => ({ auth: { token: "T", user_id: "9", expires: "2026-01-01T00:00:00Z" } }), fetchImpl });

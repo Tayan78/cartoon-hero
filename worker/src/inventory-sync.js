@@ -75,6 +75,30 @@ export async function syncTraderaSales(db, now = new Date().toISOString()) {
   return { created, blocked, remaining: Math.max(0, orders.size - MAX_ORDERS), ...(errors.length ? { errors: errors.slice(0, 5) } : {}) };
 }
 
+// Tradera vet vilka köp du har markerat som skickade. En lagerorder stängs när alla dess
+// annonser är skickade där. Har en rad ingen Tradera-annons lämnas ordern till dig.
+export async function closeShipped(db, itemIds, now = new Date().toISOString()) {
+  if (!(await enabled(db))) return { skipped: "lagret är inte aktiverat" };
+  const shipped = new Set((Array.isArray(itemIds) ? itemIds : []).map(String));
+  if (!shipped.size) return { closed: 0 };
+  const rows = await all(
+    db,
+    `SELECT o.id, l.external_id FROM inv_orders o
+       JOIN inv_order_lines ol ON ol.order_id = o.id
+       LEFT JOIN inv_listings l ON l.id = ol.listing_id AND l.channel = 'tradera'
+      WHERE o.channel = 'tradera' AND o.status IN ('reserverad', 'packad')`,
+  );
+  const orders = new Map();
+  for (const r of rows) orders.set(r.id, (orders.get(r.id) ?? true) && r.external_id != null && shipped.has(String(r.external_id)));
+  let closed = 0;
+  for (const [id, done] of orders) {
+    if (!done) continue;
+    await orderStatus(db, { order_id: id, status: "skickad" }, now);
+    closed += 1;
+  }
+  return { closed };
+}
+
 // Vinted: försäljningarna kommer in via Gmail-importen till Verksamheten (sales,
 // platform = vinted) med datum, rubrik och pris. Mejlen saknar annons-ID. Kopplingen
 // görs mot dina aktiva Vinted-annonser i lagret med exemplar, publicerade senast

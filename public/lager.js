@@ -9,6 +9,7 @@ import { loadLarge, setupLarge } from "./large.js";
 import { CATEGORIES, LARGE_CATS, PERSONS, categoryLabel } from "./categories.js";
 import { pickPerson } from "./people.js";
 import { hasLocalDraft, openReceive } from "./receive.js";
+import { thumbUrl } from "./thumb.js";
 
 let api;
 let showView;
@@ -223,10 +224,14 @@ async function bagAction(e) {
 
 // ---------- lagerlistan ----------
 let searchTimer;
+// Listan ritas i omgångar, så att hela lagret aldrig ligger i minnet på en gång.
+const PAGE = 40;
+let shown = PAGE;
 async function loadItems() {
   const r = await run(() => inv("items", { q: $("l-q").value.trim() || undefined, filter: $("l-filter").value || undefined }), null);
   if (!r) return;
   state.items = r.items ?? [];
+  shown = PAGE;
   $("l-count").textContent = `${state.items.length} exemplar${state.items.length >= 300 ? " (de första 300)" : ""}`;
   renderItems();
 }
@@ -260,14 +265,17 @@ function itemLine(i) {
 function renderItems() {
   $("l-items").innerHTML =
     state.items
+      .slice(0, shown)
       .map(
         (i) => `<div class="l-item" data-id="${esc(i.id)}">
       <label class="l-check"><input type="checkbox" data-sel="${esc(i.id)}" ${state.selected.has(i.id) ? "checked" : ""} aria-label="Markera ${esc(i.id)}"></label>
-      ${i.image ? `<img class="l-thumb" src="${esc(i.image)}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}
+      ${i.image ? `<img class="l-thumb" src="${esc(thumbUrl(i.image))}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}
       <button type="button" class="l-open" data-open="${esc(i.id)}">${itemLine(i)}</button>
     </div><div class="l-detail" id="l-d-${esc(i.id)}" hidden></div>`,
       )
       .join("") || `<p class="hint">Inga exemplar här.</p>`;
+  const left = state.items.length - shown;
+  if (left > 0) $("l-items").insertAdjacentHTML("beforeend", `<button type="button" class="secondary big" data-more>Visa fler (${left} kvar)</button>`);
   renderSelection();
 }
 
@@ -428,7 +436,7 @@ function renderCount(d) {
     <div class="l-list">${d.items
       .map(
         (i) => `<label class="l-item l-countrow"><input type="checkbox" data-found="${esc(i.id)}" ${d.found.includes(i.id) ? "checked" : ""}>
-        ${i.image ? `<img class="l-thumb" src="${esc(i.image)}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}
+        ${i.image ? `<img class="l-thumb" src="${esc(thumbUrl(i.image))}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}
         <span><b>${esc(i.id)}</b> ${esc(i.title ?? "")}<br><span class="muted small">${esc(i.model_number ?? "")} ${esc(i.condition ?? "")}${i.status === "saknas" ? " · saknades förut" : ""}</span></span></label>`,
       )
       .join("")}</div>
@@ -558,7 +566,7 @@ function renderOrder(r) {
     <p class="small">Totalt ${kr(o.total_ore)}${o.refunds_ore ? ` · återbetalt ${kr(o.refunds_ore)}` : ""}</p>
     <h3>Plocklista</h3>
     <div class="l-list">${r.pick_list
-      .map((p) => `<label class="l-item l-countrow"><input type="checkbox" data-pick="${esc(p.item_id)}" ${p.picked ? "checked" : ""} ${open ? "" : "disabled"}>${p.image ? `<img class="l-thumb" src="${esc(p.image)}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}<span><b>${esc(p.location ?? "utan plats")}</b> · ${esc(p.item_id)} ${esc(p.title ?? "")}<br><span class="muted small">${esc(p.model_number ?? "")} ${esc(p.condition ?? "")}</span></span></label>`)
+      .map((p) => `<label class="l-item l-countrow"><input type="checkbox" data-pick="${esc(p.item_id)}" ${p.picked ? "checked" : ""} ${open ? "" : "disabled"}>${p.image ? `<img class="l-thumb" src="${esc(thumbUrl(p.image))}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}<span><b>${esc(p.location ?? "utan plats")}</b> · ${esc(p.item_id)} ${esc(p.title ?? "")}<br><span class="muted small">${esc(p.model_number ?? "")} ${esc(p.condition ?? "")}</span></span></label>`)
       .join("")}</div>
     <div class="l-row">
       ${open ? `<button type="button" class="secondary" data-ost="packad">Packad</button><button type="button" class="primary" data-ost="skickad">Skickad</button><button type="button" class="secondary" data-ost="avbruten">Avbryt</button>` : ""}
@@ -1096,6 +1104,10 @@ export function setupLager(deps) {
     renderSelection();
   });
   $("l-items").addEventListener("click", (e) => {
+    if (e.target.closest("[data-more]")) {
+      shown += PAGE;
+      return renderItems();
+    }
     const t = e.target.closest("[data-open],[data-save],[data-hist],[data-retok],[data-retno],[data-createad],[data-product],[data-identify]");
     if (t?.dataset.product) return deps.openProduct?.(t.dataset.product);
     if (!t) return;

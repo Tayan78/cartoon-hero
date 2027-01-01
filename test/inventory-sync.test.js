@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { fakeD1 } from "./helpers/fake-d1.js";
 import { inventory } from "../worker/src/inventory.js";
 import { APP_ADS_OPS } from "../worker/src/inventory-ads.js";
-import { syncTraderaSales } from "../worker/src/inventory-sync.js";
+import { closeShipped, syncTraderaSales } from "../worker/src/inventory-sync.js";
 import { own } from "../worker/src/own.js";
 
 const NOW = "2026-12-19T12:00:00.000Z";
@@ -44,6 +44,21 @@ test("Tradera-order blir lagerorder: reservation, såld annons och uppgift för 
   assert.deepEqual(tasks.map((t) => [t.kind, t.channel, t.external_id]), [["avpublicera", "vinted", "880001"]]);
   // Igen: inget nytt.
   assert.deepEqual(await syncTraderaSales(db, NOW), { created: 0, blocked: 0, remaining: 0 });
+});
+
+test("Skickad på Tradera stänger lagerordern, men bara när alla annonser i den är skickade", async () => {
+  const db = await seed();
+  sale(db, 501, "7001", 120);
+  sale(db, 501, "7002", 80);
+  await syncTraderaSales(db, NOW);
+  assert.deepEqual(await closeShipped(db, ["7001"], NOW), { closed: 0 }, "halva ordern räcker inte");
+  const brief = () => inv(db, { op: "dashboard", brief: true });
+  assert.deepEqual({ ...(await brief()) }, { risk: 1, to_pack: 1, unmatched: 0, large_waiting: 0 });
+  assert.deepEqual(await own(db, { op: "shipped", item_ids: ["7001", "7002", "1"] }, NOW), { closed: 1 });
+  assert.equal((await brief()).to_pack, 0);
+  const items = db.sqlite.prepare("SELECT status FROM inventory_items WHERE id IN ('S00001', 'S00002')").all().map((i) => i.status);
+  assert.deepEqual(items, ["skickad", "skickad"]);
+  assert.deepEqual(await closeShipped(db, ["7001", "7002"], NOW), { closed: 0 }, "samma svar igen ändrar inget");
 });
 
 test("Exemplar som saknas: en utredningsuppgift med förklaring, bara en gång", async () => {
