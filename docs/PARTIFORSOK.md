@@ -78,6 +78,15 @@ Med flaggan påslagen gör `scoutPoll` (worker/src/scout.js), efter den vanliga 
 
 ## 3. Granskning i mobilen
 
+**Förvalt är den enkla listan** (sedan 2027-01-01): nya Schleich-partier på Tradera, nyast först,
+med bild, rubrik, pris, länk och knapparna *Intressant* och *Inte intressant*. Annonsen försvinner
+när du har svarat, och *Ångra* ligger kvar tills nästa svar. Under *Intressanta* finns det du har
+valt. Svaren sparas som förut (`rakna` och `ointressant`).
+
+**Visa alla verktyg** längst ned tar fram resten av det här avsnittet och allt i GALLRING,
+ANALYSKO, BILDANALYS, EXTERNA-KALLOR, KOPNOTISER och SNABBVARDERA. Valet sparas i telefonen
+(`scout_full`). Ingen data är borttagen. Blocket och Vinted är avstängda och slås på i Drift.
+
 **Analys → Inköparen** (eller `#scout`; den gamla länken `#lots` leder också hit).
 
 - Listan visar A:s urval, B:s urval (parti/oklart) och ett **slumpat kontrollurval på 5 %** av

@@ -7,7 +7,7 @@ import { setResume } from "./resume.js";
 import { setupPriceStep, showTab as campaignTab } from "./pricestep.js";
 import { openVinted, setupVinted, vintedCount } from "./vinted.js";
 import { openQuick, setupQuick } from "./quick.js";
-import { openScout, setupScout } from "./scout.js";
+import { openScout, setupScout, simpleScout } from "./scout.js";
 import { countryName, openProduct, setupProduct } from "./produkt.js";
 import { openRegister, setupPeople } from "./people.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
@@ -2071,7 +2071,8 @@ async function refreshScoutBadge() {
     button.removeAttribute("aria-label");
   };
   try {
-    const { to_review: count } = await marketApi({ action: "scout", op: "scout_status", v: 2 });
+    const s = await marketApi({ action: "scout", op: "scout_status", v: 2 });
+    const count = simpleScout() ? (s.tradera_to_review ?? s.to_review) : s.to_review; // samma antal som i listan
     if (version !== badgeVersion) return;
     if (!Number.isSafeInteger(count) || count <= 0) return clear();
     badge.textContent = count > 99 ? "99+" : String(count);

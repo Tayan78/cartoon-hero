@@ -1126,12 +1126,50 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
 await smokePeople({ browser, handler, fail, errors, shots: process.env.SHOT_PP, style: SHOT_STYLE });
 await smokeVintedQueue({ browser, handler, fail, errors, shot: process.env.SHOT_VQ, style: SHOT_STYLE });
 
+// Inköparen som den är förvald: nya partier på Tradera, två knappar, inget annat.
+{
+  const pg = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.env.SHOT_SI ? 2 : 1 });
+  pg.on("pageerror", (e) => errors.push(e.message));
+  await pg.route("**/*", handler);
+  await pg.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+  await pg.route("https://img.test/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: decodeURIComponent(SC_IMG.split(",")[1]) }));
+  const count = (n, what) => pg.waitForFunction((k) => document.querySelectorAll("#sc-list .sc-row").length === k, n, { timeout: 5000 }).catch(() => fail(`Enkla Inköparen: ${what}`));
+  const labels = () => SC_ENV.DB.sqlite.prepare("SELECT label FROM scout_hits WHERE label IS NOT NULL").all().map((r) => r.label).join();
+  await pg.goto("http://app.local/#lots");
+  await pg.waitForSelector("#sc-list .sc-img img", { timeout: 5000 }).catch(() => fail("Enkla Inköparen: bilden saknas"));
+  const n = await pg.locator("#sc-list .sc-row").count();
+  for (const s of ["#sc-quick", "#sc-filter", "#sc-source", "#sc-trial-fold", "#sc-add-fold", "#sc-follow-fold", ".sc-calc", ".sc-gate", ".sc-buy"]) if (await pg.locator(s).first().isVisible()) fail(`Enkla Inköparen visar ${s}`);
+  if (!/kr/.test(await pg.textContent("#sc-list .sc-price")) || !(await pg.locator('#sc-list a[href^="https://www.tradera.com/item/"]').count())) fail("Enkla Inköparen: pris eller länk saknas");
+  if (await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) fail("Enkla Inköparen ger vågrät rullning");
+  if (process.env.SHOT_SI) await pg.screenshot({ path: process.env.SHOT_SI, fullPage: true, style: SHOT_STYLE });
+  await pg.locator('#sc-list [data-label="ointressant"]').first().click();
+  await count(n - 1, "annonsen försvinner inte efter Inte intressant");
+  if (labels() !== "ointressant") fail(`Enkla Inköparen: svaret sparas inte: ${labels()}`);
+  await pg.click("[data-undo-answer]");
+  await count(n, "Ångra lägger inte tillbaka annonsen");
+  await pg.locator('#sc-list [data-label="rakna"]').first().click();
+  await count(n - 1, "annonsen försvinner inte efter Intressant");
+  await pg.click('#sc-simple [data-simple="relevanta"]');
+  await count(1, "annonsen finns inte under Intressanta");
+  await pg.click("#sc-list [data-unlabel]");
+  await count(0, "annonsen går inte att ta bort från Intressanta");
+  if (labels()) fail("Enkla Inköparen: märkningen ligger kvar");
+  // Alla verktyg finns kvar, och valet sparas.
+  await pg.click("#sc-mode");
+  await pg.waitForSelector("#sc-quick", { timeout: 4000 }).catch(() => fail("Visa alla verktyg fungerar inte"));
+  await pg.reload();
+  await pg.waitForSelector("#sc-filter", { timeout: 4000 }).catch(() => fail("valet av alla verktyg sparas inte"));
+  await pg.click("#sc-mode");
+  await pg.waitForSelector("#sc-simple", { timeout: 4000 }).catch(() => fail("den enkla listan går inte att välja igen"));
+  await pg.close();
+}
+
 // Partiförsöket: ingång i Inköparen, blind märkning, bedömningen visas först efter märkningen.
 {
   const pg = await browser.newPage({ viewport: { width: 390, height: 844 } });
   pg.on("pageerror", (e) => errors.push(e.message));
   await pg.route("**/*", handler);
-  await pg.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+  await pg.addInitScript(() => (localStorage.setItem("token", JSON.stringify("test")), localStorage.setItem("scout_full", localStorage.getItem("scout_full") ?? "1")));
   await pg.route("https://img.test/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: decodeURIComponent(SC_IMG.split(",")[1]) }));
   await pg.goto("http://app.local/#lots");
   await pg.waitForTimeout(600);
@@ -1481,7 +1519,7 @@ await smokeVintedQueue({ browser, handler, fail, errors, shot: process.env.SHOT_
   pg.on("pageerror", (e) => errors.push(e.message));
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://app.local" });
   await pg.route("**/*", handler);
-  await pg.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+  await pg.addInitScript(() => (localStorage.setItem("token", JSON.stringify("test")), localStorage.setItem("scout_full", localStorage.getItem("scout_full") ?? "1")));
   const shot = async (name) => process.env.SHOT_PR && (await pg.waitForTimeout(300), await pg.screenshot({ path: process.env.SHOT_PR.replace(".png", `-${name}.png`), fullPage: true, style: SHOT_STYLE }));
   const wide = async (what) => (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) && fail(`${what} ger vågrät rullning`);
   await pg.goto("https://app.local/#hub");
@@ -1577,7 +1615,7 @@ await smokeVintedQueue({ browser, handler, fail, errors, shot: process.env.SHOT_
   pg.on("pageerror", (e) => errors.push(e.message));
   pg.on("dialog", (d) => d.accept());
   await pg.route("**/*", handler);
-  await pg.addInitScript(() => localStorage.setItem("token", JSON.stringify("test")));
+  await pg.addInitScript(() => (localStorage.setItem("token", JSON.stringify("test")), localStorage.setItem("scout_full", localStorage.getItem("scout_full") ?? "1")));
   const shot = async (name) => process.env.SHOT_Q && pg.screenshot({ path: process.env.SHOT_Q.replace(".png", `-${name}.png`), fullPage: true, style: SHOT_STYLE });
   const wide = async (where) => (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) && fail(`Snabbvärdera: vågrät rullning (${where})`);
   const sql = (q) => Q_ENV.DB.sqlite.prepare(q).all();
