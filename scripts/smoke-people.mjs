@@ -61,7 +61,6 @@ export async function smokePeople({ browser, handler, fail, errors, shots, style
     await pg.click('[data-tab="lager"]');
     await pg.click('#l-tabs [data-panel="batches"]');
     await pg.click('#l-batches [data-batch="1"]');
-    await pg.click("[data-receive]");
     await pg.waitForSelector("#rc", { timeout: 4000 });
   };
   const draft = () => JSON.parse(sql.prepare("SELECT data FROM inv_receipt_drafts").get()?.data ?? "null");
@@ -77,10 +76,11 @@ export async function smokePeople({ browser, handler, fail, errors, shots, style
   // Mottagning: hästar, tre Milla, en okänd, Bayala för sig, en ridlärare, stall och fordon.
   await toReceive();
   await pg.fill('[data-num="hast"]', "3");
-  await pg.click('[data-g="hast"] [data-sinc="hast"]');
+  await pg.click('[data-fold="detalj"] > summary');
+  await pg.click('[data-sinc="hast"]');
   await pg.fill('[data-num="bayala_hast"]', "2");
   await pg.click('[data-inc="bayala_fol"]');
-  await wait('[data-total="hastar"]', /^6$/, "hästarnas summa stämmer inte");
+  await wait("#rc-inbox", /^6$/, "hästarnas summa stämmer inte");
   await pg.click('[data-pick="ryttare"]');
   await pg.waitForSelector('#people [data-id="R0013"]', { timeout: 4000 });
   await pg.waitForTimeout(300);
@@ -94,12 +94,12 @@ export async function smokePeople({ browser, handler, fail, errors, shots, style
   await pg.fill("#pp-q", "42162");
   await wait("#pp-grid [data-id]", /Milla/, "sökning på artikelnummer hittar inte Milla");
   await pg.click('#people .pp-foot [data-pp="close"]');
-  await wait('[data-total="ryttare"]', /^4$/, "rubriken visar inte antalet ryttare");
+  await wait('[data-g="ryttare"]', /och 3 med namn/, "raden visar inte ryttare med namn");
+  if ((await pg.inputValue('[data-num="ryttare"]')) !== "1") fail("Ryttare: den oidentifierade räknas inte i huvudraden");
   // ⭐ går att ta bort på en ryttare och sätts på nytt.
   await pg.click('[data-pstar="ryttare|R0013"]');
   await wait('[data-person="ryttare|R0013"]', /☆/, "premium går inte att ta bort på en ryttare");
   await pg.click('[data-pstar="ryttare|R0013"]');
-  await pg.click('[data-fold="ovrigt"] summary');
   await pg.click('[data-pick="manniska"]');
   await pg.fill("#pp-q", "Testlärare");
   await pg.click('#people [data-pp="new"]');
@@ -109,6 +109,7 @@ export async function smokePeople({ browser, handler, fail, errors, shots, style
   await pg.click('#people .pp-foot [data-pp="close"]');
   await wait('[data-person="manniska|R0026"]', /Testlärare.*1/, "den nya modellen räknas inte");
   await wait("#rc-inbox", /^11$/, "lådans summa stämmer inte");
+  await pg.click('[data-fold="mer"] > summary');
   for (const k of ["stall", "fordon"]) {
     await pg.click(`[data-large="${k}"] summary`);
     await pg.click(`[data-rc="add${k}"]`);
@@ -122,7 +123,7 @@ export async function smokePeople({ browser, handler, fail, errors, shots, style
   await saved((d) => d.active?.people?.some((p) => p.id === "R0026") && d.large.length === 2 && d.large[0].completeness, "utkastet sparas inte");
   await toReceive();
   await wait('[data-person="ryttare|R0013"]', /Milla.*3/, "Milla finns inte kvar efter omladdning");
-  await wait('[data-person="ryttare|"]', /Oidentifierad.*1/, "den oidentifierade finns inte kvar efter omladdning");
+  if ((await pg.inputValue('[data-num="ryttare"]')) !== "1") fail("Ryttare: den oidentifierade finns inte kvar efter omladdning");
   if ((await pg.inputValue('[data-lmodel="0"]')) !== "Ridhall 42344") fail("Ryttare: stallets modell finns inte kvar");
 
   // En sparning är på väg när mottagningen bekräftas: inget utkast blir kvar.
@@ -143,6 +144,32 @@ export async function smokePeople({ browser, handler, fail, errors, shots, style
   if (rows.length !== 14 || n((r) => r.person_name === "Milla" && r.grp === "premium") !== 3 || n((r) => r.category === "bayala_hast") !== 2 || n((r) => r.category === "bayala_fol") !== 2 || n((r) => r.grp === "stall") !== 1 || n((r) => r.grp === "fordon") !== 1)
     fail(`Ryttare: exemplaren stämmer inte: ${JSON.stringify(rows)}`);
   await shot("4-parti");
+
+  // Det vanliga fallet: välj parti, skriv antalen, tryck Klar. Inget annat behövs.
+  sql.exec("INSERT INTO purchases (id, created_at, bought_at, source, title, price, item_count, status) VALUES (2, '2027-01-02', '2027-01-02', 'tradera', 'Snabbparti', 600, 6, 'öppen')");
+  await pg.click('#l-tabs [data-panel="batches"]');
+  await pg.click('#l-batches [data-batch="2"]');
+  await pg.waitForSelector("#rc", { timeout: 4000 });
+  if (!(await pg.isDisabled("#rc-done"))) fail("Inleverans: Klar går att trycka utan antal");
+  await pg.fill('[data-num="hast"]', "3");
+  await pg.fill('[data-num="ryttare"]', "2");
+  await pg.click('[data-inc="standard"]');
+  await wait("#rc-done", /lägg in 6 i lagret/, "knappen visar inte antalet");
+  await shot("9-snabb-mottagning");
+  await pg.dblclick("#rc-done");
+  await wait("#l-status", /✓ .*6 exemplar/, "Klar bokar inte partiet direkt");
+  const quick = sql.prepare("SELECT category, grp, COUNT(*) AS n FROM inventory_items WHERE purchase_id = 2 GROUP BY category, grp ORDER BY category").all().map((r) => `${r.category}/${r.grp}/${r.n}`).join(" ");
+  if (quick !== "null/standard/1 hast/standard/3 ryttare/premium/2") fail(`Inleverans: fel exemplar: ${quick}`);
+  if (!sql.prepare("SELECT delivered_at FROM purchases WHERE id = 2").get().delivered_at) fail("Inleverans: allt har kommit men leveransen är inte klar");
+  sql.exec("UPDATE inventory_items SET status = 'borta' WHERE purchase_id = 2"); // stör inte kontrollerna nedan
+  // Färre än väntat: granskningen visas, och inget bokas förrän du bekräftar.
+  sql.exec("INSERT INTO purchases (id, created_at, bought_at, source, title, price, item_count, status) VALUES (3, '2027-01-03', '2027-01-03', 'tradera', 'För få', 600, 6, 'öppen')");
+  await pg.click('#l-tabs [data-panel="batches"]');
+  await pg.click('#l-batches [data-batch="3"]');
+  await pg.fill('[data-num="hast"]', "4");
+  await pg.click("#rc-done");
+  await wait("#rc-review", /Väntat 6 st · 4 exemplar/, "granskningen visas inte när något saknas");
+  if (sql.prepare("SELECT COUNT(*) AS n FROM inventory_items WHERE purchase_id = 3").get().n) fail("Inleverans: bokas utan bekräftelse trots att något saknas");
 
   // Fotografering: modellen är ifylld, och följer med till annonsen.
   await pg.click('#l-tabs [data-panel="photo"]');

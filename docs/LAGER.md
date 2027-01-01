@@ -317,21 +317,26 @@ Att öppna och stänga mottagningen utan att trycka något sparar ingenting.
 
 **Packa upp (mobilen).**
 
-1. Partier → inköpet → **📦 Ta emot och sortera**. Appen föreslår första lediga låda
+1. Partier → inköpet. Är det inte mottaget öppnas mottagningen direkt. Appen föreslår första lediga låda
    (A1 i tomt lager; är A1 och A3 upptagna blir det A2). **Byt plats** för nästa kolumn
    eller egen kod. Lådor med innehåll, reserverade varor, påsar eller andras utkast föreslås
    aldrig; väljer du en sådan ändå visar appen innehållet och frågar om påfyllning. Inget
    flyttas. A01 och A1 räknas som samma låda och appen varnar för dubbelbeteckning.
-2. Tryck + och − för hästar, föl, ryttare och övrigt i den aktiva lådan, se
-   [Kategorier och ryttare](#kategorier-och-ryttare).
-3. **Klar med A1 – fortsätt till A2** sparar raden; nästa låda börjar på noll. Tidigare
+2. Skriv antalet **hästar, föl, ryttare och övrigt**. Mer behövs inte. Övrigt får ingen kategori
+   och ryttare blir oidentifierade. Namn på ryttare, premium och fler sorter ligger hopfällt och
+   kan lika gärna fyllas i när du fotar, se [Kategorier och ryttare](#kategorier-och-ryttare).
+3. Är lådan full: **Lådan är full, nästa låda: A2** sparar raden och börjar om på noll. Tidigare
    lådor ligger i listan med **Redigera**.
-4. Reservdelar, oräknad påse, utred och kassation ligger under en egen rubrik och räknas
+   Annars: **✓ Klar – lägg in i lagret**. Stämmer antalet med det väntade bokas allt direkt och
+   leveransen markeras som klar. Saknas väntat antal bokas allt direkt, men leveransen står öppen.
+   Granskningen (punkt 6) visas bara när något behöver ditt beslut: annat antal än väntat, upptagen
+   låda, stall och fordon, exemplar från annonser eller en nyare version på en annan enhet.
+4. Stall, fordon, reservdelar, oräknad påse, utred och kassation ligger hopfällt längst ned. Det sista räknas
    inte som fotoexemplar.
 5. **Pausa** när du blir avbruten. Allt sparas (rader, aktiv låda, mottagnings-ID). Partiet
    visar *Påbörjad mottagning: A1 (15), A2 (12)* på alla enheter; tryck **Fortsätt ta emot
    och sortera**. Står det "bara sparat i telefonen" skickas utkastet när nätet finns.
-6. **Granska mottagning** visar antal per låda, summa per grupp, övrigt och kostnaden för
+6. **Granska kostnad och lådor först** visar antal per låda, summa per grupp, övrigt och kostnaden för
    hela köpet, t.ex. 1 801 kr på 35 exemplar: 25 × 51,46 kr och 10 × 51,45 kr.
    Kostnaden fördelas en gång per inköp, aldrig per låda.
 7. **Bekräfta mottagning** bokar alla lådor tillsammans. Dubbeltryck och omförsök ger samma
@@ -454,6 +459,7 @@ kompletthet och anteckning. Allt utom antalet är frivilligt.
 - **Ryttare och övriga människor** väljs med bild i [registret](PRODUKTREGISTER.md#ryttare-och-människor).
   Ett tryck är en figur. **Oidentifierad** går alltid bra, och kan bytas i mottagningen
   (*Identifiera*), vid fotograferingen eller i Lager (filtret *Oidentifierade ryttare och människor*).
+- I huvudvyn räknas bara ryttare utan namn. Resten visas som "och 3 med namn".
 - Antalet ryttare är alltid summan av raderna, så ingen räknas två gånger.
 - Vid bekräftelsen får varje figur ett eget lager-ID med kategori, modell-ID och smeknamn.
   Namnet ligger i ett eget fält och ändrar inte exemplarets titel. Det följer med till

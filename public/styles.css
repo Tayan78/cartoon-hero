@@ -762,6 +762,10 @@ button:disabled { opacity: .4; }
 .bp-id { font-size: 18px; margin: 0 0 4px; }
 .bp .primary.big, .bp .secondary.big { width: 100%; margin: 6px 0; }
 /* Stall och fordon (P1) */
+.rc-go { display: block; width: max-content; }
+/* Medan du räknar syns bara mottagningen, inte listan med alla partier. */
+#l-panel-batches:has(#rc) #l-batches, #l-panel-batches:has(#rc) #l-new { display: none; }
+#rc-done { margin-bottom: 10px; }
 .rc-largerow { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .rc-largerow input, .rc-largerow select { width: 100%; min-width: 0; }
 .rc-effect { background: var(--card, transparent); border-left: 3px solid var(--accent, #c80); padding: 6px 8px; }
