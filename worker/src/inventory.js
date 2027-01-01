@@ -875,8 +875,10 @@ export async function enabled(db) {
   try {
     await db.prepare("SELECT 1 FROM inventory_items LIMIT 1").all();
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    // Bara en tabell som saknas betyder "inte aktiverat". Ett tillfälligt databasfel ska synas som det är.
+    if (/no such table/i.test(String(err?.message ?? err))) return false;
+    throw err;
   }
 }
 
