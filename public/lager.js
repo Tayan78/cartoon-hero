@@ -13,6 +13,7 @@ import { thumbUrl } from "./thumb.js";
 import { ARROW, NO_IMG } from "./ui.js";
 
 let api;
+let campaignApi; // Tradera-åtgärder, /api/campaign
 let showView;
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -349,6 +350,7 @@ function showItems(opts) {
   $("l-filter").value = opts.filter ?? "";
   $("l-q").value = opts.q ?? "";
   $("l-relist").hidden = true;
+  $("l-restart-out").hidden = true;
   $("l-count").textContent = "";
   $("l-items").innerHTML = `<p class="hint">Hämtar…</p>`;
   return loadItems();
@@ -414,6 +416,62 @@ function renderSelection() {
   const n = state.selected.size;
   $("l-actions").hidden = !n;
   $("l-sel").textContent = `${n} ${n === 1 ? "markerad" : "markerade"}`;
+  // Bland de utgångna är omstarten huvudknappen.
+  const expired = $("l-filter").value === "utgangna";
+  $("l-restart").hidden = !expired;
+  $("l-move").className = expired ? "secondary" : "primary";
+}
+
+// Starta om utgångna annonser på Tradera: först pris och vilka som går, sedan din bekräftelse,
+// sedan en annons i taget (lib/relist.js).
+const RESTART_MAX = 25;
+async function restartSelected() {
+  const btn = $("l-restart");
+  const ids = [...state.selected];
+  if (ids.length > RESTART_MAX) return status(`Markera högst ${RESTART_MAX} åt gången`);
+  btn.disabled = true;
+  try {
+    const plan = await run(() => campaignApi({ action: "relist_plan", item_ids: ids }), "Hämtar priser från Tradera…");
+    if (!plan) return;
+    const why = (s) => `${s.title || s.item_ids.join(", ")}: ${s.reason}`;
+    if (!plan.ready.length) return showRestart([], plan.skipped.map(why));
+    const n = plan.ready.length;
+    const list = plan.ready.slice(0, 10).map((r) => `• ${r.title}, ${r.price != null ? `${r.price} kr` : "okänt pris"}`);
+    if (n > 10) list.push(`• och ${n - 10} till`);
+    const skip = plan.skipped.length ? `\n\n${plan.skipped.length} hoppas över.` : "";
+    if (!confirm(`Starta om ${n} ${n === 1 ? "annons" : "annonser"} på Tradera?\n\n${list.join("\n")}${skip}\n\nDe läggs ut direkt med samma text, bilder och pris. Tradera kan ta ut en avgift.`)) return;
+    const done = [];
+    const notes = plan.skipped.map(why);
+    for (const [i, r] of plan.ready.entries()) {
+      status(`Startar om ${i + 1} av ${n}…`);
+      let res;
+      try {
+        res = await campaignApi({ action: "relist", listing_id: r.listing_id, item_ids: r.item_ids });
+      } catch (err) {
+        res = { state: "osäker", reason: `${err.message}. Titta i Mina annonser innan du försöker igen`, stop: true };
+      }
+      if (res.state === "klar") done.push({ ...r, ...res });
+      else if (res.state === "väntar") notes.push(`${r.title}: omstartad, men syns inte på Tradera än. Den kopplas till figuren i natt.`);
+      else notes.push(`${r.title}: ${res.reason}`);
+      if (res.stop) {
+        if (i + 1 < n) notes.push(`Resten (${n - i - 1}) startades inte om.`);
+        break;
+      }
+    }
+    state.selected.clear();
+    showRestart(done, notes);
+    await loadItems();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function showRestart(done, notes) {
+  status(done.length ? `✓ ${done.length} ${done.length === 1 ? "annons omstartad" : "annonser omstartade"}` : "Inget startades om");
+  const box = $("l-restart-out");
+  box.hidden = false;
+  box.innerHTML = `<b>${done.length ? `Omstartade: ${done.length}` : "Inget klart"}</b><ul>${done.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${r.price != null ? `, ${r.price} kr` : ""}</li>`).join("")}${notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+  box.scrollIntoView({ block: "center" });
 }
 
 // Figurens egen sida.
@@ -1188,6 +1246,7 @@ function leaveItem() {
 // ---------- kopplingar ----------
 export function setupLager(deps) {
   api = deps.marketApi;
+  campaignApi = deps.campaignApi;
   showView = deps.show;
   setupBoxPhoto({ inv, esc, status, sthlm, createAd: (item) => deps.createAd?.(item), pendingAds: deps.pendingAds ?? (async () => []), identify });
   setupLarge({ inv, esc, status, kr, createAd: (item) => deps.createAd?.(item) });
@@ -1222,7 +1281,10 @@ export function setupLager(deps) {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(loadItems, 300);
   });
-  $("l-filter").addEventListener("change", loadItems);
+  $("l-filter").addEventListener("change", () => {
+    $("l-restart-out").hidden = true;
+    return loadItems();
+  });
   const onItemChange = (e) => {
     if (e.target.dataset.photo) return takePhoto(e.target);
     if (e.target.dataset.setgrp) return run(() => inv("set_group", { item_id: e.target.dataset.setgrp, grp: e.target.value })).then((r) => r && status(`✓ ${r.item_id}: ${GROUP_LABEL[r.grp]}`));
@@ -1273,6 +1335,7 @@ export function setupLager(deps) {
     el.addEventListener("click", onItemClick);
   }
   $("l-move").addEventListener("click", moveSelected);
+  $("l-restart").addEventListener("click", restartSelected);
   $("l-link-open").addEventListener("click", () => ($("l-link-form").hidden = !$("l-link-form").hidden));
   $("l-link-form").addEventListener("submit", linkSelected);
   $("l-labels").addEventListener("click", printLabels);

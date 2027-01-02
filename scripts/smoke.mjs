@@ -16,6 +16,7 @@ import { httpTransport, importRows } from "./catalog/run.mjs";
 import { createImportKey, handleCatalogImport } from "../worker/src/market-import.js";
 import { market } from "../worker/src/market.js";
 import { inventory } from "../worker/src/inventory.js";
+import { relistOne, relistPlan } from "../lib/relist.js";
 import { IMPORT_OPS } from "../worker/src/inventory-import.js";
 import { APP_ADS_OPS } from "../worker/src/inventory-ads.js";
 import { purchases } from "../worker/src/purchases.js";
@@ -235,6 +236,17 @@ const handler = async (route) => {
       } catch (err) {
         return route.fulfill({ status: 502, json: { ok: false, error: err.message } });
       }
+    }
+    // Starta om utgångna annonser: riktiga lib/relist.js och lagret, låtsad Tradera.
+    if (url.pathname === "/api/campaign" && ["relist_plan", "relist"].includes(body.action)) {
+      const live = (id, ended) => ({ id, itemType: 3, shortDescription: "Schleich utgången häst", buyItNowPrice: 89, status: { ended } });
+      const deps = {
+        own: async () => ({ auth: { token: "t", user_id: 1 } }),
+        inv: (b) => inventory(lagerDb, b),
+        wait: async () => {},
+        fetchImpl: async (u, o = {}) => Response.json(o.method === "POST" ? { isSuccessful: true, newItemId: 9902 } : live(Number(u.match(/\d+$/)[0]), u.endsWith("9901"))),
+      };
+      return route.fulfill({ json: { ok: true, ...(body.action === "relist" ? await relistOne(body.listing_id, body.item_ids, deps) : await relistPlan(body.item_ids, deps)) } });
     }
     if (url.pathname === "/api/campaign" && body.action === "dashboard") {
       const cat = (id, label, active, views, wishlist, sold) => ({ id, label, active, views, wishlist, watched: wishlist ? 1 : 0, value: active * 80, views_per_day: active ? 2.5 : null, wish_per_100: views ? 1.5 : null, sold, revenue: sold * 70, avg_sold: sold ? 70 : null, has_7d: 0, views_7d: 0 });
@@ -560,6 +572,23 @@ for (const [ch, ext] of [["tradera", "111"], ["vinted", "222"]]) {
   await page.click('#l-link-form button[type="submit"]');
   await waitText("#l-status", /Kopplade till annonsen/, `kopplingen till ${ch} bekräftas inte`);
 }
+// Utgången på Tradera: markera, bekräfta, och den nya annonsen kopplas till figuren.
+await inventory(lagerDb, { op: "link", channel: "tradera", external_id: "9901", title: "Schleich utgången häst", item_ids: ["S00003"] });
+lagerDb.sqlite.exec("UPDATE inv_listings SET status = 'avslutad' WHERE external_id = '9901'");
+if (await page.isVisible("#l-restart")) fail("omstartsknappen syns utanför de utgångna");
+await page.selectOption("#l-filter", "utgangna");
+await waitText("#l-count", /^1 figur/, "den utgångna annonsen syns inte i urvalet");
+await page.check('[data-sel="S00003"]');
+if (process.env.SHOT_RE) await page.screenshot({ path: process.env.SHOT_RE, style: SHOT_STYLE });
+let askedRestart = "";
+page.once("dialog", (dlg) => (askedRestart = dlg.message()));
+await page.click("#l-restart");
+await waitText("#l-status", /1 annons omstartad/, "omstarten bekräftas inte");
+if (!/Starta om 1 annons på Tradera\?[^]*Schleich utgången häst, 89 kr/.test(askedRestart)) fail(`omstarten visar inte annons och pris först: ${askedRestart}`);
+await waitText("#l-restart-out", /Omstartade: 1.*Schleich utgången häst, 89 kr/, "resultatet av omstarten visas inte");
+await waitText("#l-count", /^0 figurer/, "den omstartade figuren ligger kvar bland de utgångna");
+if (process.env.SHOT_RE2) await page.screenshot({ path: process.env.SHOT_RE2, style: SHOT_STYLE });
+if (lagerDb.sqlite.prepare("SELECT COUNT(*) AS n FROM inv_listing_items x JOIN inv_listings l ON l.id = x.listing_id WHERE x.item_id = 'S00003' AND l.external_id = '9902' AND l.status = 'aktiv'").get().n !== 1) fail("den nya annonsen kopplas inte till figuren");
 await lagerPanel(page, "orders");
 await page.click("#l-sale summary");
 await page.fill("#l-sale-lines [data-ext]", "111");

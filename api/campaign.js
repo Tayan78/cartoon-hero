@@ -1,6 +1,8 @@
 // POST /api/campaign – kampanjverktyget för dina Tradera-annonser (lib/campaign.js):
 //   { action: "items" }                                   dina aktiva annonser (med kategori)
 //   { action: "publish", id, settings }                   publicera en godkänd annons via Traderas API
+//   { action: "relist_plan", item_ids }                   utgångna annonser som går att starta om, med pris
+//   { action: "relist", listing_id, item_ids }            startar om en annons och kopplar den nya (lib/relist.js)
 //   { action: "site" }                                    Finlandssajten: klick och sålt efter klick (30 dagar)
 //   { action: "dashboard" }                               annonser + försäljning 30 dagar per kategori
 //   { action: "apply", items: [{ id, price }], percent, min_price, rounding, label, campaign_id?, allow_repeat? }
@@ -20,6 +22,7 @@ import { addCategories, applyCampaign, checkQueued, ownDashboard, sellerItems, u
 import { dbCampaigns, dbConfigured, dbPricestep, dbSite } from "../lib/db.js";
 import { applyChanges, reconcile, simulate, undoChange } from "../lib/pricestep-run.js";
 import { publishAd } from "../lib/publish.js";
+import { relistOne, relistPlan } from "../lib/relist.js";
 import { checkAuth, json } from "../lib/http.js";
 
 export async function POST(request) {
@@ -36,6 +39,10 @@ export async function POST(request) {
       }
       case "publish": // en godkänd annons direkt på Tradera (i stället för ProLister-exporten)
         return json({ ok: true, ...(await publishAd(String(body.id ?? ""), { settings: body.settings ?? {}, eu: body.eu === true, origin: new URL(request.url).origin })) });
+      case "relist_plan":
+        return json({ ok: true, ...(await relistPlan(body.item_ids)) });
+      case "relist": // en åt gången, så att appen kan visa hur det går
+        return json({ ok: true, ...(await relistOne(body.listing_id, body.item_ids)) });
       case "dashboard":
         return json({ ok: true, ...(await ownDashboard()) });
       case "site": // Finlandssajten: klick på köpknappen och sålt efter klick

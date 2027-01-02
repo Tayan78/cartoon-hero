@@ -4195,6 +4195,7 @@ function openBooks() {
 const pendingAds = async () => (await allGroups().catch(() => [])).filter((g) => g.inv_item).map((g) => ({ item: g.inv_item, upload: g.upload, error: g.uploadError || "", photos: g.photos?.length ?? 0 }));
 setupLager({
   marketApi,
+  campaignApi,
   show,
   openGroups: (panel) => openGroups(panel),
   openProduct: (q) => openProductView({ q, back: () => openLager() }),

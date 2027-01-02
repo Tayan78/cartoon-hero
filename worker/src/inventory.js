@@ -388,6 +388,42 @@ async function overlapWarnings(db, ids) {
   return out;
 }
 
+// Starta om på Tradera (lib/relist.js): exemplarens senaste utgångna annons, eller varför inte.
+// En annons med flera exemplar startas bara om när alla är lediga. Ändrar ingenting.
+async function relistPlan(db, body) {
+  const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String))].slice(0, 100);
+  if (!ids.length) throw new Error("Välj minst ett exemplar");
+  const ready = new Map();
+  const skipped = [];
+  for (const id of ids) {
+    if ([...ready.values()].some((r) => r.item_ids.includes(id))) continue;
+    const l = await one(
+      db,
+      `SELECT l.id, l.external_id, l.title FROM inv_listing_items x JOIN inv_listings l ON l.id = x.listing_id
+       WHERE x.item_id = ?1 AND l.channel = 'tradera' AND l.status = 'avslutad' ORDER BY CAST(l.external_id AS INTEGER) DESC LIMIT 1`,
+      id,
+    );
+    if (!l || !/^\d+$/.test(l.external_id)) {
+      skipped.push({ item_ids: [id], title: l?.title ?? null, reason: "har ingen utgången Tradera-annons" });
+      continue;
+    }
+    const figures = await all(
+      db,
+      `SELECT i.id, (${EXPIRED_ITEM}) AS free,
+         EXISTS (SELECT 1 FROM inv_listing_items o JOIN inv_listings ol ON ol.id = o.listing_id WHERE o.item_id = i.id AND ol.channel <> 'tradera' AND ol.status IN ('aktiv', 'spärrad')) AS elsewhere
+       FROM inv_listing_items x JOIN inventory_items i ON i.id = x.item_id WHERE x.listing_id = ?1 ORDER BY i.seq`,
+      l.id,
+    );
+    const row = { listing_id: l.external_id, title: l.title, item_ids: figures.map((i) => i.id) };
+    const taken = figures.find((i) => !i.free);
+    const other = figures.find((i) => i.elsewhere);
+    if (taken) skipped.push({ ...row, reason: `${taken.id} är inte ledig längre` });
+    else if (other) skipped.push({ ...row, reason: `${other.id} ligger ute på en annan kanal` });
+    else ready.set(l.external_id, row);
+  }
+  return { ready: [...ready.values()], skipped };
+}
+
 async function unlink(db, body) {
   await db.prepare("DELETE FROM inv_listing_items WHERE listing_id = ?1 AND item_id = ?2").bind(int(body.listing_id), String(body.item_id)).run();
   return { ok: true };
@@ -966,7 +1002,7 @@ export async function enabled(db) {
 const OPS = {
   receive, close_batch: closeBatch, void_item: voidItem, items, item_update: itemUpdate, move, locations, stocktake, link, unlink, listings,
   sale, order: (db, b) => orderView(db, int(b.order_id)), orders, pick, order_status: orderStatus, return: returnItems, return_check: returnCheck, refund,
-  tasks, task_done: taskDone, solve_sale: solveSale, batch: batchView, batches, purchase_delete: purchaseDelete, dashboard, history,
+  tasks, task_done: taskDone, solve_sale: solveSale, batch: batchView, batches, purchase_delete: purchaseDelete, relist_plan: relistPlan, dashboard, history,
   ...RECEIVE_OPS,
   ...LARGE_OPS,
 };
