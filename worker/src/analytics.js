@@ -7,7 +7,10 @@ import { soldAt } from "./soldat.js";
 const SCHLEICH = "(niche IS NOT NULL OR series IS NOT NULL OR source = 'sök')";
 const DAY = `substr(${soldAt()}, 1, 10)`;
 const PERIOD = `${DAY} <= date('now') AND (?1 IS NULL OR ${DAY} > date('now', '-' || ?1 || ' days'))`;
-const ENDED = `${SCHLEICH} AND status IN ('Såld', 'Osåld') AND end_at IS NOT NULL AND ${PERIOD}`;
+const ENDED_ALL = `${SCHLEICH} AND status IN ('Såld', 'Osåld') AND end_at IS NOT NULL AND ${PERIOD}`;
+// end_at är aldrig tidigare än soldAt(). Det grova villkoret på end_at ändrar därför inte
+// urvalet, men låter databasen hoppa direkt till perioden i indexet listings_status_end.
+const endedSql = (d) => (d == null ? ENDED_ALL : `${ENDED_ALL} AND end_at > date('now', '-' || ?1 || ' days', '-1 day')`);
 
 // Segment i SQL (samma indelning som förhandsvisningen, förenklad): serier som
 // inte är djur, smurfar, partier (ord som "st", "paket", "samling" …), hästar
@@ -37,8 +40,10 @@ const medianSql = (groupExpr, where) => `
     FROM listings WHERE ${where} AND status = 'Såld' AND price > 0)
   WHERE rn IN ((n + 1) / 2, (n + 2) / 2) GROUP BY g`;
 
+export const marketDays = (days = 30) => (days == null || days === "all" ? null : Math.max(1, Math.min(Number(days) || 30, 3650)));
 export async function marketStats(db, { days = 30 } = {}) {
-  const d = days == null || days === "all" ? null : Math.max(1, Math.min(Number(days) || 30, 3650));
+  const d = marketDays(days);
+  const ENDED = endedSql(d);
   // Dag för kortare perioder, vecka (från måndag) för längre.
   const bucket = (col) => (d != null && d <= 31 ? `substr(${col}, 1, 10)` : `date(substr(${col}, 1, 10), '-6 days', 'weekday 1')`);
   const q = (sql) => db.prepare(sql).bind(d);
@@ -55,9 +60,10 @@ export async function marketStats(db, { days = 30 } = {}) {
        WHERE ${ENDED} AND type = 'auktion' GROUP BY hour ORDER BY hour`),
     q(`SELECT ${SEGMENT} AS segment, COUNT(*) AS ended, SUM(status = 'Såld') AS sold FROM listings WHERE ${ENDED} GROUP BY segment ORDER BY sold DESC`),
     q(medianSql(SEGMENT, ENDED.replace("status IN ('Såld', 'Osåld') AND ", ""))),
-    db.prepare(`SELECT ${SEGMENT} AS segment, COUNT(*) AS active FROM listings WHERE ${SCHLEICH} AND status = 'Aktiv' AND end_at >= date('now') GROUP BY segment`),
+    // Aktiva är ungefär hälften av alla annonser: rakt igenom går fortare än via index.
+    db.prepare(`SELECT ${SEGMENT} AS segment, COUNT(*) AS active FROM listings NOT INDEXED WHERE ${SCHLEICH} AND status = 'Aktiv' AND end_at >= date('now') GROUP BY segment`),
     db.prepare(
-      `SELECT date(substr(end_at, 1, 10), '-6 days', 'weekday 1') AS b, COUNT(*) AS n FROM listings
+      `SELECT date(substr(end_at, 1, 10), '-6 days', 'weekday 1') AS b, COUNT(*) AS n FROM listings NOT INDEXED
        WHERE ${SCHLEICH} AND status = 'Aktiv' AND ${DAY} >= date('now') AND ${DAY} < date('now', '+63 days') GROUP BY b ORDER BY b`,
     ),
   ]);

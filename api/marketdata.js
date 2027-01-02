@@ -136,7 +136,7 @@ export async function POST(request) {
         return json({ ok: true, db: await dbStatus() });
       case "dashboard":
         if (!dbConfigured()) return json({ ok: false, error: "APP_TOKEN saknas på servern" }, 400);
-        return json({ ok: true, ...(await dbDashboard()) });
+        return json({ ok: true, ...(await dbDashboard({ fresh: body.fresh === true })) });
       case "competitors":
         if (!dbConfigured()) return json({ ok: false, error: "APP_TOKEN saknas på servern" }, 400);
         return json({ ok: true, ...(await dbCompetitors({ limit: body.limit, min: body.min })) });
@@ -222,7 +222,7 @@ export async function POST(request) {
         return json({ ok: true, ...(await dbMarket({ days: body.days === "all" ? null : body.days })) });
       case "products":
         if (!dbConfigured()) return json({ ok: false, error: "APP_TOKEN saknas på servern" }, 400);
-        return json({ ok: true, ...(await dbProducts({ limit: body.limit })) });
+        return json({ ok: true, ...(await dbProducts({ limit: body.limit, fresh: body.fresh === true })) });
       case "products_relink": {
         const [linked, categories] = await Promise.all([relinkProducts(), syncCategories().catch((err) => ({ error: err.message }))]);
         return json({ ok: true, ...linked, categories });

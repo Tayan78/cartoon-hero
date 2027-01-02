@@ -87,7 +87,7 @@ export async function syncTraderaListings(db, now = new Date().toISOString()) {
     db,
     `UPDATE inv_listings SET status = 'avslutad', checked_at = ?1, updated_at = ?1
       WHERE channel = 'tradera' AND status = 'aktiv'
-        AND external_id IN (SELECT id FROM listings WHERE status = 'Osåld' AND end_at < ?1)
+        AND EXISTS (SELECT 1 FROM listings l WHERE l.id = inv_listings.external_id AND +l.status = 'Osåld' AND +l.end_at < ?1)
         AND NOT EXISTS (SELECT 1 FROM own_sales s WHERE s.item_id = inv_listings.external_id)
       RETURNING id`,
     now,
@@ -96,17 +96,20 @@ export async function syncTraderaListings(db, now = new Date().toISOString()) {
     db,
     `UPDATE inv_listings SET status = 'aktiv', checked_at = ?1, updated_at = ?1
       WHERE channel = 'tradera' AND status = 'avslutad'
-        AND external_id IN (SELECT id FROM listings WHERE status = 'Aktiv' AND end_at > ?1)
+        AND EXISTS (SELECT 1 FROM listings l WHERE l.id = inv_listings.external_id AND +l.status = 'Aktiv' AND +l.end_at > ?1)
       RETURNING id`,
     now,
   );
   const fresh = await all(
     db,
-    `SELECT l.id, l.title, l.price, l.url, l.start_at FROM listings l JOIN sellers s ON s.id = l.seller_id AND s.own = 1
-      WHERE l.status = 'Aktiv' AND l.end_at > ?1
-        AND NOT EXISTS (SELECT 1 FROM inv_listings x WHERE x.channel = 'tradera' AND x.external_id = l.id)
+    // Listorna läses en gång var i stället för en gång per annons. Förut gick frågan igenom
+    // alla annonser i databasen och tog 14 sekunder.
+    // +l.end_at håller kvar indexet på säljare (annars väljs det på status).
+    `SELECT l.id, l.title, l.price, l.url, l.start_at FROM listings l
+      WHERE l.seller_id IN (SELECT id FROM sellers WHERE own = 1) AND l.status = 'Aktiv' AND +l.end_at > ?1
+        AND l.id NOT IN (SELECT external_id FROM inv_listings WHERE channel = 'tradera')
         -- Fotad med lager-ID: annonsen hör till just det exemplaret och kopplas av importen.
-        AND NOT EXISTS (SELECT 1 FROM ads a WHERE lower(a.title) = lower(l.title) AND json_extract(a.settings, '$.inv_item') IS NOT NULL)
+        AND lower(COALESCE(l.title, '')) NOT IN (SELECT lower(title) FROM ads WHERE title IS NOT NULL AND json_extract(settings, '$.inv_item') IS NOT NULL)
       ORDER BY l.start_at, l.id`,
     now,
   );

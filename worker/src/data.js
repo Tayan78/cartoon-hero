@@ -1,7 +1,7 @@
 // Databasen (D1) för marknadsdata. Appen på Vercel skriver och läser via de här
 // adresserna (med x-app-token). Raderna skickas som JSON och skrivs med en enda
 // SQL-sats per tabell (json_each), så att en hel säljare blir några få frågor.
-import { marketStats } from "./analytics.js";
+import { marketDays, marketStats } from "./analytics.js";
 import { modelStats } from "./model.js";
 import { own } from "./own.js";
 import { ads, dataUrlBytes, putImage } from "./ads.js";
@@ -23,7 +23,8 @@ import { analysisStatus } from "./analysis.js";
 import { catalog } from "./catalog.js";
 import { figrefs } from "./figrefs.js";
 import { site } from "./site.js";
-import { addUsage, competitors, dashboard, productStats, recordRun, weekStats } from "./monitor.js";
+import { addUsage, competitors, dashboard, dashboardNumbers, foldCounts, LISTING_COUNTS, productStats, recordRun, weekStats } from "./monitor.js";
+import { TTL, cachedStats, expireStats } from "./statscache.js";
 
 // Första bilden i en egen Tradera-annons (annonsdetaljen, GET /v4/items/{id}).
 async function traderaFirstImage(env, id) {
@@ -227,19 +228,18 @@ export async function sellerList(db, { watched = false } = {}) {
 }
 
 export async function dbStatus(db) {
-  const [totals, niches, sellers, prices] = await db.batch([
-    db.prepare("SELECT COUNT(*) AS listings, SUM(status = 'Såld') AS sold, SUM(status = 'Aktiv') AS active, MAX(last_seen) AS last_seen FROM listings"),
-    db.prepare("SELECT COALESCE(niche, '') AS niche, COUNT(*) AS listings, SUM(status = 'Såld') AS sold FROM listings GROUP BY niche ORDER BY listings DESC"),
+  const [counts, sellers, prices] = await db.batch([
+    db.prepare(LISTING_COUNTS),
     db.prepare("SELECT COUNT(*) AS sellers, SUM(watched = 1) AS watched FROM sellers"),
     db.prepare("SELECT COUNT(*) AS price_points FROM price_history"),
   ]);
-  const t = totals.results[0] ?? {};
+  const t = foldCounts(counts.results);
   return {
-    listings: t.listings ?? 0,
-    sold: t.sold ?? 0,
-    active: t.active ?? 0,
-    last_seen: t.last_seen ?? null,
-    niches: niches.results,
+    listings: t.listings,
+    sold: t.sold,
+    active: t.active,
+    last_seen: t.last_change,
+    niches: t.niches.map(({ key, ...n }) => ({ niche: key, ...n })),
     sellers: sellers.results[0]?.sellers ?? 0,
     watched: sellers.results[0]?.watched ?? 0,
     price_points: prices.results[0]?.price_points ?? 0,
@@ -276,13 +276,17 @@ export async function handleData(request, env, path, extra = {}) {
   if (!env.DB) return Response.json({ ok: false, error: "Databasen (DB) är inte kopplad" }, { status: 500 });
   try {
     if (path === "/data/status") return Response.json({ ok: true, ...(await dbStatus(env.DB)) });
-    if (path === "/data/dashboard") return Response.json({ ok: true, ...(await dashboard(env.DB)), watcher: extra.watcher ?? null, external: await externalStatus(env, Date.now(), { follow: true }).catch((err) => ({ error: String(err?.message ?? err) })), analysis: await analysisStatus(env).catch((err) => ({ error: String(err?.message ?? err) })) });
+    if (path === "/data/dashboard") return Response.json({ ok: true, ...(await dashboard(env.DB, { numbers: await cachedStats(env.DB, "drift", TTL.drift, () => dashboardNumbers(env.DB), { fresh: new URL(request.url).searchParams.get("fresh") === "1" }) })), watcher: extra.watcher ?? null, external: await externalStatus(env, Date.now(), { follow: true }).catch((err) => ({ error: String(err?.message ?? err) })), analysis: await analysisStatus(env).catch((err) => ({ error: String(err?.message ?? err) })) });
     if (request.method !== "POST") return Response.json({ ok: false, error: "POST krävs" }, { status: 405 });
     const body = await request.json();
     if (path === "/data/query") return Response.json({ ok: true, ...(await queryListings(env.DB, body)) });
     if (path === "/data/unresolved") return Response.json({ ok: true, ...(await unresolvedListings(env.DB, body)) });
     if (path === "/data/usage") return Response.json({ ok: true, ...(await addUsage(env.DB, body.counts)) });
-    if (path === "/data/run") return Response.json({ ok: true, ...(await recordRun(env.DB, body)) });
+    if (path === "/data/run") {
+      const out = await recordRun(env.DB, body);
+      if (body.id && !body.progress) await expireStats(env.DB);
+      return Response.json({ ok: true, ...out });
+    }
     if (path === "/data/competitors") return Response.json({ ok: true, ...(await competitors(env.DB, body)) });
     if (path === "/data/ads") return Response.json({ ok: true, ...(await ads(env, body)) });
     if (path === "/data/seller-list") return Response.json({ ok: true, ...(await sellerList(env.DB, body)) });
@@ -291,7 +295,7 @@ export async function handleData(request, env, path, extra = {}) {
     if (path === "/data/model") return Response.json({ ok: true, ...(await modelStats(env.DB, body)) });
     if (path === "/data/league") return Response.json({ ok: true, ...(await league(env.DB, body)) });
     if (path === "/data/week") return Response.json({ ok: true, ...(await weekStats(env.DB, body)) });
-    if (path === "/data/products") return Response.json({ ok: true, ...(await productStats(env.DB, body)) });
+    if (path === "/data/products") return Response.json({ ok: true, ...(await cachedStats(env.DB, `produkter:${Number(body.limit) || 30}`, TTL.produkter, () => productStats(env.DB, body), { fresh: body.fresh === true })) });
     if (path === "/data/texts") return Response.json({ ok: true, ...(await listingTexts(env.DB, body)) });
     if (path === "/data/figrefs") return Response.json({ ok: true, ...(await figrefs(env.DB, body)) });
     if (path === "/data/catalog") return Response.json({ ok: true, ...(await catalog(env, body)) });
@@ -313,7 +317,7 @@ export async function handleData(request, env, path, extra = {}) {
             receipt_photo: (db, b, now) => receiptPhoto(db, b, now, (key, image) => putImage(env, key, dataUrlBytes(image))),
             tradera_image: (db, b, now) => traderaImage(db, b, now, (id) => traderaFirstImage(env, id), (key, bytes) => putImage(env, key, bytes)),
           })) });
-    if (path === "/data/market") return Response.json({ ok: true, ...(await marketStats(env.DB, body)) });
+    if (path === "/data/market") return Response.json({ ok: true, ...(await cachedStats(env.DB, `marknad:${marketDays(body.days) ?? "allt"}`, TTL.marknad, () => marketStats(env.DB, body))) });
     if (path === "/data/needs-detail") return Response.json({ ok: true, ...(await needsDetail(env.DB, body)) });
     const { rows } = body;
     if (!Array.isArray(rows)) return Response.json({ ok: false, error: "rows saknas" }, { status: 400 });

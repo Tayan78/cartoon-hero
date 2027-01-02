@@ -48,27 +48,67 @@ export async function recordRun(db, { id, name, started_at, finished_at, status,
 
 const UNRESOLVED = `COALESCE(type, '') <> 'auktion' AND end_at IS NOT NULL AND end_at < ?1 AND (status IS NULL OR status = 'Aktiv')`;
 
-export async function dashboard(db, { now = Date.now() } = {}) {
-  const nowIso = new Date(now).toISOString();
-  const since = today(now - 13 * 86400000);
-  const growthSince = today(now - 59 * 86400000);
-  const [totals, niches, series, sources, sellers, prices, unresolved, growth, soldByMonth, runs, usage] = await db.batch([
-    db.prepare("SELECT COUNT(*) AS listings, SUM(status = 'Såld') AS sold, SUM(status = 'Osåld') AS unsold, SUM(status = 'Aktiv') AS active, MAX(last_seen) AS last_change FROM listings"),
-    db.prepare("SELECT COALESCE(niche, '') AS key, COUNT(*) AS listings, SUM(status = 'Såld') AS sold FROM listings GROUP BY key ORDER BY listings DESC"),
-    db.prepare("SELECT COALESCE(series, '') AS key, COUNT(*) AS listings, SUM(status = 'Såld') AS sold FROM listings GROUP BY key ORDER BY listings DESC"),
-    db.prepare("SELECT COALESCE(source, 'arket') AS key, COUNT(*) AS listings FROM listings GROUP BY key ORDER BY listings DESC"),
+// Alla annonser räknade i ett svep: totalt och per nisch, serie och källa. Svaret är drygt
+// hundra rader, så summeringen görs här i stället för med en fråga per uppdelning.
+// NOT INDEXED: alla rader behövs, och rakt igenom går fortare än att slå upp dem en och en.
+export const LISTING_COUNTS = "SELECT niche, series, source, status, COUNT(*) AS n, MAX(last_seen) AS last_seen FROM listings NOT INDEXED GROUP BY niche, series, source, status";
+export function foldCounts(rows) {
+  const out = { listings: 0, sold: 0, unsold: 0, active: 0, last_change: null };
+  const groups = { niches: new Map(), series: new Map(), sources: new Map() };
+  for (const r of rows) {
+    const sold = r.status === "Såld" ? r.n : 0;
+    out.listings += r.n;
+    out.sold += sold;
+    if (r.status === "Osåld") out.unsold += r.n;
+    if (r.status === "Aktiv") out.active += r.n;
+    if (r.last_seen && (!out.last_change || r.last_seen > out.last_change)) out.last_change = r.last_seen;
+    for (const [name, key] of [["niches", r.niche ?? ""], ["series", r.series ?? ""], ["sources", r.source ?? "arket"]]) {
+      const g = groups[name].get(key) ?? { key, listings: 0, sold: 0 };
+      g.listings += r.n;
+      g.sold += sold;
+      groups[name].set(key, g);
+    }
+  }
+  for (const [name, m] of Object.entries(groups)) out[name] = [...m.values()].sort((a, b) => b.listings - a.listings);
+  return out;
+}
+
+// De tunga siffrorna i Drift. Sparas en stund av /data/dashboard (statscache.js).
+export async function dashboardNumbers(db, { now = Date.now() } = {}) {
+  const [counts, sellers, prices, unresolved, growth, soldByMonth] = await db.batch([
+    db.prepare(LISTING_COUNTS),
     db.prepare("SELECT COUNT(*) AS sellers, SUM(watched = 1) AS watched, (SELECT COUNT(DISTINCT seller_id) FROM listings) AS all_sellers FROM sellers"),
     db.prepare("SELECT COUNT(*) AS price_points FROM price_history"),
-    db.prepare(`SELECT COUNT(*) AS n FROM listings WHERE ${UNRESOLVED}`).bind(nowIso),
-    db.prepare("SELECT substr(first_seen, 1, 10) AS day, COUNT(*) AS n FROM listings WHERE first_seen >= ?1 GROUP BY day ORDER BY day").bind(growthSince),
+    db.prepare(`SELECT COUNT(*) AS n FROM listings WHERE ${UNRESOLVED}`).bind(new Date(now).toISOString()),
+    db.prepare("SELECT substr(first_seen, 1, 10) AS day, COUNT(*) AS n FROM listings WHERE first_seen >= ?1 GROUP BY day ORDER BY day").bind(today(now - 59 * 86400000)),
     db.prepare(`SELECT substr(${soldAt()}, 1, 7) AS month, COUNT(*) AS n FROM listings WHERE status = 'Såld' AND end_at IS NOT NULL AND substr(${soldAt()}, 1, 10) <= date('now', '+1 day') GROUP BY month ORDER BY month`),
+  ]);
+  const s = sellers.results[0] ?? {};
+  return {
+    db: {
+      ...foldCounts(counts.results),
+      unresolved: unresolved.results[0]?.n ?? 0,
+      price_points: prices.results[0]?.price_points ?? 0,
+      sellers: s.sellers ?? 0,
+      watched: s.watched ?? 0,
+      all_sellers: s.all_sellers ?? 0,
+      size_bytes: counts.meta?.size_after ?? null,
+    },
+    growth: growth.results,
+    sold_by_month: soldByMonth.results,
+  };
+}
+
+// Körningar, anrop och Tradera-kontot läses alltid färskt. numbers = siffrorna ovan.
+export async function dashboard(db, { now = Date.now(), numbers } = {}) {
+  const since = today(now - 13 * 86400000);
+  const heavy = numbers ?? (await dashboardNumbers(db, { now }));
+  const [runs, usage] = await db.batch([
     db.prepare(
       "SELECT name, started_at, finished_at, updated_at, status, summary FROM runs r WHERE (SELECT COUNT(*) FROM runs r2 WHERE r2.name = r.name AND r2.started_at > r.started_at) < 3 ORDER BY name, started_at DESC",
     ),
     db.prepare("SELECT day, api, count FROM usage WHERE day >= ?1 ORDER BY day").bind(since),
   ]);
-  const t = totals.results[0] ?? {};
-  const s = sellers.results[0] ?? {};
   // Ditt Tradera-konto: när nyckeln går ut och senaste hämtningen av ordrar (aldrig själva nyckeln).
   let ownAuth = null;
   try {
@@ -84,25 +124,8 @@ export async function dashboard(db, { now = Date.now() } = {}) {
   const runsByName = {};
   for (const r of runs.results) (runsByName[r.name] ??= []).push(r);
   return {
-    now: nowIso,
-    db: {
-      listings: t.listings ?? 0,
-      sold: t.sold ?? 0,
-      unsold: t.unsold ?? 0,
-      active: t.active ?? 0,
-      last_change: t.last_change ?? null,
-      unresolved: unresolved.results[0]?.n ?? 0,
-      price_points: prices.results[0]?.price_points ?? 0,
-      sellers: s.sellers ?? 0,
-      watched: s.watched ?? 0,
-      all_sellers: s.all_sellers ?? 0,
-      size_bytes: totals.meta?.size_after ?? null,
-      niches: niches.results,
-      series: series.results,
-      sources: sources.results,
-    },
-    growth: growth.results,
-    sold_by_month: soldByMonth.results,
+    now: new Date(now).toISOString(),
+    ...heavy,
     runs: runsByName,
     usage: usage.results,
     own_auth: ownAuth,
