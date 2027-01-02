@@ -287,11 +287,12 @@ async function draftSave(db, body, now) {
   const version = (cur?.version ?? 0) + 1;
   // Villkoret på versionen gör att två samtidiga sparningar inte båda går igenom. Villkoret på
   // mottagningen prövas i samma sats som raden skrivs: en sparning som var på väg när
-  // mottagningen bekräftades kan då inte lägga tillbaka utkastet efteråt.
+  // mottagningen bekräftades kan då inte lägga tillbaka utkastet efteråt. Detsamma gäller ett
+  // inköp som tagits bort.
   await db
     .prepare(
       `INSERT INTO inv_receipt_drafts (receipt_id, purchase_id, data, version, device, updated_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM batch_receipts WHERE id = ?1)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM batch_receipts WHERE id = ?1) AND EXISTS (SELECT 1 FROM purchases WHERE id = ?2)
        ON CONFLICT(receipt_id) DO UPDATE SET data = excluded.data, version = excluded.version, device = excluded.device, updated_at = excluded.updated_at
        WHERE inv_receipt_drafts.version = ?7`,
     )

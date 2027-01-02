@@ -741,6 +741,42 @@ async function itemEconomics(db, purchaseId) {
   return res;
 }
 
+// ---------- ta bort ett inköp ----------
+// Bara tomma inköp: det som finns i lagret, i historiken eller i bokföringen får aldrig tappa
+// sitt inköp. Första träffen är förklaringen som visas i appen.
+const KEEPS = [
+  ["inventory_items", "det har figurer i lagret"],
+  ["inv_bags", "det har påsar i lagret"],
+  ["inv_qty_moves", "det har reservdelar eller kasserade delar"],
+  ["batch_receipts", "det är redan mottaget"],
+  ["ads", "det har annonser"],
+  ["own_items", "det har fotade annonser"],
+  ["inventory_events", "det har historik i lagret"],
+];
+async function deleteBlock(db, p) {
+  if (p.receipt_id) return "det har ett kvitto i bokföringen";
+  const hit = await one(db, `SELECT ${KEEPS.map(([t], i) => `EXISTS (SELECT 1 FROM ${t} WHERE purchase_id = ?1) AS k${i}`).join(", ")}`, p.id);
+  return KEEPS.find((_, i) => hit[`k${i}`])?.[1] ?? null;
+}
+
+async function purchaseDelete(db, body) {
+  const id = int(body.purchase_id);
+  const p = await one(db, "SELECT * FROM purchases WHERE id = ?1", id);
+  if (!p) return { deleted: true }; // redan borttaget (dubbeltryck)
+  const why = await deleteBlock(db, p);
+  if (why) throw new Blocked(`Inköpet går inte att ta bort: ${why}.`);
+  // Villkoren prövas igen i samma sats som raderingen, om något hinner läggas in emellan.
+  // Påbörjad mottagning följer med. En sparad värdering ligger kvar men släpper inköpet.
+  const gone = "NOT EXISTS (SELECT 1 FROM purchases WHERE id = ?1)";
+  const [del] = await db.batch([
+    db.prepare(`DELETE FROM purchases WHERE id = ?1 AND receipt_id IS NULL AND ${KEEPS.map(([t]) => `NOT EXISTS (SELECT 1 FROM ${t} WHERE purchase_id = ?1)`).join(" AND ")} RETURNING id`).bind(id),
+    db.prepare(`DELETE FROM inv_receipt_drafts WHERE purchase_id = ?1 AND ${gone}`).bind(id),
+    db.prepare(`UPDATE quick_lots SET purchase_id = NULL WHERE purchase_id = ?1 AND ${gone}`).bind(id),
+  ]);
+  if (!del.results.length) throw new Blocked("Inköpet ändrades just. Ladda om och försök igen.");
+  return { deleted: true };
+}
+
 async function batchView(db, body) {
   const p = await one(db, "SELECT * FROM purchases WHERE id = ?1", int(body.purchase_id));
   if (!p) throw new Error("Inköpet finns inte");
@@ -771,6 +807,7 @@ async function batchView(db, body) {
     purchase: { ...p, cost_ore: cost },
     classes: await purchaseClasses(db, p).catch(() => null), // null innan migreringen 0024 körts
     progress: (await batchProgress(db, [p], p.id).catch(() => null))?.get(p.id) ?? null,
+    delete_block: await deleteBlock(db, p).catch(() => undefined), // varför inköpet inte går att ta bort, null = går bra
     counts,
     expected: p.item_count ?? null,
     economics: {
@@ -929,7 +966,7 @@ export async function enabled(db) {
 const OPS = {
   receive, close_batch: closeBatch, void_item: voidItem, items, item_update: itemUpdate, move, locations, stocktake, link, unlink, listings,
   sale, order: (db, b) => orderView(db, int(b.order_id)), orders, pick, order_status: orderStatus, return: returnItems, return_check: returnCheck, refund,
-  tasks, task_done: taskDone, solve_sale: solveSale, batch: batchView, batches, dashboard, history,
+  tasks, task_done: taskDone, solve_sale: solveSale, batch: batchView, batches, purchase_delete: purchaseDelete, dashboard, history,
   ...RECEIVE_OPS,
   ...LARGE_OPS,
 };

@@ -796,6 +796,27 @@ await page.click('[data-tab="home"]');
 await page.waitForTimeout(300);
 await page.click('[data-tab="lager"]');
 await lagerPanel(page, "batches");
+// Ett testinköp går att ta bort så länge det är tomt. Annars förklarar appen varför.
+await page.click('#l-batches [data-pa="new"]');
+await page.fill("#l-new-title", "Felköp");
+await page.fill("#l-new-price", "100");
+await page.click('#l-new-form button[type="submit"]');
+await page.waitForSelector('#l-batch [data-pa="delete"]', { timeout: 4000 }).catch(() => fail("Ta bort inköpet saknas"));
+if (process.env.SHOT_DEL) await page.screenshot({ path: process.env.SHOT_DEL, fullPage: true, style: SHOT_STYLE });
+const asked = []; // rutorna besvaras av lyssnaren ovan, här noteras bara texten
+const note = (dlg) => asked.push(`${dlg.type()}: ${dlg.message()}`);
+page.on("dialog", note);
+await page.click('#l-batch [data-pa="delete"]');
+await waitText("#l-status", /Felköp är borttaget/, "inköpet tas inte bort");
+if (!/confirm: Ta bort Felköp\?/.test(asked[0] ?? "")) fail("borttagningen bekräftas inte först");
+await page.waitForSelector("#l-batches .pa-row", { timeout: 4000 });
+if (/Felköp/.test(await page.textContent("#l-batches"))) fail("det borttagna inköpet ligger kvar i listan");
+if (lagerDb.sqlite.prepare("SELECT COUNT(*) AS n FROM purchases WHERE title = 'Felköp'").get().n) fail("inköpet ligger kvar i databasen");
+await page.click('#l-batches [data-batch]:has-text("Hästar, ryttare")');
+await page.click('#l-batch [data-pa="delete"]');
+if (!/alert: Hästar, ryttare, stall går inte att ta bort: det har figurer/.test(asked[1] ?? "")) fail(`det förklaras inte varför partiet inte går att ta bort: ${asked[1]}`);
+page.off("dialog", note);
+await page.click("#pa-back");
 await page.click('#l-batches [data-pa="new"]');
 await page.fill("#l-new-title", "Stallparti");
 await page.fill("#l-new-price", "500");
