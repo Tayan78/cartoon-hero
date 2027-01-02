@@ -418,6 +418,7 @@ button:disabled { opacity: .4; }
 .dot.bad { background: var(--red); }
 .home-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; margin: 14px 0 4px; }
 .link { background: none; border: 0; color: var(--link); font: inherit; font-size: 15px; font-weight: 600; min-height: 44px; padding: 6px 2px; }
+.link.danger { color: var(--red); }
 .small { font-size: 15px; }
 
 /* Flikrad: Fota som stor knapp i mitten */

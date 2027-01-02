@@ -62,7 +62,7 @@ const writeLocal = (dr) => {
     if (dr) localStorage.setItem(key(dr.purchase_id), JSON.stringify(dr));
   } catch {}
 };
-const clearLocal = (pid) => {
+export const clearLocal = (pid) => {
   try {
     localStorage.removeItem(key(pid));
   } catch {}

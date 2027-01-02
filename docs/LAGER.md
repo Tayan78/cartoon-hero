@@ -196,6 +196,9 @@ finns kvar under "Fotolänk" för den som vill klistra in en adress.
 ## Gå igenom i telefonen: från Nytt inköp till Skickad
 
 1. **Lager → Partier → Nytt inköp.** Skriv vad, pris, var och antal om du vet det. Spara.
+   Blev det fel: öppna partiet och tryck **Ta bort inköpet**. Det går så länge inköpet är
+   tomt. Finns det figurer, påsar, delar, annonser, historik eller ett kvitto säger appen
+   vad som hindrar (`purchase_delete`, `deleteBlock` i `worker/src/inventory.js`).
 2. **Ta emot partiet.** Räkna ner figurerna, välj låda och tryck **Klar**. Du får antalet,
    lådan att märka, batch-ID och id-serien (S00001 till S00065).
 3. **Lager.** Sök eller filtrera. Bocka i exemplar, skriv ny plats och tryck

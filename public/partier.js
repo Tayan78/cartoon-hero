@@ -8,7 +8,7 @@
 // Varje sida är en egen post i webbläsarens historik, så att telefonens bakåtsvep går ett
 // steg upp precis som länken överst. Steget (stage) och antalen räknas fram av servern.
 import { CATEGORIES, PERSONS, categoryLabel } from "./categories.js";
-import { closeReceive, hasLocalDraft, leaveReceive, openReceive } from "./receive.js";
+import { clearLocal, closeReceive, hasLocalDraft, leaveReceive, openReceive } from "./receive.js";
 import { ARROW } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
@@ -262,8 +262,33 @@ function partyPage(r) {
       ${x?.utred ? linkRow('data-pa="parts"', "Att utreda", `${x.utred} st`) : ""}
       ${got && g.stage !== "ta_emot" && !draft && st.can_receive ? linkRow(`data-receive="${p.id}"`, "Ta emot fler") : ""}
     </div>
+    ${r.delete_block === undefined ? "" : `<button type="button" class="link danger" data-pa="delete">Ta bort inköpet</button>`}
     ${cta.length ? `<div class="pa-cta">${cta.map(([attr, text], i) => `<button type="button" class="${i ? "secondary" : "primary"} big" ${attr}>${text}</button>`).join("")}</div>` : ""}
   </div>`;
+}
+
+// Bara tomma inköp går att ta bort. Annars förklarar appen varför.
+async function deletePurchase(btn) {
+  const { id } = now;
+  const r = cache.get(id);
+  const { p } = infoOf(r);
+  if (r.delete_block) {
+    const tip = r.items.some(removable) ? " Räknade du fel? Öppna Innehåll och tryck Rätta antalet." : "";
+    return alert(`${title(p)} går inte att ta bort: ${r.delete_block}.${tip}`);
+  }
+  const draft = r.classes?.draft || hasLocalDraft(id) ? " Den påbörjade mottagningen försvinner också." : "";
+  if (!confirm(`Ta bort ${title(p)}?${draft} Det går inte att ångra.`)) return;
+  btn.disabled = true;
+  if (!(await d.run(() => d.inv("purchase_delete", { purchase_id: id })))) {
+    btn.disabled = false;
+    return refresh();
+  }
+  clearLocal(id);
+  cache.delete(id);
+  list = list?.filter((b) => b.id !== id) ?? null;
+  if (now.id !== id) return;
+  up();
+  d.status(`✓ ${title(p)} är borttaget`);
 }
 
 function contentPage(r) {
@@ -470,6 +495,7 @@ const ACTIONS = {
   money: () => go("money"),
   fix: () => go("fix"),
   savefix: saveFix,
+  delete: deletePurchase,
   large: () => d.setPanel("large"),
   parts: () => d.setPanel("parts"),
   place: () => d.openItems("saknar_plats"),
