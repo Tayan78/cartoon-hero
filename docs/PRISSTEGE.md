@@ -2,7 +2,7 @@
 
 Automatiska prissänkningar för Köp nu-annonser på Tradera, byggda ovanpå kampanjverktyget. **Levereras i simuleringsläge och pausad.** Inga priser, annonser eller omstartsinställningar ändras förrän du själv slår på det.
 
-Huvudregel: appen ändrar bara priset på den befintliga Köp nu-annonsen (`PUT /v4/listings/items/{id}/price`). Den avslutar, publicerar om eller startar aldrig om något. Allt som går fel registreras.
+Huvudregel: appen ändrar bara priset på den befintliga Köp nu-annonsen (`PUT /v4/listings/items/{id}/price`). Den avslutar, publicerar om eller startar aldrig om något. Allt som går fel registreras. (Att starta om utgångna annonser gör du själv under Lager, se `docs/LAGER.md`.)
 
 ## Vad som räknas
 

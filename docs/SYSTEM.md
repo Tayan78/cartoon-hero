@@ -48,7 +48,7 @@ data ligger, vilka nycklar som behövs och hur det driftsätts. Hemligheternas
 | `api/home.js` | Hem-skärmens siffror (SerpAPI-saldo, försäljning, topplista) |
 | `api/catalog.js` | Modellkatalogen: din Schleich-katalog med försäljningsdata, CSV och Sheets-länk |
 | `api/catalog.js` `registry` | Produktregistret: sök, produktkort, priser per land, titlar, granskning och modellförslag (se PRODUKTREGISTER.md) |
-| `api/campaign.js` | Kampanjverktyget: dina aktiva Tradera-annonser, prissänkning i klump, logg och Ångra |
+| `api/campaign.js` | Kampanjverktyget: dina aktiva Tradera-annonser, prissänkning i klump, logg och Ångra. Även omstart av utgångna annonser från Lager (`lib/relist.js`) |
 | `api/seller.js` | Säljaranalys via Tradera |
 | `api/save.js` | Spara skanning/lager till Google Sheet |
 | `api/image.js` | Proxy för Drive-bilder (ger filändelse till ProLister) |

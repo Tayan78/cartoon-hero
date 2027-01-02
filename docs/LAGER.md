@@ -154,7 +154,16 @@ Körs efter varje hämtning av dina ordrar, varje natt och när Hem frågar Trad
 - **Utgången osåld** blir `avslutad` i lagret (`syncTraderaListings`). Exemplaret visas i Lager-filtret **Utgångna på Tradera** och räknas på Hem. En aktiv Vinted-annons påverkar inte det.
 - **Omlagd** med samma rubrik kopplas till ett exemplar som väntade, ett exemplar per annons. Har annonsen fotats med lager-ID kopplas den av importen i stället. Är rubriken ändrad kopplar du för hand.
 
-Underlaget är dina egna annonser i `listings`. Appen lägger aldrig ut eller ändrar något på Tradera här.
+Underlaget är dina egna annonser i `listings`. Hämtningen lägger aldrig ut eller ändrar något på Tradera.
+
+#### Starta om på Tradera
+
+Lager → Utgångna på Tradera: markera figurerna (högst 25) och tryck **Starta om på Tradera**. Appen hämtar priset från Tradera, visar vilka annonser det gäller och frågar. Inget startas om automatiskt. Koden ligger i `lib/relist.js` (`relist_plan` och `relist` i `api/campaign.js`).
+
+- Tradera lägger upp annonsen igen med nytt annons-ID (`POST /v4/listings/items/{id}/restart`). Den måste vara avslutad, osåld och ha omstarter kvar. Annars visas Traderas förklaring.
+- Lagret prövas precis före varje omstart (`relist_plan`). Figurer som är sålda, reserverade eller utlagda på en annan kanal hoppas över. Ett paket startas bara om när alla figurer i det är lediga.
+- Den nya annonsen kopplas till samma figurer när den syns på Tradera. Syns den inte än ligger figuren kvar i listan. Nattens hämtning kopplar den på rubriken, eller så trycker du igen.
+- Samma annons startas aldrig om två gånger. Tappas svaret slås den nya annonsen upp i Traderas historik (`GET /v4/items/{id}/restarts`). Hittas den inte stannar körningen och du får titta i Mina annonser.
 
 ## Etapp 3: foto från kameran
 
