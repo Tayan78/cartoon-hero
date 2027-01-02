@@ -6,6 +6,9 @@ import { soldAt } from "./soldat.js";
 const SCHLEICH = "(l.niche IS NOT NULL OR l.series IS NOT NULL OR l.source = 'sök')";
 const SOLD = `l.status = 'Såld' AND ${SCHLEICH} AND l.seller_id IS NOT NULL`;
 const DAY = 86400000;
+// Såld under perioden. Det grova villkoret på end_at (ett dygns marginal för tidszoner) ändrar
+// inte urvalet, eftersom end_at aldrig är tidigare än soldAt(), men gör att indexet används.
+const BETWEEN = `l.end_at >= date(?1, '-1 day') AND julianday(${soldAt("l.")}) >= julianday(?1) AND julianday(${soldAt("l.")}) < julianday(?2)`;
 export const TOP_N = 10;
 
 // Svensk tid: förskjutning i minuter mot UTC vid en viss tidpunkt (sommar/vintertid).
@@ -74,7 +77,7 @@ async function ranking(db, from, to, metric = "revenue") {
     .prepare(
       `SELECT l.seller_id AS id, MAX(l.seller) AS alias, COUNT(*) AS sold, COALESCE(SUM(l.price), 0) AS revenue, COALESCE(MAX(s.own), 0) AS own
        FROM listings l LEFT JOIN sellers s ON s.id = l.seller_id
-       WHERE ${SOLD} AND julianday(${soldAt("l.")}) >= julianday(?1) AND julianday(${soldAt("l.")}) < julianday(?2)
+       WHERE ${SOLD} AND ${BETWEEN}
        GROUP BY l.seller_id ORDER BY ${order}`,
     )
     .bind(iso(from), iso(to))
@@ -84,7 +87,7 @@ async function ranking(db, from, to, metric = "revenue") {
 
 async function totals(db, from, to) {
   const { results } = await db
-    .prepare(`SELECT COUNT(*) AS sold, SUM(l.price) AS revenue FROM listings l WHERE ${SOLD} AND julianday(${soldAt("l.")}) >= julianday(?1) AND julianday(${soldAt("l.")}) < julianday(?2)`)
+    .prepare(`SELECT COUNT(*) AS sold, SUM(l.price) AS revenue FROM listings l WHERE ${SOLD} AND ${BETWEEN}`)
     .bind(iso(from), iso(to))
     .all();
   return { sold: results[0]?.sold ?? 0, revenue: results[0]?.revenue ?? 0 };

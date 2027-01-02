@@ -203,7 +203,8 @@ const ITEM_SQL = `SELECT i.*, p.batch_code,
   FROM inventory_items i LEFT JOIN purchases p ON p.id = i.purchase_id`;
 
 // Löpt ut osåld på Tradera och inte utlagd där igen (en Vinted-annons räknas inte).
-const ON_TRADERA = "SELECT 1 FROM inv_listing_items xi JOIN inv_listings xl ON xl.id = xi.listing_id WHERE xi.item_id = i.id AND xl.channel = 'tradera' AND xl.status";
+// CROSS JOIN låser ordningen: exemplarets egna annonser först, inte alla Tradera-annonser.
+const ON_TRADERA = "SELECT 1 FROM inv_listing_items xi CROSS JOIN inv_listings xl ON xl.id = xi.listing_id WHERE xi.item_id = i.id AND xl.channel = 'tradera' AND xl.status";
 export const EXPIRED_ITEM = `i.status = 'i_lager' AND EXISTS (${ON_TRADERA} = 'avslutad') AND NOT EXISTS (${ON_TRADERA} IN ('aktiv', 'spärrad', 'såld')) AND NOT EXISTS (SELECT 1 FROM inv_reservations xr WHERE xr.item_id = i.id AND xr.released_at IS NULL)`;
 
 const FILTERS = {

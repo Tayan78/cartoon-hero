@@ -3414,6 +3414,7 @@ function renderOps(d) {
     if (note) t.append(Object.assign(document.createElement("span"), { className: "metric-note", textContent: note }));
     return t;
   };
+  $("o-db-status").textContent = d.counted_at ? `Räknat ${fmtTime(d.counted_at)}.` : "";
   $("o-db").replaceChildren(
     tile("Annonser", nf(db.listings), `${nf(db.active)} aktiva`),
     tile("Sålda", nf(db.sold), `${nf(db.unsold)} osålda`),
@@ -3444,11 +3445,11 @@ function renderOps(d) {
   );
 }
 
-async function loadOps() {
+async function loadOps(fresh = false) {
   $("o-health").replaceChildren(Object.assign(document.createElement("li"), { className: "ops-ok", textContent: "Hämtar…" }));
-  loadProducts();
+  loadProducts(fresh);
   try {
-    renderOps(await marketApi({ action: "dashboard" }));
+    renderOps(await marketApi({ action: "dashboard", fresh }));
   } catch (err) {
     $("o-health").replaceChildren(Object.assign(document.createElement("li"), { className: "ops-bad", textContent: `${err.message}` }));
   }
@@ -3456,9 +3457,9 @@ async function loadOps() {
 
 // Produkter: hur stor del av Schleich-annonserna som är kopplade, och de mest sålda modellerna.
 const METHOD_LABELS = { rubrik: "nummer i rubriken", text: "nummer i texten", ai: "AI" };
-async function loadProducts() {
+async function loadProducts(fresh = false) {
   try {
-    const d = await marketApi({ action: "products", limit: 15 });
+    const d = await marketApi({ action: "products", limit: 15, fresh });
     const c = d.coverage ?? {};
     const tile = (label, value, note = "") => {
       const t = Object.assign(document.createElement("div"), { className: "metric" });
@@ -3501,14 +3502,14 @@ $("o-relink").addEventListener("click", async () => {
   try {
     const r = await marketApi({ action: "products_relink" });
     $("o-products-status").textContent = `✓ ${nf(r.linked)} nya kopplingar av ${nf(r.scanned)} annonser utan produkt.`;
-    setTimeout(loadProducts, 1500);
+    setTimeout(() => loadProducts(true), 1500);
   } catch (err) {
     $("o-products-status").textContent = `${err.message}`;
   }
 });
 
 
-$("o-refresh").addEventListener("click", loadOps);
+$("o-refresh").addEventListener("click", () => loadOps(true));
 
 // ---------- Marknadsanalys (Schleich på Tradera) ----------
 let biDays = store.get("bi_days", "30");
@@ -3583,7 +3584,10 @@ function renderBi(d) {
     if (note) t.append(Object.assign(document.createElement("span"), { className: "metric-note", textContent: note }));
     return t;
   };
-  $("bi-status").textContent = d.days ? "" : k.first_day ? `Allt sedan ${k.first_day} (det mesta från slutet av juni 2026).` : "";
+  $("bi-status").textContent = [
+    d.days || !k.first_day ? "" : `Allt sedan ${k.first_day} (det mesta från slutet av juni 2026).`,
+    d.counted_at ? `Räknat ${fmtTime(d.counted_at)}.` : "",
+  ].filter(Boolean).join(" ");
   $("bi-kpi").replaceChildren(
     tile("Sålda", nf(k.sold), `av ${nf(k.ended)} avslutade`),
     tile("Säljgrad", k.sell_through != null ? `${k.sell_through}\u00a0%` : "–", "sålda av avslutade"),

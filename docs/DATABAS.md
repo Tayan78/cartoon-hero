@@ -40,7 +40,7 @@ Hem → **Drift** visar på ett ställe:
 - **Anrop i dag** – per tjänst och dygn (tabellen `usage`): Tradera per metod (gräns 10 000), D1 skrivna rader (gräns 100 000), Gemini, Google Lens, Vision, Claude, notiser och fel. Appservern räknar i minnet och skickar samlat (`lib/usage.js`); bevakningen sparar räknarna i sin egen lagring och skriver var femte minut; workern räknar D1:s skrivna rader.
 - **Databasen** – siffror, nya annonser per dag, sålda per månad och fördelning per nisch, serie och källa.
 
-Adresser: `GET /data/dashboard`, `POST /data/usage { counts }`, `POST /data/run { name, started_at }` → id, sedan `{ id, finished_at, status, summary }`.
+Adresser: `GET /data/dashboard`, `GET /data/dashboard?fresh=1` (räknar om), `POST /data/usage { counts }`, `POST /data/run { name, started_at }` → id, sedan `{ id, finished_at, status, summary }`.
 
 ## Förslag på konkurrenter
 Marknadsdata → *Förslag från databasen*: säljare rankade efter sålda Schleich-annonser (rader med nisch, serie eller från Schleich-sökningen – inte bevakade säljares övriga sortiment), med sålda senaste 90 dagarna, säljgrad, medianpris och vad de mest säljer. Minst 10 annonser. **Bevaka** lägger till säljaren och samlar in hela sortimentet. Adress: `POST /data/competitors { limit, min }`.
@@ -123,6 +123,14 @@ Inställningen **Annonser i databasen** (Inställningar) flyttar Fota → Gransk
 - **AI direkt:** `commit`/`requeue` lägger annonsen i kön och startar `processAd` (lib/ads.js) i samma anrop – en annons per anrop, parallellt. `claim` tar bara annonser som väntar (eller fastnat i Bearbetas > 10 min); `list` startar om annonser som fastnat.
 - **Export:** CSV med bildlänkar direkt till R2; annonserna markeras Exporterad. Filen sparas/delas från appen (inte i Drive).
 - **Kopiering från Google Sheet:** knappen *Kopiera annonserna från Google Sheet* läser fliken Annonser (bara läsning) och kopierar varje annons och dess bilder (Drive → R2). Körs i steg i bakgrunden (`runs`: kopiering) och hoppar över det som redan kopierats.
+
+### Belastning: en fråga i taget (migration 0043)
+
+D1 kör en fråga i taget per databas. En fråga som läser hela `listings` (ca 57 000 annonser) får allt annat att vänta, och blir kön för lång svarar databasen *D1 DB is overloaded*. Det är alltså inte en kvot som tagit slut.
+
+- **Sparade siffror:** `stats_cache` håller Drifts databassiffror i 15 minuter och Marknaden och Produkter i en timme (`worker/src/statscache.js`). Appen visar *Räknat …*. Knappen ↻ i Drift räknar om direkt, och en klar insamling (`/data/run`) gör att nästa visning räknar om. Går omräkningen fel visas de förra siffrorna. Körningar, anrop och bevakningens status är alltid färska.
+- **Index:** `listings_status_end`, `listings_first_seen` och `listings_seller_status` (ersätter `listings_seller`).
+- **Nya frågor:** utgå från den lilla tabellen eller ett index, och räkna flera uppdelningar i ett svep (`LISTING_COUNTS`). `EXPLAIN QUERY PLAN` ska inte visa `SCAN listings` i något som körs ofta. `test/statscache.test.js` bevakar synken av dina annonser.
 
 ### Kostnadsspärrar (Cloudflare Workers Paid)
 Cloudflare har inget tak som stänger av vid en summa, så appen stoppar själv långt under det som ingår:
