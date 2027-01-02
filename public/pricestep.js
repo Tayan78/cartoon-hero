@@ -43,7 +43,7 @@ export function setupPriceStep(deps) {
       if (b.dataset.resume) await d.api({ action: "ps_pause", item_id: b.dataset.resume, resume: true, price_kr: Number(b.dataset.price) || undefined });
       loadRows();
     } catch (err) {
-      msg(`⚠️ ${err.message}`);
+      msg(`${err.message}`);
     }
   });
   $("ps-runs").addEventListener("click", (e) => {
@@ -63,7 +63,7 @@ export function setupPriceStep(deps) {
       msg(`Simulering klar: ${r.summary.proposals} förslag, ${r.summary.skipped} utan ändring. Inga priser ändrades.`);
       await openAutomation();
     } catch (err) {
-      msg(`⚠️ ${err.message}`);
+      msg(`${err.message}`);
     } finally {
       $("ps-simulate").disabled = false;
     }
@@ -74,7 +74,7 @@ export function setupPriceStep(deps) {
       msg(`${r.checked} osäkra utfall avstämda`);
       openAutomation();
     } catch (err) {
-      msg(`⚠️ ${err.message}`);
+      msg(`${err.message}`);
     }
   });
   $("ps-apply").addEventListener("click", async () => {
@@ -92,7 +92,7 @@ export function setupPriceStep(deps) {
       picked.clear();
       openAutomation();
     } catch (err) {
-      msg(`⚠️ ${err.message}`);
+      msg(`${err.message}`);
       paintTotals();
     }
   });
@@ -104,7 +104,7 @@ export function setupPriceStep(deps) {
       const r = await d.api({ action: "ps_base_confirm", items });
       msg(`${r.confirmed} baspriser sparade. Kör en ny simulering för att se förslagen.`);
     } catch (err) {
-      msg(`⚠️ ${err.message}`);
+      msg(`${err.message}`);
     }
   });
   $("ps-rules").addEventListener("change", async (e) => {
@@ -115,7 +115,7 @@ export function setupPriceStep(deps) {
       openAutomation();
     } catch (err) {
       cb.checked = !cb.checked;
-      msg(`⚠️ ${err.message}`);
+      msg(`${err.message}`);
     }
   });
   $("ps-set-save").addEventListener("click", async () => {
@@ -132,7 +132,7 @@ export function setupPriceStep(deps) {
       $("ps-set-msg").textContent = "✓ Sparat";
       openAutomation();
     } catch (err) {
-      $("ps-set-msg").textContent = `⚠️ ${err.message}`;
+      $("ps-set-msg").textContent = `${err.message}`;
     }
   });
 }
@@ -154,7 +154,7 @@ export async function openAutomation() {
   try {
     status = await d.api({ action: "ps_status" });
   } catch (err) {
-    $("ps-mode-note").textContent = `⚠️ ${err.message}`;
+    $("ps-mode-note").textContent = `${err.message}`;
     return;
   }
   paintStatus();
@@ -237,7 +237,7 @@ async function loadRows() {
     const r = await d.api({ action: "ps_changes", filter: filter || null, run_id: runId });
     rows = r.rows ?? [];
   } catch (err) {
-    $("ps-list").innerHTML = `<li class="hint">⚠️ ${esc(err.message)}</li>`;
+    $("ps-list").innerHTML = `<li class="hint">${esc(err.message)}</li>`;
     return;
   }
   for (const id of [...picked]) if (!rows.some((r) => r.id === id && r.status === "förslag")) picked.delete(id);

@@ -4,6 +4,19 @@ Exemplar med eget id (S00001), plats, mottagning av partier, inventering,
 annonskopplingar, order med reservation, uppgifter för avpublicering och import
 av exporten från Tradera och Vinted. Allt testat med syntetiska data.
 
+## Sidorna i appen
+
+Lager har fyra flikar. Allt annat är en egen sida med bakåt överst, och telefonens svep bakåt går samma väg.
+
+| Flik | Visar |
+|---|---|
+| Lådor | Sök, en rad per låda (antal och vad som ska fotas), Utan låda, och Mer: alla figurer, foto, inventering, stall och fordon, reservdelar, import |
+| Partier | Inköpen efter nästa steg |
+| Order | Ett packkort per order med bild, låda och pris. Packad, sedan Skickad |
+| Reda ut | Annonser att ta bort, Vinted-köp utan figurer och övrigt att kolla |
+
+**Vinted-köp utan figurer:** Vinted säger inte vilka figurer ett paketköp gällde. Öppna köpet, bocka för annonserna och spara. Servern (`solve_sale`) skapar ordern, fördelar priset efter annonspriserna, stänger uppgiften och säger till om annonser behöver tas bort på Tradera. Köp äldre än fem dagar räknas som skickade direkt.
+
 ## Vad som återanvänds
 
 - **Inköp** (`purchases`) är partiet. Nytt inköp sparas med samma `purchase_save`
@@ -64,7 +77,7 @@ som publicerats från appen blir ett exemplar med titel, modell, första bilden 
   skapa exemplaren ändå (då utan annonskoppling).
 - Kostnaden fördelas i annonsens inköp och är preliminär tills partiet stängs.
   Annonser utan inköp hamnar i INGÅENDE-LAGER-2026 med okänd kostnad.
-- Exemplaren får ingen plats. De syns under filtret Saknar plats.
+- Exemplaren får ingen plats. De syns under filtret Utan låda.
 - Hämtningen kan köras igen: en annons blir aldrig två exemplar.
 
 **Övriga Tradera-annonser** (skapade utanför appen): knappen "Hämta övriga
@@ -72,7 +85,7 @@ Tradera-annonser" lägger dina aktiva annonser utan exemplar i Låda för låda.
 Där bekräftar du antal och låda, så skapas exemplaren i INGÅENDE-LAGER-2026 och
 kopplas. Sålda och annonser som redan har exemplar tas inte med.
 Lådan är valfri. "Lägg in alla utan låda" skapar ett exemplar per annons utan plats;
-platsen ges senare under Lager → Saknar plats.
+platsen ges senare under Lager → Lådor → Utan låda.
 
 **Vinteds dataexport** (index.html ur zip-filen från Vinted): läses i telefonen
 (`public/vinted-export.js`). Annonserna, som standard bara Schleich, läggs i Låda för
@@ -97,14 +110,14 @@ kopierar den till R2 som `inv/tradera/<annons-ID>.jpg`, så den finns kvar när 
 ## Etapp 2: Tradera-försäljning till lagret
 
 Dina Tradera-ordrar hämtas redan till bokföringen (`own_sales`, varje natt, när appen
-synkar och med knappen **🔄 Hämta försäljningar från Tradera** under Lager → Order).
+synkar och med länken **Hämta nu** under Lager → Order).
 Varje gång de sparas körs `syncTraderaSales` (`worker/src/inventory-sync.js`):
 
 - En ny Tradera-order vars annonser finns i lagret med exemplar blir en lagerorder
   (status reserverad, ordernumret från Tradera). Flera annonser i samma order blir en
   order med flera rader.
 - Annonsen markeras såld. Samma exemplar på Vinted spärras och får uppgiften
-  **Avpublicera** under Uppgifter.
+  **Ta bort annonser** under Reda ut.
 - Går exemplaret inte att reservera (saknas, redan reserverat) skapas en
   **Utred**-uppgift med förklaring, en gång per order.
 - Annonser som redan har en order (registrerad för hand) hoppas över. Försäljningar
@@ -129,7 +142,7 @@ köparen). Direkt efter importen körs `syncVintedSales`:
 - Vinted kräver att du skickar inom 5 dagar. Försäljningar äldre än så markeras som
   skickade direkt, så att den månatliga importen inte lämnar gamla order att packa.
 - Paketköp ("Bundle med 3 artiklar") säger inte vilka figurer det gällde. De blir en
-  Utred-uppgift: registrera figurerna under Order → Registrera försäljning.
+  Utred-uppgift: välj vilka figurer som såldes under Reda ut (`solve_sale`).
 - Ingen träff: hoppas över (oftast något som inte ligger i lagret, t.ex. Lego).
 - Samma försäljning blir aldrig två order, och fel stoppar aldrig importen.
 
@@ -190,9 +203,9 @@ finns kvar under "Fotolänk" för den som vill klistra in en adress.
    Tryck på ett exemplar för modell, skick, fotolänk och historik.
 4. **Koppla annons.** Bocka i exemplaren i annonsen (ett eller ett paket), välj
    kanal och skriv annons-ID. Om ett exemplar redan ligger i ett paket varnar appen.
-5. **Order → ➕ Registrera försäljning.** Kanal, ordernummer och en rad per annons.
+5. **Order → Registrera en försäljning själv.** Kanal, ordernummer och en rad per annons.
    Exemplaren reserveras direkt.
-6. **Uppgifter.** Ta bort annonserna som listas hos Tradera eller Vinted och tryck
+6. **Reda ut.** Ta bort annonserna som listas hos Tradera eller Vinted och tryck
    **✓ Borttagen**.
 7. **Order → öppna ordern.** Plocklistan är sorterad efter plats. Bocka av, tryck
    **Packad** och sedan **Skickad**.

@@ -32,7 +32,7 @@ export const allPeople = () => list ?? (list = read(CACHE, []));
 export const personById = (id) => allPeople().find((p) => p.id === id) ?? null;
 // Liten bild: din egen, butikens referens eller namnets första bokstav.
 export const face = (p) =>
-  !p ? `<span class="pp-face">❓</span>` : p.image ? (/^https?:/.test(p.image) ? `<img class="pp-face" src="${esc(p.image)}" alt="" loading="lazy">` : `<img class="pp-face" data-sha="${esc(p.image)}" alt="">`) : `<span class="pp-face">${esc((p.name ?? "?").slice(0, 1))}</span>`;
+  !p ? `<span class="pp-face">?</span>` : p.image ? (/^https?:/.test(p.image) ? `<img class="pp-face" src="${esc(p.image)}" alt="" loading="lazy">` : `<img class="pp-face" data-sha="${esc(p.image)}" alt="">`) : `<span class="pp-face">${esc((p.name ?? "?").slice(0, 1))}</span>`;
 
 export async function loadPeople() {
   const r = await d.api({ op: "people" });
@@ -87,7 +87,7 @@ async function open() {
     await loadPeople();
     if (st.mode === "list") renderGrid();
   } catch (err) {
-    say(allPeople().length ? "Ingen kontakt med servern. Visar registret som det såg ut senast." : `⚠️ ${err.message}`);
+    say(allPeople().length ? "Ingen kontakt med servern. Visar registret som det såg ut senast." : `${err.message}`);
   }
 }
 
@@ -159,7 +159,7 @@ function editHtml() {
         ? `<h3>Bilder</h3><p class="muted small">Butikernas bilder är bara referens och används aldrig i en annons.</p>
       <div class="pp-images">${images.map((i) => `<figure class="${i.status}">${i.source === "egen" ? `<img src="${esc(i.ref)}" alt="Din bild" loading="lazy">` : `<img data-sha="${esc(i.ref)}" alt="Butikens bild">`}<figcaption>${i.source === "egen" ? "Din bild" : "Butik"}${i.main ? " · visas" : ""}</figcaption>
         ${i.status === "avvisad" ? `<button type="button" class="link small" data-img="kopplad" data-ref="${esc(i.ref)}">Ångra</button>` : `${i.main ? "" : `<button type="button" class="link small" data-img="main" data-ref="${esc(i.ref)}">Visa den här</button>`}<button type="button" class="link small" data-img="avvisad" data-ref="${esc(i.ref)}">Fel bild</button>`}</figure>`).join("") || `<p class="muted small">Inga bilder än.</p>`}</div>
-      <label class="secondary big l-file">📷 Lägg till egen bild<input id="pp-photo" type="file" accept="image/*" hidden></label>
+      <label class="secondary big l-file">Lägg till egen bild<input id="pp-photo" type="file" accept="image/*" hidden></label>
       <button type="button" class="link" data-pp="remove">Ta bort ur registret</button>`
         : ""
     }`;
@@ -173,7 +173,7 @@ async function act(run) {
     say("");
     await run();
   } catch (err) {
-    say(`⚠️ ${err.message}`);
+    say(`${err.message}`);
   } finally {
     busy = false;
     box().classList.remove("busy");

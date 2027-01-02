@@ -12,6 +12,7 @@ import { face, loadPeople, personById, pickPerson } from "./people.js";
 import { loadImages } from "./produkt.js";
 import { clearResume, setResume } from "./resume.js";
 import { thumbUrl } from "./thumb.js";
+import { NO_IMG } from "./ui.js";
 
 const OTHER = [
   { key: "bags", label: "Oräknad påse", hint: "blandat smått, räknas senare" },
@@ -36,7 +37,7 @@ const $ = (id) => document.getElementById(id);
 const key = (pid) => `lager_receive_${pid}`;
 const rid = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 const zero = () => Object.fromEntries(COUNTED.map((k) => [k, 0]));
-// En lådrad: counts per kategori, star = varav ⭐, people = figurer med (eller utan) modell.
+// En lådrad: counts per kategori, star = varav ★, people = figurer med (eller utan) modell.
 const newRow = (box) => ({ id: rid(), box, counts: zero(), star: {}, people: [] });
 const fullRow = (r) => ({ ...r, counts: { ...zero(), ...r.counts }, star: { ...r.star }, people: (r.people ?? []).map((p) => ({ ...p })) });
 const device = () => {
@@ -213,8 +214,8 @@ export async function openReceive(deps, purchaseId) {
   } catch (err) {
     // Utan nät: fortsätt på det som finns i telefonen.
     ctx = ctx?.purchase?.id === purchaseId ? ctx : null;
-    if (!ctx && !readLocal(purchaseId)) return d.status(`⚠️ ${err.message}`);
-    d.status("⚠️ Ingen kontakt med servern – du arbetar på det som finns sparat i telefonen.");
+    if (!ctx && !readLocal(purchaseId)) return d.status(`${err.message}`);
+    d.status("Ingen kontakt med servern – du arbetar på det som finns sparat i telefonen.");
   }
   if (!live || turn !== opening) return; // du hann gå tillbaka
   const local = readLocal(purchaseId);
@@ -293,7 +294,7 @@ async function sendDraft() {
       return true;
     }
   } catch {
-    setSave("⚠️ Bara sparat i telefonen – försöker igen", "warn");
+    setSave("Bara sparat i telefonen – försöker igen", "warn");
     scheduleSave(8000);
   } finally {
     saving = false;
@@ -343,7 +344,7 @@ function render() {
     <div class="rc-saveline"><p id="rc-save" class="rc-save ${saveState.kind}">${esc(saveState.text)}</p><button type="button" class="link" data-rc="undo" ${undo.length ? "" : "disabled"}>Ångra</button></div>
     ${
       conflict
-        ? `<div class="rc-conflict"><p class="small">⚠️ En nyare version sparades ${esc(d.sthlm(conflict.updated_at))}${conflict.device ? ` (${esc(conflict.device)})` : ""}.</p>
+        ? `<div class="rc-conflict"><p class="small">En nyare version sparades ${esc(d.sthlm(conflict.updated_at))}${conflict.device ? ` (${esc(conflict.device)})` : ""}.</p>
            <div class="l-row"><button type="button" class="primary" data-rc="take">Använd den</button><button type="button" class="secondary" data-rc="keep">Behåll min</button></div></div>`
         : ""
     }
@@ -360,7 +361,7 @@ function render() {
       extraTotal(),
       `${largeBlock("stall")}${largeBlock("fordon")}${otherBlock()}
     <details class="fold"><summary>Översiktsfoto, anteckning och reservdelsbelopp</summary>
-      <label class="l-file secondary">📷 ${draft.image ? "Byt översiktsfoto" : "Översiktsfoto (frivilligt)"}<input id="rc-photo" type="file" accept="image/*" capture="environment" hidden></label>
+      <label class="l-file secondary">${draft.image ? "Byt översiktsfoto" : "Översiktsfoto (frivilligt)"}<input id="rc-photo" type="file" accept="image/*" capture="environment" hidden></label>
       ${draft.image ? `<img class="rc-thumb" src="${esc(draft.image)}" alt="Översiktsfoto">` : ""}
       <label class="field"><span>Avvikelse mot annonsen eller anteckning</span><input id="rc-note" value="${esc(draft.note)}"></label>
       <label class="field"><span>Belopp du betalat särskilt för reservdelar (kr, dras av före fördelningen)</span><input id="rc-pcost" type="number" inputmode="decimal" min="0" value="${esc(draft.parts_cost)}"></label>
@@ -412,7 +413,7 @@ function simpleRow(a, k) {
 const starLine = (a, k) => {
   const n = Number(a.counts[k]) || 0;
   const star = Number(a.star[k]) || 0;
-  return `<div class="rc-stars">${star ? `<button type="button" class="rc-mini" data-sdec="${k}" aria-label="En mindre premium">−</button><span>⭐ <b>${star}</b> premium av <span data-of="${k}">${n}</span></span><button type="button" class="rc-mini" data-sinc="${k}" aria-label="En till premium">+</button>` : `<button type="button" class="rc-star" data-sinc="${k}">☆ Markera premium</button>`}</div>`;
+  return `<div class="rc-stars">${star ? `<button type="button" class="rc-mini" data-sdec="${k}" aria-label="En mindre premium">−</button><span>★ <b>${star}</b> premium av <span data-of="${k}">${n}</span></span><button type="button" class="rc-mini" data-sinc="${k}" aria-label="En till premium">+</button>` : `<button type="button" class="rc-star" data-sinc="${k}">☆ Markera premium</button>`}</div>`;
 };
 
 function counter(a, k) {
@@ -436,7 +437,7 @@ function peopleRows(a, cat) {
     const key = `${cat}|${p.id ?? ""}`;
     const m = p.id ? personById(p.id) : null;
     return `<div class="rc-person" data-person="${esc(key)}">${face(p.id ? m ?? p : null)}
-      <span class="rc-label"><b>${p.id ? esc(p.name) : "Oidentifierad"}</b>${p.n ? `<button type="button" class="rc-star" data-pstar="${esc(key)}" aria-pressed="${p.star > 0}">${p.star ? `⭐ Premium${p.star < p.n ? ` ${p.star} av ${p.n}` : ""}` : "☆ Markera premium"}</button>` : ""}</span>
+      <span class="rc-label"><b>${p.id ? esc(p.name) : "Oidentifierad"}</b>${p.n ? `<button type="button" class="rc-star" data-pstar="${esc(key)}" aria-pressed="${p.star > 0}">${p.star ? `★ Premium${p.star < p.n ? ` ${p.star} av ${p.n}` : ""}` : "☆ Markera premium"}</button>` : ""}</span>
       <div class="rc-count"><button type="button" class="rc-btn" data-udec="${esc(key)}" aria-label="En mindre" ${p.n ? "" : "disabled"}>−</button><b class="rc-n">${p.n}</b><button type="button" class="rc-btn" data-uinc="${esc(key)}" aria-label="En till">+</button></div></div>`;
   };
   // Ryttare utan namn räknas i huvudraden.
@@ -464,7 +465,7 @@ const doneText = () => {
   return n ? `Klar, lägg in ${n} ${n === 1 ? "figur" : "figurer"}` : canFinish() ? "Klar, lägg in" : "Räkna figurerna först";
 };
 
-// En figur till eller färre av en modell. ⭐ följer raden: nya ryttare får den från början.
+// En figur till eller färre av en modell. ★ följer raden: nya ryttare får den från början.
 function stepPerson(x, key, by, name) {
   const [cat, id] = key.split("|");
   let p = x.active.people.find((y) => y.cat === cat && (y.id ?? "") === id);
@@ -528,7 +529,7 @@ function boxList(rows) {
         (r) => `<div class="rc-boxrow${r.id === draft.active.id ? " on" : ""}"><span><b>${esc(r.box || "utan plats")}</b> · ${esc(groupLine(r))} · ${rowTotal(r)} st <span class="pill wait">utkast</span></span>${r.id === draft.active.id ? `<span class="muted small">aktiv</span>` : `<button type="button" class="link" data-edit="${esc(r.id)}">Redigera</button>`}</div>`,
       )
       .join("")}
-    ${booked.map((b) => `<div class="rc-boxrow"><span><b>${esc(b.location)}</b> · ${b.n} st <span class="pill ok">bokad</span></span>${d.openBoxPhoto ? `<button type="button" class="link" data-boxphoto="${esc(b.location)}">📷 Fotografera</button>` : ""}</div>`).join("")}
+    ${booked.map((b) => `<div class="rc-boxrow"><span><b>${esc(b.location)}</b> · ${b.n} st <span class="pill ok">bokad</span></span>${d.openBoxPhoto ? `<button type="button" class="link" data-boxphoto="${esc(b.location)}">Fotografera</button>` : ""}</div>`).join("")}
   </div>`;
 }
 
@@ -541,9 +542,9 @@ function otherBlock() {
     <p class="hint">Räknas inte som fotoexemplar.</p>
     ${OTHER.map(
       (g) => `<div class="rc-row" data-g="${g.key}">
-        <div class="rc-label"><b>${g.label}</b><span class="muted small">${g.hint}${g.key !== "kassation" && o[g.key] ? ` · 📍 ${esc(draft.other_loc[g.key] ?? draft.active.box ?? "")}` : ""}</span></div>
+        <div class="rc-label"><b>${g.label}</b><span class="muted small">${g.hint}${g.key !== "kassation" && o[g.key] ? ` · ${esc(draft.other_loc[g.key] ?? draft.active.box ?? "")}` : ""}</span></div>
         <div class="rc-count"><button type="button" class="rc-btn" data-odec="${g.key}" aria-label="En mindre ${g.label}">−</button><input type="number" inputmode="numeric" min="0" class="rc-num" data-onum="${g.key}" value="${Number(o[g.key]) || 0}" aria-label="${g.label}"><button type="button" class="rc-btn" data-oinc="${g.key}" aria-label="En till ${g.label}">+</button></div>
-        ${g.key !== "kassation" && o[g.key] ? `<div class="rc-tools"><button type="button" class="link small" data-oloc="${g.key}">📍 Ändra plats</button></div>` : ""}
+        ${g.key !== "kassation" && o[g.key] ? `<div class="rc-tools"><button type="button" class="link small" data-oloc="${g.key}">Ändra plats</button></div>` : ""}
       </div>`,
     ).join("")}
     ${o.kassation ? `<label class="field"><span>Varför kasserat? (frivilligt)</span><input id="rc-kass" value="${esc(draft.kassation_reason)}"></label>` : ""}
@@ -553,7 +554,7 @@ function otherBlock() {
         .map(
           (l, i) => `<div class="rc-part"><input list="rc-articles" data-part-name="${i}" value="${esc(l.article)}" placeholder="t.ex. rött äpple" aria-label="Del">
           <div class="rc-count"><button type="button" class="rc-btn" data-pdec="${i}">−</button><input type="number" inputmode="numeric" min="0" class="rc-num" data-part-qty="${i}" value="${Number(l.qty) || 0}" aria-label="Antal"><button type="button" class="rc-btn" data-pinc="${i}">+</button></div>
-          ${l.location ? `<span class="muted small">📍 ${esc(l.location)}</span>` : ""}</div>`,
+          ${l.location ? `<span class="muted small">${esc(l.location)}</span>` : ""}</div>`,
         )
         .join("")}
       <button type="button" class="link" data-rc="addpart">＋ Ny artikel</button></div>
@@ -592,14 +593,14 @@ function reuseBlock() {
   const { esc } = d;
   const rows = effectiveRows(draft);
   // Kategorin får väljas, annars behåller exemplaret bara sin grupp.
-  const options = (v) => [["", "Inte med"], ...GROUP_KEYS.slice(0, 2).map((g) => [`${g}|`, LEGACY[g].label]), ...Object.keys(CATEGORIES).flatMap((c) => (c === "tillbehor" ? [["tillbehor|tillbehor", "Tillbehör"]] : [[`standard|${c}`, categoryLabel(c)], [`premium|${c}`, `${categoryLabel(c)} ⭐`]]))]
+  const options = (v) => [["", "Inte med"], ...GROUP_KEYS.slice(0, 2).map((g) => [`${g}|`, LEGACY[g].label]), ...Object.keys(CATEGORIES).flatMap((c) => (c === "tillbehor" ? [["tillbehor|tillbehor", "Tillbehör"]] : [[`standard|${c}`, categoryLabel(c)], [`premium|${c}`, `${categoryLabel(c)} ★`]]))]
     .map(([val, label]) => `<option value="${val}" ${v?.grp && (val === `${v.grp}|${v.cat ?? ""}` || (val === "tillbehor|tillbehor" && v.grp === "tillbehor")) ? "selected" : ""}>${label}</option>`).join("");
   const where = (v) => (v?.row ? rows.find((r) => r.id === v.row)?.box ?? draft.active.box : null);
   return `<details class="fold"><summary>${ctx.reuse.length} exemplar finns redan från dina annonser i inköpet</summary>
     <p class="hint">Återanvänds i stället för att skapas igen. Räkna dem i lådan som vanligt; appen skapar bara det som saknas. Ett val gäller den aktiva lådan.</p>
     ${ctx.reuse
       .map(
-        (r) => `<label class="l-item rc-reuse">${r.image ? `<img class="l-thumb" src="${esc(thumbUrl(r.image))}" alt="" loading="lazy">` : `<span class="l-thumb l-nothumb">📷</span>`}<span><b>${esc(r.id)}</b> ${esc(r.title ?? "")}${where(draft.reuse[r.id]) ? ` · 📍 ${esc(where(draft.reuse[r.id]))}` : ""}</span>
+        (r) => `<label class="l-item rc-reuse">${r.image ? `<img class="l-thumb" src="${esc(thumbUrl(r.image))}" alt="" loading="lazy">` : NO_IMG}<span><b>${esc(r.id)}</b> ${esc(r.title ?? "")}${where(draft.reuse[r.id]) ? ` · ${esc(where(draft.reuse[r.id]))}` : ""}</span>
         <select data-reuse="${esc(r.id)}">${options(draft.reuse[r.id])}</select></label>`,
       )
       .join("")}
@@ -683,7 +684,7 @@ function chooseBox(code, col = null) {
   rememberColumn(draft.column);
 }
 
-// ⭐ kan aldrig vara fler än antalet.
+// ★ kan aldrig vara fler än antalet.
 function setCount(row, k, n) {
   if (CATEGORIES[k]?.person) {
     const by = Math.min(999, Math.max(0, n)) - countOf(row, k);
@@ -817,7 +818,7 @@ async function pause() {
   const ok = await Promise.race([saveRemote(), new Promise((res) => setTimeout(res, 4000, false))]);
   if (!live) return;
   const rows = effectiveRows(draft);
-  const where = ok || !draft.dirty ? "Sparat på servern – du kan fortsätta på vilken enhet som helst." : "⚠️ Bara sparat i telefonen än – öppna inköpet med nät så skickas det.";
+  const where = ok || !draft.dirty ? "Sparat på servern – du kan fortsätta på vilken enhet som helst." : "Bara sparat i telefonen än – öppna inköpet med nät så skickas det.";
   d.status(`⏸ Pausat i ${draft.active.box || "lådan"}: ${rows.length} ${rows.length === 1 ? "låda" : "lådor"} i utkastet. ${where} `.trim());
   d.onDone(draft.purchase_id, false);
 }
@@ -856,7 +857,7 @@ async function photo(input) {
     const r = await d.inv("receipt_photo", { receipt_id: draft.receipt_id, image: await d.shrinkImage(file) });
     change((x) => (x.image = r.image));
   } catch (err) {
-    setSave(`⚠️ Fotot sparades inte: ${err.message}`, "warn");
+    setSave(`Fotot sparades inte: ${err.message}`, "warn");
   }
 }
 
@@ -962,7 +963,7 @@ async function review({ quiet = false } = {}) {
       effect = `<p class="small rc-effect">Med ${large.length} stall/fordon: ${withL.after.n} exemplar à ${each(withL.after)}${without?.after ? ` · utan: ${without.after.n} à ${each(without.after)}` : ""}.${unclear ? ` <b>Fördelningen markeras preliminär</b>: ${unclear} är inte med i budkalkylen eller okänt. Fastställ senare under Stall och fordon.` : ""}</p>`;
   }
   const other = [
-    ...large.map((l) => [esc(LARGE_LABEL[l.kind] ?? l.kind), 1, [l.model ? esc(l.model) : null, l.location ? `📍 ${esc(normBox(l.location))}` : "utan plats", l.calc === "med" ? "med i budkalkylen" : l.calc === "utanför" ? "inte med i budkalkylen" : "okänt om budkalkylen", l.completeness ? esc(l.completeness.toLowerCase()) : null, "Ej kontrollerat"].filter(Boolean).join(" · ")]),
+    ...large.map((l) => [esc(LARGE_LABEL[l.kind] ?? l.kind), 1, [l.model ? esc(l.model) : null, l.location ? `${esc(normBox(l.location))}` : "utan plats", l.calc === "med" ? "med i budkalkylen" : l.calc === "utanför" ? "inte med i budkalkylen" : "okänt om budkalkylen", l.completeness ? esc(l.completeness.toLowerCase()) : null, "Ej kontrollerat"].filter(Boolean).join(" · ")]),
     partsQty() ? [`Räknade reservdelar`, partsQty(), draft.parts.filter((l) => l.qty > 0).map((l) => `${l.qty} ${esc(l.article || "?")}`).join(", ")] : null,
     o.bags ? [`Oräknade påsar`, o.bags, "räknas när du har tid"] : null,
     o.utred ? [`Utred`, o.utred, "spärrat tills du bedömt dem"] : null,
@@ -975,7 +976,7 @@ async function review({ quiet = false } = {}) {
         .sort((x, y) => boxCompare(x.box, y.box))
         .map((r) => {
           const c = info(r.box);
-          return `<tr><td><b>${esc(r.box || "utan plats")}</b> <span class="muted small">${esc(groupLine(r))}</span>${c?.occupied ? `<br><span class="small ${c.conflict && !r.fill ? "warn" : "muted"}">${c.conflict && !r.fill ? "⚠️ " : ""}innehåller redan ${esc(c.text)}${r.fill ? " · påfyllning" : ""}</span>` : ""}${c?.lookalikes?.length ? `<br><span class="small muted">möjlig dubbelbeteckning: ${esc(c.lookalikes.join(", "))}</span>` : ""}</td><td class="n"><b>${rowTotal(r)}</b></td></tr>`;
+          return `<tr><td><b>${esc(r.box || "utan plats")}</b> <span class="muted small">${esc(groupLine(r))}</span>${c?.occupied ? `<br><span class="small ${c.conflict && !r.fill ? "warn" : "muted"}">${c.conflict && !r.fill ? "" : ""}innehåller redan ${esc(c.text)}${r.fill ? " · påfyllning" : ""}</span>` : ""}${c?.lookalikes?.length ? `<br><span class="small muted">möjlig dubbelbeteckning: ${esc(c.lookalikes.join(", "))}</span>` : ""}</td><td class="n"><b>${rowTotal(r)}</b></td></tr>`;
         })
         .join("") || `<tr><td class="muted">Inga exemplar i lådor</td><td class="n">0</td></tr>`}
       <tr><td>Summa per grupp<br><span class="muted small">${by.premium} premium, ${by.standard} standard, ${by.tillbehor} tillbehör</span></td><td class="n"><b>${items}</b></td></tr>
@@ -984,8 +985,8 @@ async function review({ quiet = false } = {}) {
     ${expected ? `<p class="small">Väntat ${esc(expected)} st · ${items + booked} exemplar${o.bags ? " (en oräknad påse gör att det inte kan jämföras exakt)" : ""}</p>` : ""}
     <p class="small">Kostnad: ${costLine}</p>
     ${effect}
-    ${conflicts.length ? `<div class="rc-conflict"><p class="small">⚠️ ${esc(conflicts.map((r) => r.box).join(", "))} har innehåll från annat. Fyll på (inget flyttas) eller byt låda med Redigera.</p><button type="button" class="secondary" data-rc="fillall">Fyll på ${esc(conflicts.map((r) => r.box).join(", "))}</button></div>` : ""}
-    ${missingNames ? `<p class="hint">⚠️ Skriv vad varje reservdel är innan du bekräftar.</p>` : ""}
+    ${conflicts.length ? `<div class="rc-conflict"><p class="small">${esc(conflicts.map((r) => r.box).join(", "))} har innehåll från annat. Fyll på (inget flyttas) eller byt låda med Redigera.</p><button type="button" class="secondary" data-rc="fillall">Fyll på ${esc(conflicts.map((r) => r.box).join(", "))}</button></div>` : ""}
+    ${missingNames ? `<p class="hint">Skriv vad varje reservdel är innan du bekräftar.</p>` : ""}
     <label class="l-check-line"><input id="rc-delivered" type="checkbox" ${draft.delivered ? "checked" : ""}> Allt är levererat (inget mer kommer)</label>
     <p class="hint">En full låda betyder inte att leveransen är klar. Kryssa bara om allt i paketet är mottaget.</p>
     <div class="l-row"><button type="button" class="secondary" data-rc="back">Tillbaka</button><button type="button" class="primary big" data-rc="confirm" ${missingNames || empty || conflicts.length ? "disabled" : ""}>Bekräfta mottagning</button></div>
@@ -995,7 +996,7 @@ async function review({ quiet = false } = {}) {
   return verdict;
 }
 
-// Antal utan kategori går som förut per grupp, övriga per kategori, ⭐ och modell.
+// Antal utan kategori går som förut per grupp, övriga per kategori, ★ och modell.
 const sendLines = (lines) => ({
   counts: Object.fromEntries(GROUP_KEYS.map((g) => [g, sumLines(lines, (l) => !l.category && l.grp === g)])),
   lines: lines.filter((l) => l.category && l.n > 0).map((l) => ({ category: l.category, premium: l.grp === "premium", n: l.n, ...(l.person_id ? { person_id: l.person_id, person_name: l.person_name } : {}) })),
@@ -1065,7 +1066,7 @@ async function sendConfirm(btn) {
   // Under en uppdatering kan appen vara nyare än servern, som då inte förstår kategorierna.
   if (!ctx?.lines) ctx = (await d.inv("receive_context", { purchase_id: draft.purchase_id }).catch(() => null)) ?? ctx;
   if (!ctx?.lines) {
-    d.status("⚠️ Servern svarar inte eller uppdateras just nu. Utkastet ligger kvar – försök igen om en stund.");
+    d.status("Servern svarar inte eller uppdateras just nu. Utkastet ligger kvar – försök igen om en stund.");
     if (btn) btn.disabled = false;
     return;
   }
@@ -1076,7 +1077,7 @@ async function sendConfirm(btn) {
       r = await d.inv("receive_groups", body);
     } catch (err) {
       if (i === 2 || !/fetch|network|nät|timeout|abort|överbelast|overloaded/i.test(err.message)) {
-        d.status(`⚠️ ${err.message}. Utkastet ligger kvar – tryck Bekräfta igen, inget blir dubbelt.`);
+        d.status(`${err.message}. Utkastet ligger kvar – tryck Bekräfta igen, inget blir dubbelt.`);
         if (btn) btn.disabled = false;
         return;
       }
@@ -1085,7 +1086,7 @@ async function sendConfirm(btn) {
   }
   if (r.blocked) {
     // En låda fick innehåll under tiden (t.ex. från en annan enhet): visa och låt dig välja.
-    d.status(`⛔ ${r.error}`);
+    d.status(`${r.error}`);
     if (ctx && r.box_conflicts) for (const c of r.box_conflicts) if (!ctx.occupied.some((o) => sameBox(o.location, c.location))) ctx.occupied.push({ location: c.location, text: c.text, purchases: [] });
     return review();
   }

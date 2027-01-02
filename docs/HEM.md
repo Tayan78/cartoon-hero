@@ -6,10 +6,11 @@ Allt annat som tidigare låg på startsidan har flyttats (se nedan).
 ## Ordning
 
 1. **Sidhuvud:** hälsning efter tid på dygnet (förnamn från Inställningar om det är ifyllt), datum och ett kugghjul till Inställningar. Under Inställningar finns Drift och försäljningsmålen.
-2. **Försäljning:** månadens försäljning med mål, procent och avvikelse mot dagens plan, och årets resultat mot årsmålet. Två staplar, där den vita markeringen visar planen hittills i dag. Raden under visar bruttovinst, sålda och ordrar. Ett tryck öppnar Verksamheten (Analys → Ekonomi).
-3. **Att göra:** högst tre rader, med "Visa alla" om det finns fler. Rader med noll visas inte, och varje rad öppnar sin kö.
+2. **Nästa uppgift:** den viktigaste uppgiften får ett eget kort med sidans enda stora knapp, till exempel Packa.
+3. **Sedan:** högst tre rader till, med "Visa alla" om det finns fler. Rader med noll visas inte, och varje rad öppnar sin kö.
 4. **Fortsätt där du slutade:** den senaste giltiga aktiviteten (fotopass i en låda, mottagning eller annonsutkast). Kortet döljs när ingen finns.
-5. **Senaste försäljningar:** de tre senaste. Ett tryck öppnar ordern om den är kopplad till lagret, annars Verksamheten.
+5. **Försäljning:** månadens försäljning med mål, procent och avvikelse mot dagens plan, en mätare och årets resultat mot årsmålet. Raden under visar bruttovinst (när kostnaden är känd), sålda och ordrar. Ett tryck öppnar Verksamheten.
+   Därefter **Senaste försäljningar:** de tre senaste. Ett tryck öppnar ordern om den är kopplad till lagret, annars Verksamheten.
 6. **Meny:** Hem, Lager, Skapa, Annonser och Analys. Skapa öppnar ett ark ovanpå vyn, så att fliken och scrollläget ligger kvar.
 
 ## Siffror (samma definitioner som Verksamheten)
@@ -17,7 +18,7 @@ Allt annat som tidigare låg på startsidan har flyttats (se nedan).
 - **Källa:** books `home` i `worker/src/books.js`, som återanvänder `salesList` (Tradera `own_sales` + `sales`) och `itemCosts`.
 - **Intäkt:** varupris. Kundbetald frakt, utbetalningar och marknadsdata räknas inte, och privata försäljningar räknas inte heller.
 - **Sålda** räknar varor (`item_count`). **Ordrar** räknar unika ordrar: Tradera per order-id, övriga per rad.
-- **Bruttovinst** är intäkt minus fördelad kostnad för sålda varor. Om någon kostnad är okänd visas "–" och "Kostnad känd för X av Y". En verklig nolla visas som 0 kr.
+- **Bruttovinst** är intäkt minus fördelad kostnad för sålda varor. Om någon kostnad är okänd visas den inte. En verklig nolla visas som 0 kr.
 - Tiden räknas i Europe/Stockholm.
 - **Plan:** månadens plan är månadsmålet × dag / dagar i månaden. Årets plan är tidigare månaders mål plus månadens plan. Stapeln klipps vid 100 %, men procenten visas som den är. Saknas målet, eller är det noll, döljs jämförelsen.
 - **Mål** sparas i tabellen `sales_goals` (migration 0026) och följer med mellan enheter. För 2027 visas startförslaget (100 000 kr, fördelat 6 000–16 000 per månad) tills du sparar egna mål. Förslaget skrivs aldrig automatiskt, och sparade mål skrivs aldrig över. Månaderna måste summera till årsmålet.
@@ -30,16 +31,16 @@ Allt annat som tidigare låg på startsidan har flyttats (se nedan).
 | 1 | Synkfel: Tradera-kontot utloggat | `tradera_status` | Drift |
 | 1 | Kunde inte hämta lagret eller annonserna | misslyckat anrop | kön |
 | 1 | Ordrarna kan vara inaktuella (senaste lyckade hämtning) | `tradera_status` → `sync.synced_at` äldre än 36 h | Drift |
-| 2 | Avpublicera annonser, risk för dubbelförsäljning | lager `dashboard.risk` | Lager → Uppgifter |
+| 2 | Ta bort sålda annonser, risk för dubbelförsäljning | lager `dashboard.risk` | Lager → Reda ut |
 | 3 | Packa ordrar | `dashboard.to_pack`. Ordrar som är markerade som skickade på Tradera stängs av sig själva (`closeShipped`) | Lager → Order |
-| 4 | Koppla Tradera-försäljningar till lagret | `dashboard.unmatched` (öppna utredningsuppgifter för Tradera-order) | Lager → Uppgifter |
-| 5 | Fotografera lådor | lager `photo_boxes` | Lager → Foto |
+| 4 | Koppla Tradera-försäljningar till lagret | `dashboard.unmatched` (öppna utredningsuppgifter för Tradera-order) | Lager → Reda ut |
+| 5 | Fotografera lådor | lager `photo_boxes` | Lager → Fota figurer |
 | 6 | Lägg ut utgångna annonser igen | `dashboard.expired` | Lager, filtret Utgångna på Tradera |
 | 7 | Granska annonser | `/api/home` listings.ready | Annonser → Granska |
 | 8 | Exportera godkända annonser (Tradera-export) | listings.approved | Annonser → Klara |
 | 9 | Skicka annonser till AI | telefonens bildgrupper utan "skicka" | Annonser → Skicka |
 
-Det som inte brådskar visas inte på Hem: Vinted-paket att reda ut ligger i Lager → Uppgifter, stall och fordon i Lager → Stall.
+Det som inte brådskar visas inte på Hem: Vinted-paket att reda ut ligger i Lager → Reda ut, stall och fordon i Lager → Lådor → Stall och fordon.
 
 Samma arbete räknas bara en gång. Lådan i Fortsätt räknas inte i fotokön, och utkastet i Fortsätt räknas inte i Skicka.
 
@@ -63,7 +64,7 @@ Väntar ordrar på att packas frågar Hem Tradera i bakgrunden, högst var 10:e 
 |---|---|
 | Marknadens vecka/månad, andel, topplista | Analys → Schleich på Tradera (överst) |
 | Inköp och break-even | Analys → Inköp och break-even (och Lager → Partier) |
-| Saknar plats, saknas, inventering, opublicerat | Lager → Uppgifter och Lager-listans filter |
+| Saknar plats, saknas, inventering, opublicerat | Lager → Lådor → Alla figurer (filter) |
 | Resultat och verksamheten | Analys → Ekonomi → Verksamheten |
 | Inköparen (tidigare Fynd) | Analys → Inköparen |
 | Kanalstatus, körningar och loggar | Inställningar (kugghjulet) → Drift |

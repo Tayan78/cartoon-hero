@@ -9,6 +9,7 @@
 // steg upp precis som länken överst. Steget (stage) och antalen räknas fram av servern.
 import { CATEGORIES, PERSONS, categoryLabel } from "./categories.js";
 import { closeReceive, hasLocalDraft, leaveReceive, openReceive } from "./receive.js";
+import { ARROW } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 const SOURCE = { facebook: "Marketplace", tradera: "Tradera", loppis: "Loppis", blocket: "Blocket", vinted: "Vinted", annat: "Annat", gammalt: "Fanns sedan tidigare" };
@@ -20,7 +21,6 @@ const GROUPS = [
   ["klart", "Klara"],
 ];
 const STATUS = { i_lager: "i lager", saknas: "saknas", skickad: "skickad", retur: "retur", borta: "borta" };
-const ARROW = `<svg class="pa-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
 const CHECK = `<svg class="pa-check" viewBox="0 0 24 24" role="img" aria-label="Klart"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
 
 // { inv, run, api, status, esc, kr, sthlm, shrinkImage, setPanel, panel, enabled, identify, openGroups, today }
@@ -312,7 +312,7 @@ function moneyPage(r) {
         ["Kostnad för det som är kvar", `${kr(e.stock_cost_ore)}${e.stock_unknown_items ? ` + ${e.stock_unknown_items} okända` : ""}`],
       ]
     : [];
-  const note = [cc.note ? `${cc.note}${st.can_decide_loss ? ". Kostnaden räknas inte som förlust förrän du beslutat det." : ""}` : "", cc.preliminary_reason ? `⚠️ ${cc.preliminary_reason}.` : "", r.missing_data.length && st.received ? `Saknas: ${r.missing_data.join(", ")}` : ""].filter(Boolean);
+  const note = [cc.note ? `${cc.note}${st.can_decide_loss ? ". Kostnaden räknas inte som förlust förrän du beslutat det." : ""}` : "", cc.preliminary_reason ? `${cc.preliminary_reason}.` : "", r.missing_data.length && st.received ? `Saknas: ${r.missing_data.join(", ")}` : ""].filter(Boolean);
   const buttons = [
     st.can_deliver ? `<button type="button" class="secondary" data-delivered="${p.id}">Allt är levererat</button>` : "",
     st.can_close ? `<button type="button" class="secondary" data-closebatch="${p.id}">Slutför kostnadsfördelningen</button>` : "",

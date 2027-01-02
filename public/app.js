@@ -9,7 +9,9 @@ import { openVinted, setupVinted, vintedCount } from "./vinted.js";
 import { openQuick, setupQuick } from "./quick.js";
 import { openScout, setupScout, simpleScout } from "./scout.js";
 import { countryName, openProduct, setupProduct } from "./produkt.js";
+import { goalsFor } from "./home-goals.js";
 import { openRegister, setupPeople } from "./people.js";
+import { apiFetch, felText } from "./ui.js";
 import { allGroups, allScans, askPersistent, deleteGroup, deleteScan, filterScans, getGroup, getScan, putGroup, putScan, thumbnail, updateScan } from "./history.js";
 
 // Samma standardvärden som lib/settings.js på servern.
@@ -227,7 +229,7 @@ async function addPhoto(file, replaceMain) {
   }
   renderPhotos();
   // Visa felet efter renderPhotos, som annars skriver över det.
-  if (error) $("scan-hint").textContent = `⚠️ ${error}`;
+  if (error) $("scan-hint").textContent = `${error}`;
 }
 
 function renderPhotos() {
@@ -237,7 +239,7 @@ function renderPhotos() {
   else $("preview").removeAttribute("src");
   $("camera-label").classList.toggle("has-photo", has);
   if (has) $("camera-text").textContent = "Tryck för att fota om huvudbilden";
-  else $("camera-text").innerHTML = "📷<br>Fota föremål";
+  else $("camera-text").innerHTML = "Fota föremål";
 
   $("angles").hidden = !has;
   $("angle-list").replaceChildren(
@@ -255,7 +257,7 @@ function renderPhotos() {
   );
   $("add-angle").hidden = photos.length >= MAX_PHOTOS;
   $("pick-gallery").hidden = photos.length >= MAX_PHOTOS;
-  $("pick-gallery-text").textContent = has ? "🖼 Lägg till från bilder" : "🖼 Välj från bilder";
+  $("pick-gallery-text").textContent = has ? "Lägg till från bilder" : "Välj från bilder";
   $("add-angle-text").textContent = `+ Vinkel (${photos.length}/${MAX_PHOTOS})`;
 
   $("btn-scan").disabled = !has;
@@ -505,7 +507,7 @@ function renderResult(data, { track = true } = {}) {
     ...[...(r.gemini?.sources ?? []).slice(0, 3), ...(r.price_google_sources ?? []).slice(0, 3)].map((g) => {
       const li = document.createElement("li");
       const a = Object.assign(document.createElement("a"), { href: g.url, target: "_blank", rel: "noopener", className: "search-link" });
-      a.append(Object.assign(document.createElement("span"), { textContent: `📎 ${g.title || "Google-källa"}` }));
+      a.append(Object.assign(document.createElement("span"), { textContent: g.title || "Google-källa" }));
       li.append(a);
       return li;
     }),
@@ -513,7 +515,7 @@ function renderResult(data, { track = true } = {}) {
     ...(r.search_urls ?? []).map((u) => {
       const li = document.createElement("li");
       const a = Object.assign(document.createElement("a"), { href: u.url, target: "_blank", rel: "noopener", className: "search-link" });
-      a.append(Object.assign(document.createElement("span"), { textContent: `🔎 ${u.label}` }));
+      a.append(Object.assign(document.createElement("span"), { textContent: u.label }));
       li.append(a);
       return li;
     }),
@@ -582,7 +584,7 @@ $("btn-scan").addEventListener("click", async () => {
   const thumb = thumbnail(photos[0]).catch(() => "");
 
   try {
-    const res = await fetch("/api/scan", {
+    const res = await apiFetch("/api/scan", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-app-token": getToken() },
       body: JSON.stringify({
@@ -617,7 +619,7 @@ $("btn-scan").addEventListener("click", async () => {
     });
     if (!gotResult) throw new Error("Svaret avbröts – försök igen.");
   } catch (err) {
-    setStatus(gotResult ? `Loggning: ${err.message}` : `⚠️ ${err.message}`, false);
+    setStatus(gotResult ? `Loggning: ${err.message}` : `${err.message}`, false);
     if (!gotResult) $("r-name").textContent = "Skanningen misslyckades";
   }
 });
@@ -628,13 +630,13 @@ $("btn-save").addEventListener("click", async () => {
   btn.disabled = true;
   btn.textContent = "Sparar…";
   try {
-    const res = await fetch("/api/save", {
+    const res = await apiFetch("/api/save", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-app-token": getToken() },
       body: JSON.stringify(current),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
+    if (!res.ok || !data.ok) throw new Error(felText(data.error) || `Fel ${res.status}`);
     btn.textContent = "✓ Sparad i lager";
     btn.classList.add("saved");
     historyUpdate(current.scan_id, { saved: true });
@@ -684,7 +686,7 @@ async function renderHistory() {
   } catch (err) {
     $("h-list").replaceChildren();
     $("h-empty").hidden = false;
-    $("h-empty").textContent = `⚠️ ${err.message}`;
+    $("h-empty").textContent = `${err.message}`;
     return;
   }
   const shown = filterScans(list, historyFilter);
@@ -821,7 +823,7 @@ async function startCamera() {
   if (stream) return;
   if (!navigator.mediaDevices?.getUserMedia) {
     msg.hidden = false;
-    msg.textContent = "Kameran i appen stöds inte här – använd 📷 eller 🖼 nedan.";
+    msg.textContent = "Kameran i appen stöds inte här – använd Kamera eller Album nedan.";
     return;
   }
   try {
@@ -837,7 +839,7 @@ async function startCamera() {
   } catch (err) {
     stream = null;
     msg.hidden = false;
-    msg.textContent = `Kameran gick inte att starta (${err.name === "NotAllowedError" ? "ingen behörighet" : err.message}) – använd 📷 eller 🖼 nedan.`;
+    msg.textContent = `Kameran gick inte att starta (${err.name === "NotAllowedError" ? "ingen behörighet" : err.message}) – använd Kamera eller Album nedan.`;
   }
 }
 
@@ -965,7 +967,7 @@ async function openCapture(group = null, from = currentView === "groups" ? "grou
 $("c-shutter").addEventListener("click", () => {
   const video = $("c-video");
   if (!stream || !video.videoWidth) {
-    $("c-hint").textContent = "Kameran är inte igång än – vänta en sekund eller använd 📷.";
+    $("c-hint").textContent = "Kameran är inte igång än – vänta en sekund eller använd Kamera.";
     return;
   }
   addGroupPhoto(toJpeg(video, video.videoWidth, video.videoHeight, LISTING), { camera: true });
@@ -981,7 +983,7 @@ for (const id of ["c-gallery", "c-native"]) {
       try {
         addGroupPhoto(await compress(file, LISTING));
       } catch (err) {
-        $("c-hint").textContent = `⚠️ ${err.message}`;
+        $("c-hint").textContent = `${err.message}`;
       }
       await nextFrame();
     }
@@ -1068,7 +1070,7 @@ $("c-next").addEventListener("click", async () => {
     // Ett utkast som inte skickas direkt kan återupptas från Hem.
     if (!group.send && !group.inv_item) setResume({ kind: "draft", id: group.id });
   } catch (err) {
-    $("c-hint").textContent = `⚠️ Kunde inte spara: ${err.message}`;
+    $("c-hint").textContent = `Kunde inte spara: ${err.message}`;
     return;
   }
   runUploads();
@@ -1125,7 +1127,7 @@ $("s-ads-import").addEventListener("click", async () => {
     const r = await listingsApi({ action: "ads_import" });
     $("s-ads-db-status").textContent = `Kopieringen är igång: ${r.state.offset} av ${r.total} annonser hittills. Fortsätter i bakgrunden – du kan stänga appen.`;
   } catch (err) {
-    $("s-ads-db-status").textContent = `⚠️ ${err.message}`;
+    $("s-ads-db-status").textContent = `${err.message}`;
   }
 });
 $("s-auto-send").addEventListener("change", () => store.set("auto_send", $("s-auto-send").checked));
@@ -1162,7 +1164,7 @@ let sentLoaded = false; // fliken väljs först när de skickade annonserna häm
 async function renderGroupTabs() {
   const unsent = (await allGroups().catch(() => [])).length;
   const n = groupCounts(unsent);
-  for (const [k, v] of Object.entries(n)) $(`g-n-${k}`).textContent = v ? `(${v})` : "";
+  for (const [k, v] of Object.entries(n)) $(`g-n-${k}`).textContent = v || "";
   if (!groupPanel && (sentLoaded || unsent)) showGroupPanel(n.send ? "send" : n.review ? "review" : n.ready ? "ready" : "send");
 }
 
@@ -1171,7 +1173,10 @@ async function openGroups(panel = groupPanel) {
   groupPanel = panel;
   show("groups");
   if (panel) showGroupPanel(panel);
-  else for (const id of ["send", "review", "ready", "exported"]) $(`g-panel-${id}`).hidden = id !== "send";
+  else {
+    showGroupPanel("send");
+    groupPanel = null; // hamnar där det finns något att göra när antalen är hämtade
+  }
   refreshVintedCount();
   await renderGroups();
   await renderSent();
@@ -1183,12 +1188,13 @@ async function renderGroups() {
     groups = await allGroups();
   } catch (err) {
     $("g-empty").hidden = false;
-    $("g-empty").textContent = `⚠️ ${err.message}`;
+    $("g-empty").textContent = `${err.message}`;
     return;
   }
   const selected = groups.filter((g) => g.selected).length;
   $("g-count").textContent = groups.length ? `${selected} av ${groups.length} markerade` : "";
   renderGroupTabs();
+  $("g-all").hidden = $("g-none").hidden = groups.length < 2;
   $("g-empty").hidden = groups.length > 0;
   $("g-send").disabled = selected === 0;
   $("g-send").textContent = selected ? `Skicka till AI (${selected})` : "Skicka till AI";
@@ -1208,7 +1214,7 @@ async function renderGroups() {
       );
       open.append(Object.assign(document.createElement("img"), { src: g.photos[0], alt: "" }), info);
       open.addEventListener("click", () => openCapture({ ...g, number: i + 1 }));
-      const del = Object.assign(document.createElement("button"), { type: "button", className: "del", textContent: "🗑", ariaLabel: "Ta bort annons" });
+      const del = Object.assign(document.createElement("button"), { type: "button", className: "del", textContent: "✕", ariaLabel: "Ta bort annons" });
       del.addEventListener("click", async () => {
         if (!confirm(`Ta bort annons ${i + 1}?`)) return;
         await deleteGroup(g.id).catch(() => {});
@@ -1245,18 +1251,18 @@ function backend() {
 }
 
 async function listingsApi(body) {
-  const res = await fetch("/api/listings", {
+  const res = await apiFetch("/api/listings", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-app-token": getToken() },
     body: JSON.stringify({ ...body, ...backend() }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
+  if (!res.ok || !data.ok) throw new Error(felText(data.error) || `Fel ${res.status}`);
   return data;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const isNetworkError = (err) => err instanceof TypeError || /load failed|network|failed to fetch/i.test(err?.message ?? "");
+const isNetworkError = (err) => err instanceof TypeError || /load failed|network|failed to fetch|ingen kontakt/i.test(err?.message ?? "");
 
 // Nätverksfel provas igen några gånger; fel från servern direkt.
 async function withRetry(fn, tries = 3) {
@@ -1285,8 +1291,8 @@ async function keepAwake(on) {
 }
 
 function uploadText(g) {
-  if (g.send) return g.upload === "fel" ? "⏳ skickas när nätet är tillbaka" : "📤 skickas…";
-  return { ny: "⏫ väntar på uppladdning", pågår: "⏫ laddar upp…", klar: "☁︎ uppladdad", fel: "⏳ laddas upp när nätet är tillbaka" }[g.upload] ?? "";
+  if (g.send) return g.upload === "fel" ? "skickas när nätet är tillbaka" : "Skickas…";
+  return { ny: "väntar på uppladdning", pågår: "laddar upp…", klar: "uppladdad", fel: "laddas upp när nätet är tillbaka" }[g.upload] ?? "";
 }
 
 async function uploadGroup(g) {
@@ -1362,11 +1368,11 @@ async function refreshUploads(sent = false) {
   const busy = groups.filter((g) => g.upload !== "klar").length;
   const sending = groups.filter((g) => g.send).length;
   const failed = groups.find((g) => g.uploadError);
-  $("c-upload").textContent = busy ? `⏫ ${busy} ${busy === 1 ? "annons laddas" : "annonser laddas"} upp i bakgrunden` : groups.length ? "☁︎ Alla annonser uppladdade" : "";
+  $("c-upload").textContent = busy ? `${busy} ${busy === 1 ? "annons laddas" : "annonser laddas"} upp i bakgrunden` : groups.length ? "Alla annonser uppladdade" : "";
   if (!$("view-groups").hidden) {
     renderGroups();
-    if (sending) $("g-hint").textContent = `📤 Skickar ${sending} till AI… du kan fortsätta fota. Stängs appen fortsätter det nästa gång den öppnas.`;
-    else if (failed) $("g-hint").textContent = `⚠️ ${failed.uploadError} – försöker igen automatiskt.`;
+    if (sending) $("g-hint").textContent = `Skickar ${sending} till AI… du kan fortsätta fota. Stängs appen fortsätter det nästa gång den öppnas.`;
+    else if (failed) $("g-hint").textContent = `${failed.uploadError} – försöker igen automatiskt.`;
     else if (sent) $("g-hint").textContent = "✓ Skickade till AI. AI:n arbetar i bakgrunden – du kan stänga appen.";
     if (sent) renderSent();
   }
@@ -1401,7 +1407,7 @@ async function renderSent() {
     sentListings = ((await listingsApi({ action: "list" })).listings ?? []).filter((l) => l.status !== "Laddar upp");
     sentLoaded = true;
   } catch (err) {
-    $("g-sent-hint").textContent = `⚠️ Kunde inte hämta skickade annonser: ${err.message}`;
+    $("g-sent-hint").textContent = `Kunde inte hämta skickade annonser: ${err.message}`;
     return;
   }
   const working = sentListings.filter((l) => l.status === "Väntar" || l.status === "Bearbetas").length;
@@ -1425,7 +1431,7 @@ async function renderSent() {
   const approved = sentListings.filter((l) => l.status === "Godkänd" && (l.channel || "Tradera") === "Tradera").length;
   $("g-export").hidden = !approved && !done.length;
   $("g-export-all-label").hidden = !done.length;
-  $("g-export").textContent = approved ? `📄 Exportera till ProLister (${pubSelected().length})` : "📄 Exportera till ProLister";
+  $("g-export").textContent = approved ? `Exportera till ProLister (${pubSelected().length})` : "Exportera till ProLister";
   renderPublishChoice();
   // Uppdatera av sig själv medan AI:n arbetar och listan visas.
   if (working && !$("view-groups").hidden) sentTimer = setTimeout(renderSent, 15000);
@@ -1520,7 +1526,7 @@ $("g-approve").addEventListener("click", async () => {
     }
     $("g-approve-hint").textContent = `✓ ${items.length} godkända och tillagda i Lager.${unchosen.length ? ` ${unchosen.length} reservdel${unchosen.length === 1 ? "" : "ar"} utan vald del hoppades över.` : ""}`;
   } catch (err) {
-    $("g-approve-hint").textContent = `⚠️ ${err.message} – försök igen.`;
+    $("g-approve-hint").textContent = `${err.message} – försök igen.`;
   }
   renderSent();
 });
@@ -1601,7 +1607,7 @@ async function choosePartNumber(q) {
     if (parts.length === 1) selectPart(parts[0]);
     else renderPartCandidates();
   } catch (err) {
-    $("v-cand-hint").textContent = `⚠️ ${err.message}`;
+    $("v-cand-hint").textContent = `${err.message}`;
   }
 }
 
@@ -1717,7 +1723,7 @@ $("v-figs-reprice").addEventListener("click", async () => {
     await listingsApi({ action: "requeue", id: reviewing.id, confirmed: reviewConfirmed });
     openGroups();
   } catch (err) {
-    $("v-figs-hint").textContent = `⚠️ ${err.message}`;
+    $("v-figs-hint").textContent = `${err.message}`;
   }
 });
 
@@ -1759,7 +1765,7 @@ async function chooseNumber(number) {
     await listingsApi({ action: "requeue", id: reviewing.id, confirmed: number });
     openGroups();
   } catch (err) {
-    $("v-cand-hint").textContent = `⚠️ ${err.message}`;
+    $("v-cand-hint").textContent = `${err.message}`;
   }
 }
 
@@ -1803,7 +1809,7 @@ async function saveReview(status) {
     $("v-hint").textContent = status === "Godkänd" ? "✓ Godkänd och tillagd i Lager." : "✓ Sparat.";
     if (status) openGroups();
   } catch (err) {
-    $("v-hint").textContent = `⚠️ ${err.message}`;
+    $("v-hint").textContent = `${err.message}`;
   }
 }
 
@@ -1814,7 +1820,7 @@ $("v-retry").addEventListener("click", async () => {
     await listingsApi({ action: "requeue", id: reviewing.id, confirmed: reviewing.confirmed || "" });
     openGroups();
   } catch (err) {
-    $("v-hint").textContent = `⚠️ ${err.message}`;
+    $("v-hint").textContent = `${err.message}`;
   }
 });
 $("v-delete").addEventListener("click", async () => {
@@ -1823,7 +1829,7 @@ $("v-delete").addEventListener("click", async () => {
     await listingsApi({ action: "delete", id: reviewing.id });
     openGroups();
   } catch (err) {
-    $("v-hint").textContent = `⚠️ ${err.message}`;
+    $("v-hint").textContent = `${err.message}`;
   }
 });
 $("g-refresh").addEventListener("click", renderSent);
@@ -1837,14 +1843,14 @@ $("g-export").addEventListener("click", async () => {
   $("g-export-links").hidden = true;
   $("g-export-skipped").replaceChildren();
   try {
-    const res = await fetch("/api/listings", {
+    const res = await apiFetch("/api/listings", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-app-token": getToken() },
       body: JSON.stringify({ action: "export", include_exported: $("g-export-all").checked, ids: pubSelected().map((l) => l.id), settings: getSettings(), ...backend() }),
     });
     const data = await res.json().catch(() => ({}));
     showSkipped(data.skipped);
-    if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
+    if (!res.ok || !data.ok) throw new Error(felText(data.error) || `Fel ${res.status}`);
     exportFile = new File([data.csv], data.name, { type: "text/csv" });
     $("g-export-hint").textContent = adsDb()
       ? `✓ ${data.count} ${data.count === 1 ? "annons" : "annonser"} i ${data.name}. Spara eller dela filen och importera den i ProLister.${data.export_id ? " Filen finns också kvar under Utlagda → Senaste exportfiler." : ""}`
@@ -1854,7 +1860,7 @@ $("g-export").addEventListener("click", async () => {
     if (data.url) $("g-export-drive").href = data.url;
     renderSent();
   } catch (err) {
-    $("g-export-hint").textContent = `⚠️ ${err.message}`;
+    $("g-export-hint").textContent = `${err.message}`;
   } finally {
     btn.disabled = false;
   }
@@ -1889,7 +1895,7 @@ async function renderExportFiles() {
     if (!exports.length) $("g-files-hint").textContent = "Inga sparade exportfiler än – nästa export sparas här.";
     list.replaceChildren(...exports.map(exportFileRow));
   } catch (err) {
-    $("g-files-hint").textContent = `⚠️ Exportfilerna kunde inte hämtas: ${err.message}`;
+    $("g-files-hint").textContent = `Exportfilerna kunde inte hämtas: ${err.message}`;
   }
 }
 function exportFileRow(x) {
@@ -1906,10 +1912,10 @@ function exportFileRow(x) {
     try {
       const { export: e } = await listingsApi({ action: "export_file", export_id: x.id });
       file = new File([e.csv], e.name, { type: "text/csv" });
-      btn.textContent = "💾 Spara / dela";
+      btn.textContent = "Spara / dela";
     } catch (err) {
       btn.textContent = "Hämta";
-      $("g-files-hint").textContent = `⚠️ ${err.message}`;
+      $("g-files-hint").textContent = `${err.message}`;
     } finally {
       btn.disabled = false;
     }
@@ -1925,7 +1931,7 @@ function openVintedView() {
 }
 async function refreshVintedCount() {
   const n = await vintedCount();
-  $("g-n-vinted").textContent = n ? `(${n})` : "";
+  $("g-n-vinted").textContent = n ? n : "";
 }
 $("v-vinted").addEventListener("click", async () => {
   if (!reviewing) return;
@@ -1934,7 +1940,7 @@ $("v-vinted").addEventListener("click", async () => {
     $("v-hint").textContent = r.added ? "✓ Lagd i Vinted-kön (Annonser → Vinted)." : "Finns redan i Vinted-kön.";
     refreshVintedCount();
   } catch (err) {
-    $("v-hint").textContent = `⚠️ ${err.message}`;
+    $("v-hint").textContent = `${err.message}`;
   }
 });
 
@@ -2044,13 +2050,13 @@ function paintOpsNote(d) {
 
 // Annonsflödet för Hem: att granska och godkända att exportera.
 async function homeListings() {
-  const res = await fetch("/api/home", {
+  const res = await apiFetch("/api/home", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-app-token": getToken() },
     body: JSON.stringify({ since: getSettings().budget.google_spent_at, ...backend() }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `Fel ${res.status}`);
+  if (!res.ok) throw new Error(felText(data.error) || `Fel ${res.status}`);
   return data.listings ?? {};
 }
 
@@ -2152,8 +2158,8 @@ createSheet.addEventListener("click", (e) => {
 
 // Direktlänkar: #vy öppnar vyn med sin egen laddning.
 const OPEN_BY_HASH = {
-  home: openHome, lager: () => openLager(), groups: () => openGroups(), review: () => openGroups("review"), hub: () => openHub(), analytics: () => openHub(),
-  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), scout: () => openScoutView(), quick: () => openQuickView(), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"), product: () => openProductView(),
+  home: openHome, lager: () => openLager(null, { route: true }), groups: () => openGroups(), review: () => openGroups("review"), hub: () => openHub(), analytics: () => openHub(),
+  bi: () => openAnalytics("bi"), lots: () => openAnalytics("lots"), scout: () => openScoutView(scoutFrom), quick: () => openQuickView(), seller: () => openAnalytics("seller"), models: () => openAnalytics("models"), product: () => openProductView(),
   mydash: () => openMyDash(), site: () => openSite(), campaign: () => openCampaign("hub"), vinted: () => openVintedView(), books: () => openBooks(), purchases: () => openPurchases("hub"),
   ops: () => openOps(), settings: () => openSettings(), market: () => openMarket(), scan: () => resetScan(), result: () => resetScan(), history: () => openHistory(), capture: () => openCapture(null, "home"),
 };
@@ -2205,7 +2211,7 @@ function meter(id, share) {
 let leagueWeek = 0;
 let leaguePeriod = store.get("league_period", "week") === "month" ? "month" : "week";
 let leagueMetric = store.get("league_metric", "revenue") === "count" ? "count" : "revenue";
-const MEDALS = { 1: "🥇", 2: "🥈", 3: "🥉" };
+const MEDALS = { 1: "1", 2: "2", 3: "3" };
 const shortDate = (iso) => new Date(iso).toLocaleDateString("sv-SE", { weekday: "short", day: "numeric", month: "numeric", timeZone: "Europe/Stockholm" });
 
 function paintHomeWeek(w) {
@@ -2247,7 +2253,7 @@ $("h-week-refresh").addEventListener("click", async () => {
       setTimeout(() => (note.hidden = true), 8000);
     }
   } catch (err) {
-    note.textContent = `⚠️ ${err.message}`;
+    note.textContent = `${err.message}`;
   } finally {
     setTimeout(() => (btn.disabled = false), 10000);
   }
@@ -2414,13 +2420,13 @@ $("btn-test").addEventListener("click", async () => {
   const token = $("s-token").value.trim();
   $("s-test").textContent = "Testar…";
   try {
-    const res = await fetch("/api/ping?check=1", { headers: { "x-app-token": token } });
+    const res = await apiFetch("/api/ping?check=1", { headers: { "x-app-token": token } });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `Fel ${res.status}`);
+    if (!res.ok) throw new Error(felText(data.error) || `Fel ${res.status}`);
     store.set("token", token);
     const c = data.checks;
     const line = (name, check, configured) =>
-      c ? `${check.ok ? "✓" : "✗"} ${name}: ${check.detail}` : `${configured ? "✓" : "–"} ${name}: ${configured ? "konfigurerat" : "inte konfigurerat"}`;
+      c ? `${check.ok ? "✓" : "✕"} ${name}: ${check.detail}` : `${configured ? "✓" : "–"} ${name}: ${configured ? "konfigurerat" : "inte konfigurerat"}`;
     $("s-test").textContent = [
       "✓ Lösenordet stämmer.",
       line(`Gemini (${data.gemini_model})`, c?.gemini, data.gemini),
@@ -2431,7 +2437,7 @@ $("btn-test").addEventListener("click", async () => {
       data.mock ? "(testläge)" : "",
     ].join("\n");
   } catch (err) {
-    $("s-test").textContent = `✗ ${err.message}`;
+    $("s-test").textContent = `✕ ${err.message}`;
   }
 });
 
@@ -2446,13 +2452,13 @@ let marketRun = null;
 let marketPoll = null;
 
 async function marketApi(body) {
-  const res = await fetch("/api/marketdata", {
+  const res = await apiFetch("/api/marketdata", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-app-token": getToken() },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
+  if (!res.ok || !data.ok) throw new Error(felText(data.error) || `Fel ${res.status}`);
   return data;
 }
 
@@ -2474,7 +2480,7 @@ async function loadSuggestions() {
     suggestions = (await marketApi({ action: "competitors", limit: 40 })).sellers ?? [];
     renderSuggestions();
   } catch (err) {
-    $("m-suggest-status").textContent = `⚠️ ${err.message}`;
+    $("m-suggest-status").textContent = `${err.message}`;
   }
 }
 
@@ -2523,14 +2529,14 @@ async function loadSweepStatus() {
     $("m-sweep-status").textContent = !st
       ? "Har inte körts än."
       : st.running
-        ? `⏳ Hämtar sedan ${when(st.started)} – det tar någon minut. Du kan stänga appen.`
+        ? `Hämtar sedan ${when(st.started)} – det tar någon minut. Du kan stänga appen.`
         : st.status === "Klar"
           ? `✓ ${when(st.last)}: ${st.listings} annonser – ${st.summary}`
-          : `⚠️ ${st.status} (${when(st.last)})`;
+          : `${st.status} (${when(st.last)})`;
     if (st?.running && !$("view-market").hidden) sweepPoll = setTimeout(loadSweepStatus, 5000);
     else if (st?.status === "Klar") loadDbStatus();
   } catch (err) {
-    $("m-sweep-status").textContent = `⚠️ ${err.message}`;
+    $("m-sweep-status").textContent = `${err.message}`;
   }
 }
 
@@ -2539,7 +2545,7 @@ $("m-sweep").addEventListener("click", async () => {
   try {
     await marketApi({ action: "sweep" });
   } catch (err) {
-    $("m-sweep-status").textContent = `⚠️ ${err.message}`;
+    $("m-sweep-status").textContent = `${err.message}`;
     return;
   }
   await loadSweepStatus();
@@ -2554,7 +2560,7 @@ async function loadDbStatus() {
       `${db.listings} annonser, varav ${db.sold} sålda${niches ? ` – ${niches}` : ""} · ${db.sellers} säljare · ${db.price_points} prispunkter` +
       (db.last_seen ? ` · senast uppdaterad ${new Date(db.last_seen).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" })}` : "");
   } catch (err) {
-    $("m-db-status").textContent = `⚠️ ${err.message}`;
+    $("m-db-status").textContent = `${err.message}`;
   }
 }
 
@@ -2571,7 +2577,7 @@ async function loadMarketSellers() {
     renderFound();
     renderSuggestions();
   } catch (err) {
-    $("m-status").textContent = `⚠️ ${err.message}`;
+    $("m-status").textContent = `${err.message}`;
   }
   // Uppdatera av sig själv medan en insamling pågår och vyn visas.
   clearTimeout(marketPoll);
@@ -2584,9 +2590,9 @@ function renderRun() {
   const r = marketRun;
   $("m-collect-all").disabled = Boolean(r?.running);
   if (!marketSellers.some((s) => s.watched)) return ($("m-status").textContent = "Inga bevakade säljare ännu. Lägg till med alias eller via Hitta konkurrenter.");
-  if (r?.running) return ($("m-status").textContent = `⏳ Insamling pågår i bakgrunden – ${r.done} klara${r.left ? `, ${r.left} kvar` : ""}. Du kan stänga appen.`);
+  if (r?.running) return ($("m-status").textContent = `Insamling pågår i bakgrunden – ${r.done} klara${r.left ? `, ${r.left} kvar` : ""}. Du kan stänga appen.`);
   if (r?.status === "Klar") return ($("m-status").textContent = `✓ Senaste insamlingen klar ${hhmm(r.last)}.`);
-  if (r?.status === "Avbruten") return ($("m-status").textContent = `⚠️ Senaste insamlingen stannade ${hhmm(r.last)}. Tryck Samla alla för att fortsätta.`);
+  if (r?.status === "Avbruten") return ($("m-status").textContent = `Senaste insamlingen stannade ${hhmm(r.last)}. Tryck Samla alla för att fortsätta.`);
   $("m-status").textContent = "";
 }
 
@@ -2612,7 +2618,7 @@ function renderWatched() {
       // Insamlad under pågående körning = klar; annars väntar den på sin tur.
       const fresh = marketRun?.started && s.collected >= marketRun.started;
       if (marketRun?.running) t.append(Object.assign(document.createElement("small"), { className: "result", textContent: fresh ? "✓ Insamlad nu" : "Väntar på sin tur…" }));
-      if (s.error) t.append(Object.assign(document.createElement("small"), { className: "result err", textContent: `⚠️ ${s.error}` }));
+      if (s.error) t.append(Object.assign(document.createElement("small"), { className: "result err", textContent: `${s.error}` }));
       const acts = Object.assign(document.createElement("div"), { className: "acts" });
       const busy = Boolean(marketRun?.running);
       const collectBtn = smallBtn(busy ? "Pågår…" : "Samla nu", "chip", () => collectNow(s));
@@ -2662,7 +2668,7 @@ async function watchSeller(s, watch) {
     if (watch) await collectNow(res.seller ?? s);
     return true;
   } catch (err) {
-    $("m-status").textContent = `⚠️ ${err.message}`;
+    $("m-status").textContent = `${err.message}`;
     return false;
   }
 }
@@ -2675,7 +2681,7 @@ async function startCollect(only = null) {
     const res = await marketApi({ action: "collect_all", ...(only ? { only } : {}) });
     if (res.running) $("m-status").textContent = "En insamling pågår redan – vänta tills den är klar.";
   } catch (err) {
-    $("m-status").textContent = `⚠️ ${err.message}`;
+    $("m-status").textContent = `${err.message}`;
     return;
   }
   await loadMarketSellers();
@@ -2707,7 +2713,7 @@ $("m-discover").addEventListener("click", async () => {
     if (niche === marketNiche) marketFound = found;
     renderFound();
   } catch (err) {
-    $("m-discover-status").textContent = `⚠️ ${err.message}`;
+    $("m-discover-status").textContent = `${err.message}`;
   } finally {
     $("m-discover").disabled = false;
   }
@@ -2741,7 +2747,7 @@ async function openCompetitors() {
     store.set("competitors_cache", competitorList);
     renderCompetitorPicker();
   } catch (err) {
-    $("k-status").textContent = `⚠️ ${err.message}`;
+    $("k-status").textContent = `${err.message}`;
   }
 }
 
@@ -2795,20 +2801,20 @@ async function fetchSeller() {
   $("k-status").textContent = "Hämtar säljarens annonser från Tradera…";
   $("k-fetch").disabled = true;
   try {
-    const res = await fetch("/api/seller", {
+    const res = await apiFetch("/api/seller", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-app-token": getToken() },
       body: JSON.stringify({ alias }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
+    if (!res.ok || !data.ok) throw new Error(felText(data.error) || `Fel ${res.status}`);
     seller = data;
     store.set("seller", data);
     sellerOpen.clear();
     sellerShown = 40;
     renderSeller();
   } catch (err) {
-    $("k-status").textContent = `⚠️ ${err.message}`;
+    $("k-status").textContent = `${err.message}`;
   } finally {
     $("k-fetch").disabled = false;
   }
@@ -3118,11 +3124,11 @@ function externalCards(ext) {
   if (ext.error) return [card("Blocket och Vinted", `Kunde inte läsas: ${ext.error}`)];
   return ext.sources.map((x) => {
     const r = x.last_run ?? {};
-    const parts = [x.halted ? `⛔ Stoppad: ${EXT_ERROR[x.halted] ?? x.halted}. Välj läge för att starta igen` : (EXT_MODE[x.mode] ?? x.mode)];
-    if (ext.budget.full && ["shadow", "live"].includes(x.mode)) parts.push("⚠️ Läser inte: dygnets skrivtak är nått");
-    if (x.unfinished) parts.push("⚠️ Senaste läsningen avbröts innan den sparades");
+    const parts = [x.halted ? `Stoppad: ${EXT_ERROR[x.halted] ?? x.halted}. Välj läge för att starta igen` : (EXT_MODE[x.mode] ?? x.mode)];
+    if (ext.budget.full && ["shadow", "live"].includes(x.mode)) parts.push("Läser inte: dygnets skrivtak är nått");
+    if (x.unfinished) parts.push("Senaste läsningen avbröts innan den sparades");
     if (x.next_at) parts.push(`nästa försök ${fmtTime(x.next_at)}`);
-    if (x.stale) parts.push("⚠️ Föråldrad");
+    if (x.stale) parts.push("Föråldrad");
     if (x.last_complete) parts.push(`senast klar ${ago(x.last_complete)}`);
     if (x.last_attempt && x.last_attempt !== x.last_complete) parts.push(`senaste försök ${ago(x.last_attempt)}`);
     if (x.last_error) parts.push(`fel: ${EXT_ERROR[x.last_error.reason] ?? x.last_error.reason}${x.error_since ? ` sedan ${fmtTime(x.error_since)}` : ""}`);
@@ -3156,7 +3162,7 @@ function externalCards(ext) {
       });
       return b;
     };
-    row.append(...Object.entries(EXT_BUTTONS).map(([mode, text]) => button(text, x.mode === mode && !x.halted, { mode })), button(x.alerts ? "🔔 Notiser på" : "🔕 Notiser av", x.alerts, { alerts: !x.alerts }));
+    row.append(...Object.entries(EXT_BUTTONS).map(([mode, text]) => button(text, x.mode === mode && !x.halted, { mode })), button(x.alerts ? "Notiser på" : "Notiser av", x.alerts, { alerts: !x.alerts }));
     c.classList.add("ext-card");
     c.append(row);
     return c;
@@ -3203,7 +3209,7 @@ const AN_FIELDS = [["horse", "Häst, kr"], ["rider", "Ryttare, kr"], ["person", 
 const CLASS_TEXT = { direkt: "direkt", normal: "övriga", lag: "auktioner" };
 const span = (s) => (s < 90 ? `${nf(s)} s` : `${nf(Math.round(s / 60))} min`);
 const visionNote = ({ enabled, jobs: j, seconds, max_seconds, error, starts, start_seconds, answers }) =>
-  !enabled ? "bildanalysen avstängd" : `bilder: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel, ${nf(Math.round(seconds / 60))} av ${nf(Math.round(max_seconds / 60))} min i dag${seconds > max_seconds - 90 ? " (⚠️ vilar till i morgon)" : ""}${error && j.fel ? ` (${error})` : ""}${starts ? ` · ${nf(starts)} starter, ${nf(Math.round(start_seconds / starts))} s per start` : ""}${Object.keys(answers ?? {}).length ? ` · svarstid senaste dygnet (median): ${Object.entries(CLASS_TEXT).filter(([k]) => answers[k]).map(([k, t]) => `${t} ${span(answers[k].median)}`).join(", ")}` : ""}`;
+  !enabled ? "bildanalysen avstängd" : `bilder: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel, ${nf(Math.round(seconds / 60))} av ${nf(Math.round(max_seconds / 60))} min i dag${seconds > max_seconds - 90 ? " (vilar till i morgon)" : ""}${error && j.fel ? ` (${error})` : ""}${starts ? ` · ${nf(starts)} starter, ${nf(Math.round(start_seconds / starts))} s per start` : ""}${Object.keys(answers ?? {}).length ? ` · svarstid senaste dygnet (median): ${Object.entries(CLASS_TEXT).filter(([k]) => answers[k]).map(([k, t]) => `${t} ${span(answers[k].median)}`).join(", ")}` : ""}`;
 function analysisCard(a) {
   if (!a) return [];
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
@@ -3225,7 +3231,7 @@ function analysisCard(a) {
   ].filter(Boolean).join(" · ") : [
     "Igång",
     rest,
-    a.full ? "⚠️ Vilar: dygnets skrivtak är nått" : a.today.used >= a.today.max ? "⚠️ Vilar: dygnets tak är nått" : null,
+    a.full ? "Vilar: dygnets skrivtak är nått" : a.today.used >= a.today.max ? "Vilar: dygnets tak är nått" : null,
     `senaste två dygnen: ${nf(j.klar ?? 0)} klara, ${nf((j.vantar ?? 0) + (j.pagar ?? 0))} väntar, ${nf(j.fel ?? 0)} fel`,
     `${nf(a.calculated)} med kalkyl, ${nf(a.no_count)} utan antal`,
     `${nf(a.today.used)} av ${nf(a.today.max)} analyser i dag`,
@@ -3284,7 +3290,7 @@ function geminiCard(g) {
   const kr = (ukr) => (ukr / 1e6).toLocaleString("sv-SE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const share = g.spent_ukr / g.cap_ukr;
   const note = el("span", { className: "metric-note", textContent: [
-    g.full ? "⚠️ Månadens tak är nått" : share >= 0.8 ? "⚠️ Över 80 % av månadens tak" : g.enabled ? "På, används bara när du själv startar en analys" : "Avstängd",
+    g.full ? "Månadens tak är nått" : share >= 0.8 ? "Över 80 % av månadens tak" : g.enabled ? "På, används bara när du själv startar en analys" : "Avstängd",
     `${g.month}: ${kr(g.spent_ukr)} av ${kr(g.cap_ukr)} kr`, `${nf(g.runs)} anrop${g.failed ? `, ${nf(g.failed)} fel` : ""}`, `${g.model}, prompt ${g.prompt_version}`,
   ].join(" · ") });
   const row = el("div", { className: "chips ext-ctl" });
@@ -3444,7 +3450,7 @@ async function loadOps() {
   try {
     renderOps(await marketApi({ action: "dashboard" }));
   } catch (err) {
-    $("o-health").replaceChildren(Object.assign(document.createElement("li"), { className: "ops-bad", textContent: `⚠️ ${err.message}` }));
+    $("o-health").replaceChildren(Object.assign(document.createElement("li"), { className: "ops-bad", textContent: `${err.message}` }));
   }
 }
 
@@ -3486,7 +3492,7 @@ async function loadProducts() {
     box.append(ul);
     $("o-top-products").replaceChildren(box);
   } catch (err) {
-    $("o-products-status").textContent = `⚠️ ${err.message}`;
+    $("o-products-status").textContent = `${err.message}`;
   }
 }
 
@@ -3497,7 +3503,7 @@ $("o-relink").addEventListener("click", async () => {
     $("o-products-status").textContent = `✓ ${nf(r.linked)} nya kopplingar av ${nf(r.scanned)} annonser utan produkt.`;
     setTimeout(loadProducts, 1500);
   } catch (err) {
-    $("o-products-status").textContent = `⚠️ ${err.message}`;
+    $("o-products-status").textContent = `${err.message}`;
   }
 });
 
@@ -3614,7 +3620,7 @@ async function loadBi() {
   try {
     renderBi(await marketApi({ action: "market", days: biDays === "all" ? "all" : Number(biDays) }));
   } catch (err) {
-    $("bi-status").textContent = `⚠️ ${err.message}`;
+    $("bi-status").textContent = `${err.message}`;
   }
 }
 
@@ -3638,7 +3644,7 @@ function renderPurchasePicker(selected = null) {
   sel.replaceChildren(
     Object.assign(document.createElement("option"), { value: "", textContent: "Inget inköp" }),
     ...open.map((p) =>
-      Object.assign(document.createElement("option"), { value: String(p.id), textContent: `${p.legacy ? "📦 " : ""}${p.title || "Inköp"} · ${p.bought_at ?? ""}${p.item_count ? ` · ${p.items_registered ?? 0}/${p.item_count}` : ""}` }),
+      Object.assign(document.createElement("option"), { value: String(p.id), textContent: `${p.legacy ? "" : ""}${p.title || "Inköp"} · ${p.bought_at ?? ""}${p.item_count ? ` · ${p.items_registered ?? 0}/${p.item_count}` : ""}` }),
     ),
     Object.assign(document.createElement("option"), { value: "new", textContent: "＋ Nytt inköp…" }),
   );
@@ -3662,7 +3668,7 @@ async function loadPurchases() {
     $("p-own-status").textContent = d.own_seller ? `✓ ${d.own_seller.alias} är kopplat.` : "Kopplas automatiskt så fort databasen svarar.";
     renderPurchases();
   } catch (err) {
-    $("p-status").textContent = `⚠️ ${err.message}`;
+    $("p-status").textContent = `${err.message}`;
   }
 }
 
@@ -3681,11 +3687,11 @@ function purchaseCard(p) {
   const li = Object.assign(document.createElement("li"), { className: "pc" });
   const head = Object.assign(document.createElement("div"), { className: "pc-head" });
   head.append(
-    Object.assign(document.createElement("b"), { textContent: `${p.legacy ? "📦 " : ""}${p.title || "Inköp"}` }),
+    Object.assign(document.createElement("b"), { textContent: `${p.legacy ? "" : ""}${p.title || "Inköp"}` }),
     smallBtn(p.status !== "klar" ? "Öppen" : "Klar", p.status !== "klar" ? "chip on" : "chip", () => savePurchase({ id: p.id, status: p.status !== "klar" ? "klar" : "öppen" })),
   );
-  if (p.receipt_id) head.append(smallBtn("🧾", "chip", () => showReceipt(p.receipt_id)));
-  if (!p.legacy && p.status !== "klar") head.append(smallBtn("📦 Ta emot", "chip", () => openLager("batches", { batch: p.id, receive: true })));
+  if (p.receipt_id) head.append(smallBtn("Kvitto", "chip", () => showReceipt(p.receipt_id)));
+  if (!p.legacy && p.status !== "klar") head.append(smallBtn("Ta emot", "chip", () => openLager("batches", { batch: p.id, receive: true })));
   const sub = Object.assign(document.createElement("small"), {
     className: "pc-sub",
     textContent: `${p.bought_at ?? ""} · ${SOURCE_LABEL[p.source] ?? p.source ?? ""} · ${p.legacy ? "gammalt lager" : `betalt ${kr(n.cost)}`}${!p.legacy && p.item_count ? ` · ${p.item_count} st (${kr(n.cost / p.item_count)}/st)` : ""}`,
@@ -3745,7 +3751,7 @@ $("p-lookup").addEventListener("click", async () => {
     lookedUp = p;
     $("p-status").textContent = "✓ Kontrollera uppgifterna (t.ex. vilken frakt du valde) och spara.";
   } catch (err) {
-    $("p-status").textContent = `⚠️ ${err.message}`;
+    $("p-status").textContent = `${err.message}`;
   }
 });
 let lookedUp = null;
@@ -3759,7 +3765,7 @@ async function savePurchase(purchase) {
     await loadPurchases();
     return id;
   } catch (err) {
-    $("p-status").textContent = `⚠️ ${err.message}`;
+    $("p-status").textContent = `${err.message}`;
   }
 }
 
@@ -3769,7 +3775,7 @@ $("p-save").addEventListener("click", async () => {
   try {
     receipt = await receiptFrom("p-receipt");
   } catch (err) {
-    return ($("p-status").textContent = `⚠️ ${err.message}`);
+    return ($("p-status").textContent = `${err.message}`);
   }
   const purchase = {
     ...(receipt ? { receipt } : {}),
@@ -3804,7 +3810,7 @@ const EXPENSE_LABEL = { förpackning: "Förpackning", utrustning: "Utrustning", 
 const today = () => new Date().toISOString().slice(0, 10);
 
 // Visar att ett kvitto är valt (filväljaren själv är dold).
-const receiptLabel = (k) => ($(`${k}-receipt-label`).textContent = $(`${k}-receipt`).files?.length ? "✓ Kvitto valt" : "📷 Fota kvitto");
+const receiptLabel = (k) => ($(`${k}-receipt-label`).textContent = $(`${k}-receipt`).files?.length ? "✓ Kvitto valt" : "Fota kvitto");
 for (const k of ["p", "e"]) $(`${k}-receipt`).addEventListener("change", () => receiptLabel(k));
 
 async function receiptFrom(inputId) {
@@ -3839,7 +3845,7 @@ function renderBooks() {
   $("e-opening").replaceChildren();
   if (o) {
     $("e-opening").append(
-      `📦 Startlager 1/1 ${o.year}: ${o.item_count} figurer för ${kr(o.value)}${o.item_count ? ` (${kr(o.value / o.item_count)}/st)` : ""} `,
+      `Startlager 1/1 ${o.year}: ${o.item_count} figurer för ${kr(o.value)}${o.item_count ? ` (${kr(o.value / o.item_count)}/st)` : ""} `,
       smallBtn("Ändra", "chip", () => editOpening(o)),
     );
   }
@@ -3858,7 +3864,7 @@ function renderBooks() {
       const head = Object.assign(document.createElement("div"), { className: "pc-head" });
       head.append(Object.assign(document.createElement("b"), { textContent: `${kr(e.amount)} · ${EXPENSE_LABEL[e.category] ?? e.category}` }));
       const acts = document.createElement("span");
-      if (e.receipt_id) acts.append(smallBtn("🧾", "chip", () => showReceipt(e.receipt_id)));
+      if (e.receipt_id) acts.append(smallBtn("Kvitto", "chip", () => showReceipt(e.receipt_id)));
       acts.append(smallBtn("✕", "chip", () => deleteExpense(e)));
       head.append(acts);
       li.append(head, Object.assign(document.createElement("small"), { className: "pc-sub", textContent: [e.spent_at, e.note].filter(Boolean).join(" · ") }));
@@ -3873,7 +3879,7 @@ async function loadBooks() {
     store.set("books_cache", books);
     renderBooks();
   } catch (err) {
-    $("e-status").textContent = `⚠️ ${err.message}`;
+    $("e-status").textContent = `${err.message}`;
   }
 }
 
@@ -3894,7 +3900,7 @@ $("e-save").addEventListener("click", async () => {
     $("e-status").textContent = "✓ Sparat.";
     await loadBooks();
   } catch (err) {
-    $("e-status").textContent = `⚠️ ${err.message}`;
+    $("e-status").textContent = `${err.message}`;
   } finally {
     btn.disabled = false;
   }
@@ -3906,7 +3912,7 @@ async function deleteExpense(e) {
     await marketApi({ action: "books", op: "expense_delete", id: e.id });
     await loadBooks();
   } catch (err) {
-    $("e-status").textContent = `⚠️ ${err.message}`;
+    $("e-status").textContent = `${err.message}`;
   }
 }
 
@@ -3919,7 +3925,7 @@ async function editOpening(o) {
     await marketApi({ action: "books", op: "opening_save", opening: { year: o.year, value, item_count: count } });
     await loadBooks();
   } catch (err) {
-    $("e-status").textContent = `⚠️ ${err.message}`;
+    $("e-status").textContent = `${err.message}`;
   }
 }
 
@@ -3983,7 +3989,7 @@ async function setSaleCountry(x, country) {
   } catch (err) {
     x.buyer_country = was;
     renderSales();
-    $("b-status").textContent = `⚠️ Landet sparades inte: ${err.message}`;
+    $("b-status").textContent = `Landet sparades inte: ${err.message}`;
   }
 }
 
@@ -3994,7 +4000,7 @@ async function loadSales() {
     renderSales();
     loadOverview(); // försäljningen styr resultatet
   } catch (err) {
-    $("b-status").textContent = `⚠️ ${err.message}`;
+    $("b-status").textContent = `${err.message}`;
   }
 }
 
@@ -4005,7 +4011,7 @@ async function setSalePrivate(x, flag) {
     await marketApi({ action: "books", op: "sale_private", kind: x.kind, key: x.key, private: flag });
     await loadSales();
   } catch (err) {
-    $("b-status").textContent = `⚠️ ${err.message}`;
+    $("b-status").textContent = `${err.message}`;
   }
 }
 
@@ -4015,7 +4021,7 @@ async function deleteSale(x) {
     await marketApi({ action: "books", op: "sale_delete", id: x.id });
     await loadSales();
   } catch (err) {
-    $("b-status").textContent = `⚠️ ${err.message}`;
+    $("b-status").textContent = `${err.message}`;
   }
 }
 
@@ -4034,7 +4040,7 @@ $("b-save").addEventListener("click", async () => {
     $("b-status").textContent = "✓ Sparat.";
     await loadSales();
   } catch (err) {
-    $("b-status").textContent = `⚠️ ${err.message}`;
+    $("b-status").textContent = `${err.message}`;
   } finally {
     $("b-save").disabled = false;
   }
@@ -4043,7 +4049,7 @@ $("b-save").addEventListener("click", async () => {
 // Vad importen gjorde i lagret (Vinted-försäljningar → lagerorder).
 function lagerNote(x) {
   if (!x || x.skipped || x.error) return "";
-  const parts = [x.created ? `${x.created} order i lagret` : null, x.bundles ? `${x.bundles} paketköp att registrera (Lager → Uppgifter)` : null, x.blocked ? `${x.blocked} kunde inte reserveras` : null].filter(Boolean);
+  const parts = [x.created ? `${x.created} order i lagret` : null, x.bundles ? `${x.bundles} paketköp att registrera (Lager → Reda ut)` : null, x.blocked ? `${x.blocked} kunde inte reserveras` : null].filter(Boolean);
   return parts.length ? ` · Lager: ${parts.join(", ")}` : "";
 }
 
@@ -4052,11 +4058,11 @@ $("b-import-go").addEventListener("click", async () => {
   $("b-status").textContent = "Importerar…";
   try {
     const r = await marketApi({ action: "books", op: "sales_import", text: $("b-import").value });
-    $("b-status").textContent = `✓ ${r.added} nya` + (r.skipped ? `, ${r.skipped} fanns redan` : "") + (r.errors?.length ? ` · ⚠️ ${r.errors.length} rader gick inte att läsa: ${r.errors.slice(0, 3).join(" | ")}` : "") + lagerNote(r.inventory);
+    $("b-status").textContent = `✓ ${r.added} nya` + (r.skipped ? `, ${r.skipped} fanns redan` : "") + (r.errors?.length ? ` · ${r.errors.length} rader gick inte att läsa: ${r.errors.slice(0, 3).join(" | ")}` : "") + lagerNote(r.inventory);
     if (!r.errors?.length) $("b-import").value = "";
     await loadSales();
   } catch (err) {
-    $("b-status").textContent = `⚠️ ${err.message}`;
+    $("b-status").textContent = `${err.message}`;
   }
 });
 
@@ -4108,7 +4114,7 @@ function renderOverview(o) {
   $("o-sales").textContent = kr(b.sales);
   $("o-sales-note").textContent = `${b.sold} ${b.sold === 1 ? "figur" : "figurer"}`;
   $("o-cogs").textContent = kr(b.cogs);
-  const partsNote = b.parts_unmatched ? ` · ⚠️ ${b.parts_unmatched} reservdelsförsäljningar (${kr(b.parts_unmatched_sales)}) behöver matchas mot ett parti, kostnaden är inte avstämd` : "";
+  const partsNote = b.parts_unmatched ? ` · ${b.parts_unmatched} reservdelsförsäljningar (${kr(b.parts_unmatched_sales)}) behöver matchas mot ett parti, kostnaden är inte avstämd` : "";
   $("o-cogs-note").textContent = (b.exact_sold
     ? `${b.exact_sold} av ${b.sold} med exemplarets kostnad (${Number(b.cost_coverage).toLocaleString("sv-SE")} %), resten snitt ${kr(b.avg_cost)}` + (b.contribution != null ? ` · täckningsbidrag för dem ${signed(b.contribution)}` : "")
     : `snitt ${kr(b.avg_cost)} per figur`) + partsNote;
@@ -4116,7 +4122,7 @@ function renderOverview(o) {
   $("o-costs-note").textContent = `avgifter ${kr(b.fees)} · kostnader ${kr(b.expenses)}`;
   $("o-stock").textContent = `${b.closing.item_count} st`;
   $("o-stock-note").textContent =
-    `värde ${kr(b.closing.value)} · in ${b.opening.item_count} st, köpt ${b.bought_count}` + (b.missing_count ? ` · ⚠️ ${b.missing_count} inköp saknar antal (uppskattat)` : "") + (b.oversold ? " · ⚠️ fler sålda än i lager" : "");
+    `värde ${kr(b.closing.value)} · in ${b.opening.item_count} st, köpt ${b.bought_count}` + (b.missing_count ? ` · ${b.missing_count} inköp saknar antal (uppskattat)` : "") + (b.oversold ? " · fler sålda än i lager" : "");
   const thisMonth = new Date().getFullYear() === o.year ? new Date().getMonth() + 1 : 12;
   const row = (cells, cls = "") => {
     const tr = Object.assign(document.createElement("tr"), { className: cls });
@@ -4157,7 +4163,7 @@ async function loadOverview() {
   try {
     renderOverview(await fetchOverview(year));
   } catch (err) {
-    $("o-status").textContent = `⚠️ ${err.message}`;
+    $("o-status").textContent = `${err.message}`;
   }
 }
 
@@ -4207,12 +4213,12 @@ function paintTradera(s) {
   const when = (iso) => new Date(iso).toLocaleDateString("sv-SE");
   const pending = store.get("tradera_skey", null);
   let text;
-  if (s.error) text = `⚠️ ${s.error}`;
+  if (s.error) text = `${s.error}`;
   else if (s.connected) {
     const left = s.expires ? Math.ceil((Date.parse(s.expires) - Date.now()) / 86400000) : null;
     text =
       `✓ Kopplat (${s.alias || "ditt konto"})` +
-      (s.expires ? ` · nyckeln gäller till ${when(s.expires)}${left != null && left < 30 ? " ⚠️" : ""}` : "") +
+      (s.expires ? ` · nyckeln gäller till ${when(s.expires)}${left != null && left < 30 ? " " : ""}` : "") +
       ` · ${s.sales?.n ?? 0} försäljningar${s.sales?.revenue ? ` för ${kr(s.sales.revenue)}` : ""}` +
       (s.sync?.synced_at ? ` · hämtade ${ago(s.sync.synced_at)}` : "");
   } else if (!s.login) text = "Saknar Traderas publika nyckel på servern (TRADERA_PUBLIC_KEY i Vercel).";
@@ -4231,7 +4237,7 @@ async function loadTradera() {
     traderaLogin = s.login;
     paintTradera(s);
   } catch (err) {
-    $("p-tradera-status").textContent = `⚠️ ${err.message}`;
+    $("p-tradera-status").textContent = `${err.message}`;
   }
 }
 
@@ -4254,9 +4260,9 @@ async function finishTradera({ quiet = false } = {}) {
     store.set("tradera_skey", null);
     $("p-tradera-done").hidden = true;
     await loadTradera();
-    if (r.sync?.error) $("p-tradera-status").textContent += ` · ⚠️ ${r.sync.error}`;
+    if (r.sync?.error) $("p-tradera-status").textContent += ` · ${r.sync.error}`;
   } catch (err) {
-    if (!quiet) $("p-tradera-status").textContent = `⚠️ ${err.message}`;
+    if (!quiet) $("p-tradera-status").textContent = `${err.message}`;
   }
 }
 $("p-tradera-done").addEventListener("click", () => finishTradera());
@@ -4275,7 +4281,7 @@ $("p-refresh-own").addEventListener("click", async () => {
     $("p-refresh-own-status").textContent =
       `✓ ${r.listings} annonser på ditt konto uppdaterade` + (r.sync?.fetched != null ? ` · ${r.sync.fetched} försäljningar hämtade` : r.sync?.skipped ? ` · försäljningar: ${r.sync.skipped}` : "") + ".";
   } catch (err) {
-    $("p-refresh-own-status").textContent = `⚠️ ${err.message}`;
+    $("p-refresh-own-status").textContent = `${err.message}`;
   } finally {
     btn.disabled = false;
   }
@@ -4286,9 +4292,9 @@ $("p-tradera-sync").addEventListener("click", async () => {
   try {
     const { sync } = await marketApi({ action: "tradera_sync" });
     await loadTradera();
-    if (sync?.skipped || sync?.error) $("p-tradera-status").textContent += ` · ⚠️ ${sync.skipped || sync.error}`;
+    if (sync?.skipped || sync?.error) $("p-tradera-status").textContent += ` · ${sync.skipped || sync.error}`;
   } catch (err) {
-    $("p-tradera-status").textContent = `⚠️ ${err.message}`;
+    $("p-tradera-status").textContent = `${err.message}`;
   }
 });
 
@@ -4346,7 +4352,7 @@ function openProductView({ q = "", back = null, use = null } = {}) {
 setupProduct({
   api: (body) => catalogApi({ action: "registry", ...body }),
   image: async (sha) => {
-    const res = await fetch(`/api/catalog?image=${sha}`, { headers: { "x-app-token": getToken() } });
+    const res = await apiFetch(`/api/catalog?image=${sha}`, { headers: { "x-app-token": getToken() } });
     if (!res.ok) throw new Error(`Fel ${res.status}`);
     return res.blob();
   },
@@ -4380,13 +4386,13 @@ const kTypes = new Set([1, 3, 4]);
 const KAMPANJ_MAX = 25; // annonser per anrop till servern
 
 async function campaignApi(body) {
-  const res = await fetch("/api/campaign", {
+  const res = await apiFetch("/api/campaign", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-app-token": getToken() },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
+  if (!res.ok || !data.ok) throw new Error(felText(data.error) || `Fel ${res.status}`);
   return data;
 }
 
@@ -4465,7 +4471,7 @@ function renderCampaignMetrics() {
   $("k-m-old").textContent = `median · ${days.filter((d) => d >= 30).length} st ≥ 30 dagar`;
   $("k-m-restarts").textContent = kItems.filter((i) => i.restarts > 0).length;
   const onCamp = kItems.filter((i) => i.campaign).length;
-  $("k-m-lowered").textContent = onCamp ? `🏷️ ${onCamp} på kampanjpris` : "ingen på kampanjpris";
+  $("k-m-lowered").textContent = onCamp ? `${onCamp} på kampanjpris` : "ingen på kampanjpris";
   const withStats = kItems.filter((i) => i.views != null);
   const total = (k) => withStats.reduce((a, i) => a + (i[k] ?? 0), 0);
   $("k-m-views").textContent = withStats.length ? total("views").toLocaleString("sv-SE") : "–";
@@ -4487,10 +4493,10 @@ function renderInterest(list) {
     return li;
   };
   const top = (arr, n = 5) => arr.slice(0, n);
-  $("k-top-wish").replaceChildren(...top([...list].filter((i) => i.wishlist > 0).sort((a, b) => b.wishlist - a.wishlist)).map((i) => row(i, `♥ ${i.wishlist} · ${i.price ?? "–"} kr`)));
+  $("k-top-wish").replaceChildren(...top([...list].filter((i) => i.wishlist > 0).sort((a, b) => b.wishlist - a.wishlist)).map((i) => row(i, `${i.wishlist} bevakar · ${i.price ?? "–"} kr`)));
   const byWeek = list.some((i) => i.views_7d != null) ? [...list].sort((a, b) => (b.views_7d ?? 0) - (a.views_7d ?? 0)) : [...list].sort((a, b) => b.views - a.views);
-  $("k-top-views").replaceChildren(...top(byWeek).map((i) => row(i, `👁 ${i.views_7d ?? i.views}`)));
-  $("k-top-cold").replaceChildren(...top([...list].filter((i) => i.wishlist === 0 && i.views >= 30).sort((a, b) => b.views - a.views)).map((i) => row(i, `👁 ${i.views} · ${i.price ?? "–"} kr`)));
+  $("k-top-views").replaceChildren(...top(byWeek).map((i) => row(i, `${i.views_7d ?? i.views} visn.`)));
+  $("k-top-cold").replaceChildren(...top([...list].filter((i) => i.wishlist === 0 && i.views >= 30).sort((a, b) => b.views - a.views)).map((i) => row(i, `${i.views} visn. · ${i.price ?? "–"} kr`)));
   if (!$("k-top-wish").children.length) $("k-top-wish").append(Object.assign(document.createElement("li"), { className: "hint", textContent: "Inga bevakningar just nu." }));
   if (!$("k-top-cold").children.length) $("k-top-cold").append(Object.assign(document.createElement("li"), { className: "hint", textContent: "Inga annonser med många visningar utan bevakning." }));
 }
@@ -4518,7 +4524,7 @@ function renderCampaignList() {
       const info = Object.assign(document.createElement("a"), { className: "open", href: it.link || "#", target: "_blank", rel: "noopener" });
       if (it.thumb) info.append(Object.assign(document.createElement("img"), { src: it.thumb, alt: "", loading: "lazy" }));
       const text = Object.assign(document.createElement("div"), { className: "info" });
-      const meta = [it.campaign ? `🏷️ Kampanj${it.campaign.percent ? ` −${it.campaign.percent} %` : ""}` : null, it.views != null ? `👁 ${it.views}${it.views_7d ? ` (+${it.views_7d})` : ""} · ♥ ${it.wishlist}` : null, it.type_label, `${it.days ?? "?"} d`, it.restarts ? `${it.restarts} omstart${it.restarts === 1 ? "" : "er"}` : null, it.lowered_at ? `sänkt ${new Date(it.lowered_at).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}` : null].filter(Boolean).join(" · ");
+      const meta = [it.campaign ? `Kampanj${it.campaign.percent ? ` −${it.campaign.percent} %` : ""}` : null, it.views != null ? `${it.views} visn.${it.views_7d ? ` (+${it.views_7d})` : ""} · ${it.wishlist} bevakar` : null, it.type_label, `${it.days ?? "?"} d`, it.restarts ? `${it.restarts} omstart${it.restarts === 1 ? "" : "er"}` : null, it.lowered_at ? `sänkt ${new Date(it.lowered_at).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}` : null].filter(Boolean).join(" · ");
       text.append(Object.assign(document.createElement("div"), { className: "name", textContent: it.title }), Object.assign(document.createElement("div"), { className: "line", textContent: meta }));
       if (it.campaign) li.classList.add("on-camp");
       info.append(text);
@@ -4538,10 +4544,10 @@ async function loadCampaignItems() {
     const { items = [], stats_error } = await campaignApi({ action: "items" });
     kItems = items;
     $("kc-status").textContent = items.length ? "" : "Inga aktiva annonser hittades på ditt Tradera-konto.";
-    $("k-stats-hint").textContent = stats_error ? `⚠️ Visningar och bevakningar kunde inte hämtas: ${stats_error}` : "Visningar och bevakningar från Tradera. Sparas varje natt, så att utvecklingen över tid syns.";
+    $("k-stats-hint").textContent = stats_error ? `Visningar och bevakningar kunde inte hämtas: ${stats_error}` : "Visningar och bevakningar från Tradera. Sparas varje natt, så att utvecklingen över tid syns.";
   } catch (err) {
     kItems = [];
-    $("kc-status").textContent = `⚠️ ${err.message}`;
+    $("kc-status").textContent = `${err.message}`;
   }
   renderCampaignMetrics();
   renderCampaignList();
@@ -4553,8 +4559,8 @@ function kLabel(s) {
   if (Number($("k-days").value)) parts.push(`ute ≥ ${$("k-days").value} d`);
   if (Number($("k-restarts").value)) parts.push(`omstart ≥ ${$("k-restarts").value}`);
   if ($("k-cat").value) parts.push(OWN_CATS.find((c) => c.id === $("k-cat").value)?.label ?? $("k-cat").value);
-  if (Number($("k-wish").value)) parts.push(`♥ ≥ ${$("k-wish").value}`);
-  if (Number($("k-views").value)) parts.push(`👁 ≥ ${$("k-views").value}`);
+  if (Number($("k-wish").value)) parts.push(`bevakar ≥ ${$("k-wish").value}`);
+  if (Number($("k-views").value)) parts.push(`visningar ≥ ${$("k-views").value}`);
   if ($("k-pmin").value || $("k-pmax").value) parts.push(`${$("k-pmin").value || 0}–${$("k-pmax").value || "∞"} kr`);
   if ($("k-campf").value === "only") parts.push("kampanjprodukter igen");
   if (kTypes.size < 3) parts.push([[3, "Köp nu"], [4, "butik"], [1, "auktion"]].filter(([t]) => kTypes.has(t)).map(([, l]) => l).join("+"));
@@ -4566,7 +4572,7 @@ $("k-apply").addEventListener("click", async () => {
   const sel = kSelected();
   if (!sel.length) return;
   const again = sel.filter((it) => it.campaign).length;
-  if (!confirm(`Sänka ${sel.length} ${sel.length === 1 ? "annons" : "annonser"} med ${s.pct} % på Tradera nu?${again ? `\n\n⚠️ ${again} av dem ligger redan på kampanjpris och sänks en gång till.` : ""}\n\nLägsta pris ${s.floor} kr. Kan ångras under Kampanjer.`)) return;
+  if (!confirm(`Sänka ${sel.length} ${sel.length === 1 ? "annons" : "annonser"} med ${s.pct} % på Tradera nu?${again ? `\n\n${again} av dem ligger redan på kampanjpris och sänks en gång till.` : ""}\n\nLägsta pris ${s.floor} kr. Kan ångras under Kampanjer.`)) return;
   const btn = $("k-apply");
   btn.disabled = true;
   let campaign_id = null;
@@ -4588,7 +4594,7 @@ $("k-apply").addEventListener("click", async () => {
     $("k-apply-status").textContent =
       `✓ ${totals.sänkt} sänkta` + (totals.köad ? `, ${totals.köad} butiksannonser i Traderas kö` : "") + (totals.hoppad ? `, ${totals.hoppad} hoppades över` : "") + (totals.fel ? `, ${totals.fel} fel: ${[...new Set(errors)].slice(0, 2).join(" · ")}` : "") + ".";
   } catch (err) {
-    $("k-apply-status").textContent = `⚠️ ${err.message}`;
+    $("k-apply-status").textContent = `${err.message}`;
   }
   kExcluded = new Set();
   await Promise.all([loadCampaignItems(), loadCampaigns()]);
@@ -4600,7 +4606,7 @@ async function loadCampaigns() {
     const { campaigns = [] } = await campaignApi({ action: "campaigns" });
     $("k-campaigns").replaceChildren(...(campaigns.length ? campaigns.map(campaignRow) : [Object.assign(document.createElement("li"), { className: "hint", textContent: "Inga kampanjer än." })]));
   } catch (err) {
-    $("k-campaigns").replaceChildren(Object.assign(document.createElement("li"), { className: "hint", textContent: `⚠️ ${err.message}` }));
+    $("k-campaigns").replaceChildren(Object.assign(document.createElement("li"), { className: "hint", textContent: `${err.message}` }));
   }
 }
 function campaignRow(c) {
@@ -4625,13 +4631,13 @@ function campaignRow(c) {
         }),
       );
     } catch (err) {
-      details.replaceChildren(Object.assign(document.createElement("li"), { textContent: `⚠️ ${err.message}` }));
+      details.replaceChildren(Object.assign(document.createElement("li"), { textContent: `${err.message}` }));
     }
   });
   li.append(head);
   const follow = Object.assign(document.createElement("div"), { className: "k-follow", hidden: true });
   if (c.lowered || c.restored || c.queued) {
-    const fbtn = Object.assign(document.createElement("button"), { type: "button", className: "secondary", textContent: "📈 Uppföljning" });
+    const fbtn = Object.assign(document.createElement("button"), { type: "button", className: "secondary", textContent: "Uppföljning" });
     fbtn.addEventListener("click", async () => {
       follow.hidden = !follow.hidden;
       if (follow.hidden || follow.childElementCount) return;
@@ -4639,7 +4645,7 @@ function campaignRow(c) {
       try {
         renderFollowup(follow, await campaignApi({ action: "followup", campaign_id: c.id }));
       } catch (err) {
-        follow.replaceChildren(Object.assign(document.createElement("p"), { className: "hint", textContent: `⚠️ ${err.message}` }));
+        follow.replaceChildren(Object.assign(document.createElement("p"), { className: "hint", textContent: `${err.message}` }));
       }
     });
     li.append(fbtn);
@@ -4697,8 +4703,8 @@ function renderFollowup(el, f) {
     const now = active.get(String(r.item_id));
     const what = r.sold_at
       ? `✓ såld ${new Date(r.sold_at).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })} för ${r.revenue} kr (${r.days_to_sale} d)`
-      : now ? `osåld · ${now.price} kr nu${now.campaign ? " 🏷️" : ""}${now.views != null ? ` · 👁 ${now.views} · ♥ ${now.wishlist}` : ""}` : "osåld · inte aktiv längre";
-    const views = r.views_before != null ? ` · 👁/dag ${r.views_before.toFixed(1)} → ${r.views_after.toFixed(1)}` : "";
+      : now ? `osåld · ${now.price} kr nu${now.campaign ? " (kampanj)" : ""}${now.views != null ? ` · ${now.views} visn. · ${now.wishlist} bevakar` : ""}` : "osåld · inte aktiv längre";
+    const views = r.views_before != null ? ` · visn./dag ${r.views_before.toFixed(1)} → ${r.views_after.toFixed(1)}` : "";
     list.append(Object.assign(document.createElement("li"), { className: r.sold_at ? "sold" : "", textContent: `${r.title || r.item_id}: ${r.from ?? "–"} → ${r.to ?? "–"} kr · ${what}${views}` }));
   }
   el.replaceChildren(grid, verdict, list);
@@ -4743,9 +4749,9 @@ const M_TYPES = { figure: "Figur", accessory: "Tillbehör", set: "Set" };
 const mNum = (v) => (v == null ? "–" : Number(v).toLocaleString("sv-SE"));
 
 async function catalogApi(body) {
-  const res = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json", "x-app-token": getToken() }, body: JSON.stringify(body) });
+  const res = await apiFetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json", "x-app-token": getToken() }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) throw new Error(data.error || `Fel ${res.status}`);
+  if (!res.ok || !data.ok) throw new Error(felText(data.error) || `Fel ${res.status}`);
   return data;
 }
 
@@ -4764,7 +4770,7 @@ async function openModels() {
     if (saved["m-group"]) $("m-group").value = saved["m-group"];
     $("mc-status").textContent = "";
   } catch (err) {
-    $("mc-status").textContent = `⚠️ ${err.message}`;
+    $("mc-status").textContent = `${err.message}`;
   }
   renderModels();
 }
@@ -4888,7 +4894,7 @@ $("m-link").addEventListener("click", async () => {
     await navigator.clipboard.writeText(formula).catch(() => {});
     hint.textContent = `✓ Kopierat. Klistra in i cell A1 i ett Google-ark – hela katalogen med försäljning uppdateras automatiskt (ungefär varje timme): ${formula}`;
   } catch (err) {
-    hint.textContent = `⚠️ ${err.message}`;
+    hint.textContent = `${err.message}`;
   }
 });
 for (const id of M_FILTERS) {
@@ -4929,22 +4935,33 @@ async function loadOwnDashboard(force = false) {
 
 function openHub() {
   show("hub");
+  const now = new Date();
+  marketApi({ action: "books", op: "home", year: now.getFullYear(), month: now.getMonth() + 1, fee: getSettings().platforms?.Tradera ?? {} })
+    .then((h) => {
+      $("hub-k-books").textContent = `${Math.round(h.year_totals?.revenue ?? 0).toLocaleString("sv-SE")} kr`;
+      const goal = goalsFor(h.year, h.goal)?.total;
+      $("hub-s-books").textContent = goal ? `av ${goal.toLocaleString("sv-SE")} kr` : "Resultat, kostnader och skatt";
+    })
+    .catch(() => {});
   loadOwnDashboard()
     .then((d) => {
       const a = d.summary?.all;
       if (!a) return;
-      $("hub-k-mydash").textContent = a.views ? `👁 ${a.views.toLocaleString("sv-SE")} · ♥ ${a.wishlist}` : `${a.active} aktiva`;
+      const nf = (v) => Number(v ?? 0).toLocaleString("sv-SE");
+      $("hub-k-mydash").textContent = nf(a.active);
+      $("hub-s-mydash").textContent = [a.value ? `värda ${nf(Math.round(a.value))} kr` : "", a.views_per_day != null ? `${nf(a.views_per_day)} visningar per annons och dag` : "", a.wishlist ? `${nf(a.wishlist)} bevakar` : ""].filter(Boolean).join(" · ");
       const old = (d.items ?? []).filter((i) => (i.days ?? 0) >= 30).length;
-      $("hub-k-campaign").textContent = old ? `${old} ute ≥ 30 d` : "";
+      $("hub-k-campaign").textContent = old ? `${old} äldre än 30 dagar` : "";
     })
     .catch(() => {});
   loadSite()
     .then((d) => {
-      $("hub-k-site").textContent = `${d.visits?.d7 ?? 0} besök · ${d.totals.d7} klick 7 d`;
+      $("hub-k-site").textContent = `${(d.visits?.d7 ?? 0).toLocaleString("sv-SE")} besök`;
+      $("hub-s-site").textContent = `${d.totals.d7} klick på köpknappen`;
     })
     .catch(() => {});
 }
-for (const card of document.querySelectorAll("#view-hub .hub-card")) {
+for (const card of document.querySelectorAll("#view-hub [data-go]")) {
   card.addEventListener("click", () => {
     const go = card.dataset.go;
     if (go === "mydash") return openMyDash();
@@ -4971,12 +4988,12 @@ async function openSite() {
   try {
     renderSite(await loadSite());
   } catch (err) {
-    $("st-status").textContent = `⚠️ ${err.message}`;
+    $("st-status").textContent = `${err.message}`;
   }
 }
 
 const SITE_SOURCES = { google: "Google", bing: "Bing", duckduckgo: "DuckDuckGo", facebook: "Facebook", instagram: "Instagram", pinterest: "Pinterest", tradera: "Tradera", vinted: "Vinted", chatgpt: "ChatGPT", direkt: "Direkt (adress, bokmärke, app)", annan: "Andra sajter" };
-const SITE_COUNTRIES = { FI: "🇫🇮 Finland", SE: "🇸🇪 Sverige", NO: "🇳🇴 Norge", DK: "🇩🇰 Danmark", DE: "🇩🇪 Tyskland", EE: "🇪🇪 Estland", US: "🇺🇸 USA", XX: "Okänt" };
+const SITE_COUNTRIES = { FI: "Finland", SE: "Sverige", NO: "Norge", DK: "Danmark", DE: "Tyskland", EE: "Estland", US: "USA", XX: "Okänt" };
 
 function renderSite(d) {
   const t = d.totals;
@@ -5004,7 +5021,7 @@ function renderSite(d) {
   $("st-sources").replaceChildren(...(v.sources.length ? v.sources.map((x) => row(SITE_SOURCES[x.source] ?? x.source, `${x.visits} besök`)) : [none()]));
   $("st-countries").replaceChildren(...(v.countries.length ? v.countries.map((x) => row(SITE_COUNTRIES[x.country] ?? x.country, `${x.visits} besök · ${x.views} sidvisningar`)) : [none()]));
   $("st-landing").replaceChildren(...(v.landing.length ? v.landing.map((x) => row(x.path, `${x.visits} besök · ${x.views} sidvisningar`)) : [none()]));
-  const DEVICE = { mobil: "📱 Mobil", dator: "💻 Dator", surfplatta: "📲 Surfplatta" };
+  const DEVICE = { mobil: "Mobil", dator: "Dator", surfplatta: "Surfplatta" };
   const clicksBy = (list, key) => new Map((list ?? []).map((x) => [key(x), x.clicks]));
   const cDev = clicksBy(d.clicks?.devices, (x) => x.device);
   const cCity = clicksBy(d.clicks?.cities, (x) => `${x.city}|${x.country}`);
@@ -5028,7 +5045,7 @@ function renderSite(d) {
   $("st-m-d7").textContent = String(t.d7);
   $("st-m-d7n").textContent = "på köpknappen";
   $("st-m-d30").textContent = String(t.d30);
-  $("st-m-lang").textContent = `🇫🇮 ${t.fi} · 🇸🇪 ${t.sv}`;
+  $("st-m-lang").textContent = `fi ${t.fi} · sv ${t.sv}`;
   $("st-m-sold").textContent = String(d.sold.count);
   $("st-m-rev").textContent = d.sold.count ? kr(d.sold.revenue) : "inga än";
   $("st-m-items").textContent = String(t.items);
@@ -5071,15 +5088,15 @@ async function openMyDash() {
   try {
     renderMyDash(await loadOwnDashboard());
   } catch (err) {
-    $("md-status").textContent = `⚠️ ${err.message}`;
+    $("md-status").textContent = `${err.message}`;
   }
 }
 
 function renderMyDash(d) {
   const cats = [d.summary.all, ...d.summary.categories];
   $("md-status").textContent = [
-    d.stats_error && `⚠️ Visningar och bevakningar kunde inte hämtas: ${d.stats_error}`,
-    d.sales_error && "⚠️ Försäljningen kunde inte hämtas just nu. Öppna vyn igen för att försöka på nytt.",
+    d.stats_error && `Visningar och bevakningar kunde inte hämtas: ${d.stats_error}`,
+    d.sales_error && "Försäljningen kunde inte hämtas just nu. Öppna vyn igen för att försöka på nytt.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -5143,11 +5160,11 @@ function renderMyDash(d) {
     return li;
   };
   const fill = (id, arr, fmt, empty) => $(id).replaceChildren(...(arr.length ? arr.slice(0, 5).map((i) => row(i, fmt(i))) : [Object.assign(document.createElement("li"), { className: "hint", textContent: empty })]));
-  fill("md-top-wish", [...list].filter((i) => i.wishlist > 0).sort((a, b) => b.wishlist - a.wishlist), (i) => `♥ ${i.wishlist} · ${i.price ?? "–"} kr`, "Inga bevakningar just nu.");
+  fill("md-top-wish", [...list].filter((i) => i.wishlist > 0).sort((a, b) => b.wishlist - a.wishlist), (i) => `${i.wishlist} bevakar · ${i.price ?? "–"} kr`, "Inga bevakningar just nu.");
   const hasWeek = list.some((i) => i.views_7d != null);
-  fill("md-top-views", [...list].sort((a, b) => (hasWeek ? (b.views_7d ?? 0) - (a.views_7d ?? 0) : b.views - a.views)), (i) => `👁 ${hasWeek ? `+${i.views_7d ?? 0}` : i.views}`, "Inga visningar än.");
-  fill("md-top-cold", [...list].filter((i) => i.wishlist === 0 && i.views >= 30).sort((a, b) => b.views - a.views), (i) => `👁 ${i.views} · ${i.price ?? "–"} kr`, "Inga annonser med många visningar utan bevakning.");
-  $("md-to-campaign").textContent = mdCat === "alla" ? "🏷️ Öppna i Kampanj" : `🏷️ Öppna ${s.label.toLowerCase()} i Kampanj`;
+  fill("md-top-views", [...list].sort((a, b) => (hasWeek ? (b.views_7d ?? 0) - (a.views_7d ?? 0) : b.views - a.views)), (i) => `${hasWeek ? `+${i.views_7d ?? 0}` : i.views} visn.`, "Inga visningar än.");
+  fill("md-top-cold", [...list].filter((i) => i.wishlist === 0 && i.views >= 30).sort((a, b) => b.views - a.views), (i) => `${i.views} visn. · ${i.price ?? "–"} kr`, "Inga annonser med många visningar utan bevakning.");
+  $("md-to-campaign").textContent = mdCat === "alla" ? "Öppna i Kampanj" : `Öppna ${s.label.toLowerCase()} i Kampanj`;
 }
 $("md-to-campaign").addEventListener("click", () => openCampaign("hub", { category: mdCat === "alla" ? "" : mdCat }));
 
@@ -5177,15 +5194,15 @@ function renderPublishChoice() {
     $("g-export-all-label").hidden = true;
     $("g-export-links").hidden = true;
   } else if (all.length) {
-    $("g-export").textContent = `📄 Exportera ${sel.length} till ProLister`;
+    $("g-export").textContent = `Exportera ${sel.length} till ProLister`;
     $("g-export").disabled = !sel.length && !$("g-export-all").checked;
   }
   $("g-api-eu-label").textContent = "Tillåt köpare i EU (Tradera räknar frakten per land)";
   if (!euTouched) $("g-api-eu").checked = Boolean(getSettings().listing?.eu_default);
   const n = sel.length;
   $("g-api-publish").disabled = !adsDb() || !n;
-  $("g-api-publish").textContent = n ? `🚀 Publicera ${n} ${n === 1 ? "annons" : "annonser"} på Tradera` : "🚀 Publicera på Tradera";
-  if (!adsDb()) $("g-api-hint").textContent = "Publicering via API kräver att annonserna sparas i databasen (⚙︎ Inställningar → Annonser i databasen).";
+  $("g-api-publish").textContent = n ? `Publicera ${n} ${n === 1 ? "annons" : "annonser"} på Tradera` : "Publicera på Tradera";
+  if (!adsDb()) $("g-api-hint").textContent = "Publicering via API kräver att annonserna sparas i databasen (Inställningar → Annonser i databasen).";
   else if (!all.length && !$("g-api-results").childElementCount) $("g-api-hint").textContent = "Inga godkända Tradera-annonser att publicera.";
   else if (!n && !$("g-api-results").childElementCount) $("g-api-hint").textContent = "Markera de annonser som ska publiceras.";
   else if (!$("g-api-results").childElementCount) $("g-api-hint").textContent = "Tips: markera bara en annons första gången och kontrollera den på Tradera.";
@@ -5225,7 +5242,7 @@ $("g-api-publish").addEventListener("click", async () => {
       if (r.url) li.append(Object.assign(document.createElement("a"), { href: r.url, target: "_blank", rel: "noopener", textContent: r.done ? "ute på Tradera" : "skickad (Tradera behandlar den)" }));
       else li.append(r.done ? "ute på Tradera" : "skickad till Tradera");
     } catch (err) {
-      li.textContent = `⚠️ ${l.title}: ${err.message}`;
+      li.textContent = `${l.title}: ${err.message}`;
     }
     $("g-api-results").append(li);
   }

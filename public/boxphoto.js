@@ -9,6 +9,7 @@
 import { PERSONS, categoryLabel } from "./categories.js";
 import { clearResume, setResume } from "./resume.js";
 import { thumbUrl } from "./thumb.js";
+import { ARROW, NO_IMG } from "./ui.js";
 
 const DONE = ["synk", "bildgrupp", "granska", "publicerad"];
 const GROUP_LABEL = { premium: "Premium", standard: "Standard", tillbehor: "Tillbehör" };
@@ -73,24 +74,23 @@ export async function loadPhotoBoxes() {
   const box = $("l-photo");
   box.innerHTML = `<p class="muted small">Hämtar lådor…</p>`;
   const [r] = await Promise.all([d.inv("photo_boxes").catch((err) => ({ error: err.message })), loadPending()]);
-  if (r.error) return (box.innerHTML = `<p class="hint">⚠️ ${d.esc(r.error)}</p>`);
+  if (r.error) return (box.innerHTML = `<p class="hint">${d.esc(r.error)}</p>`);
   const { esc, sthlm } = d;
   const st = readState();
-  box.innerHTML = `<h3>📷 Väntar på fotografering</h3>
+  box.innerHTML = `<h2 class="page-h">Fota figurer</h2>
     ${
       r.boxes.length
-        ? r.boxes
+        ? `<div class="card-list">${r.boxes
             .map((b) => {
               const s = st[b.location];
-              return `<button type="button" class="home-card hc-button" data-box="${esc(b.location)}"><div class="hc-head"><b>${esc(b.location)}</b><span class="muted small">${b.done} av ${b.total} klara · ${b.left} kvar</span></div>
-                <small class="muted">${esc(b.purchases.join(", "))}${b.reserved ? ` · ${b.reserved} reserverade (inte i kön)` : ""}${s?.paused_at ? ` · pausad ${esc(sthlm(s.paused_at))}${s.last ? ` vid ${esc(s.last)}` : ""}` : ""}</small>
-                <span class="secondary rc-cont">${s?.paused_at ? "Fortsätt" : "Öppna"}</span></button>`;
+              return `<button type="button" class="pa-row" data-box="${esc(b.location)}"><span class="box">${esc(b.location)}</span><span class="pa-main"><b>${b.done} av ${b.total} klara · ${b.left} kvar</b>
+                <span class="muted">${s?.paused_at ? "Fortsätt · " : ""}${esc(b.purchases.join(", "))}${b.reserved ? ` · ${b.reserved} reserverade (inte i kön)` : ""}${s?.paused_at ? ` · pausad ${esc(sthlm(s.paused_at))}${s.last ? ` vid ${esc(s.last)}` : ""}` : ""}</span></span>${ARROW}</button>`;
             })
-            .join("")
+            .join("")}</div>`
         : `<p class="hint">Ingen låda väntar på fotografering.</p>`
     }
     ${r.done_boxes.length ? `<details class="fold"><summary>Klara lådor (${r.done_boxes.length})</summary>${r.done_boxes.map((b) => `<p class="small">✓ <b>${esc(b.location)}</b> · ${b.total} klara${b.review ? ` · ${b.review} att granska på datorn` : ""}</p>`).join("")}</details>` : ""}
-    ${pending.length ? `<p class="hint">⏫ ${pending.length} bildgrupper väntar på synk i telefonen.</p>` : ""}`;
+    ${pending.length ? `<p class="hint">${pending.length} bildgrupper väntar på synk i telefonen.</p>` : ""}`;
 }
 
 // start: öppna kameran direkt för första återstående exemplaret (Fortsätt på Hem).
@@ -98,7 +98,7 @@ export async function openBox(location, { start = false } = {}) {
   const box = $("l-photo");
   box.innerHTML = `<p class="muted small">Öppnar ${d.esc(location)}…</p>`;
   const [r] = await Promise.all([d.inv("box_photo", { location }).catch((err) => ({ error: err.message })), loadPending()]);
-  if (r.error) return (box.innerHTML = `<p class="hint">⚠️ ${d.esc(r.error)}</p><button type="button" class="link" data-pb="list">← Alla lådor</button>`);
+  if (r.error) return (box.innerHTML = `<p class="hint">${d.esc(r.error)}</p><button type="button" class="link" data-pb="list">← Alla lådor</button>`);
   cur = r;
   setResume({ kind: "photo", box: r.location });
   render();
@@ -133,20 +133,20 @@ function render() {
     ${
       next
         ? `<div class="bp-item">
-        ${next.image ? `<img class="bp-img" src="${esc(thumbUrl(next.image, 400))}" alt="" loading="lazy">` : `<span class="bp-img l-nothumb">📷</span>`}
-        <div><p class="bp-id"><b>${esc(next.id)}</b> · ${esc(next.category ? `${categoryLabel(next.category)}${next.grp === "premium" ? " ⭐" : ""}` : GROUP_LABEL[next.grp] ?? "Övrigt")}</p>
-        ${PERSONS.includes(next.category) ? `<p class="bp-person">${next.person_name ? `<b>${esc(next.person_name)}</b>` : "❓ Oidentifierad"} <button type="button" class="link" data-identify="${esc(next.id)}">${next.person_name ? "Ändra" : "Identifiera"}</button></p>` : ""}
-        <p class="small">${[next.title ? esc(next.title) : "", next.short_code ? `<span class="${many ? "" : "muted"}">${many ? "⚠️ " : ""}parti ${esc(next.short_code)}</span>` : ""].filter(Boolean).join(" · ")}</p>
+        ${next.image ? `<img class="bp-img" src="${esc(thumbUrl(next.image, 400))}" alt="" loading="lazy">` : NO_IMG.replace("l-thumb", "bp-img")}
+        <div><p class="bp-id"><b>${esc(next.id)}</b> · ${esc(next.category ? `${categoryLabel(next.category)}${next.grp === "premium" ? " ★" : ""}` : GROUP_LABEL[next.grp] ?? "Övrigt")}</p>
+        ${PERSONS.includes(next.category) ? `<p class="bp-person">${next.person_name ? `<b>${esc(next.person_name)}</b>` : "Oidentifierad"} <button type="button" class="link" data-identify="${esc(next.id)}">${next.person_name ? "Ändra" : "Identifiera"}</button></p>` : ""}
+        <p class="small">${[next.title ? esc(next.title) : "", next.short_code ? `<span class="${many ? "" : "muted"}">parti ${esc(next.short_code)}</span>` : ""].filter(Boolean).join(" · ")}</p>
         <p class="muted small">${esc(PHOTO_TEXT[next.photo] ?? "")}</p>
         <label class="small">Fel grupp? <select data-fixgrp="${esc(next.id)}">${Object.entries(GROUP_LABEL).map(([g, l]) => `<option value="${g}" ${g === next.grp ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
       </div>
-      <button type="button" class="primary big" data-shoot="${esc(next.id)}">📷 Fotografera ${esc(next.id)}</button>
+      <button type="button" class="primary big" data-shoot="${esc(next.id)}">Fotografera ${esc(next.id)}</button>
       <div class="l-row"><button type="button" class="secondary" data-pb="pause">Pausa</button><button type="button" class="link" data-skip="${esc(next.id)}">Hoppa över</button></div>`
         : q.left
           ? `<p class="hint">Inga fler ${esc((GROUP_LABEL[hand] ?? "").toLowerCase())} kvar i ${esc(cur.location)}. Välj en annan grupp.</p>`
           : `<p class="small">✓ Alla exemplar i ${esc(cur.location)} har bildgrupp.</p>`
     }
-    ${waiting.length ? `<p class="hint">⏫ Väntar på synk: ${waiting.map((i) => `${esc(i.id)}${pend.get(i.id)?.error ? " ⚠️" : ""}`).join(", ")}${waiting.some((i) => pend.get(i.id)?.error) ? " – uppladdningen misslyckades, försöker igen när nätet finns" : ""}</p>` : ""}
+    ${waiting.length ? `<p class="hint">Väntar på synk: ${waiting.map((i) => `${esc(i.id)}${pend.get(i.id)?.error ? " " : ""}`).join(", ")}${waiting.some((i) => pend.get(i.id)?.error) ? " – uppladdningen misslyckades, försöker igen när nätet finns" : ""}</p>` : ""}
     <label class="check bp-vinted"><input type="checkbox" data-vinted ${st.vinted ? "checked" : ""}> Till Vinted: lägg varorna jag fotograferar i ${esc(cur.location)} i Vinted-kön</label>
     <button type="button" class="secondary big" data-pb="done">Klar med ${esc(cur.location)}</button>
     <div id="bp-msg"></div>
@@ -218,6 +218,6 @@ async function onChange(e) {
     d.status(`✓ ${t.dataset.fixgrp}: ${GROUP_LABEL[t.value]}`);
     render();
   } catch (err) {
-    d.status(`⚠️ ${err.message}`);
+    d.status(`${err.message}`);
   }
 }

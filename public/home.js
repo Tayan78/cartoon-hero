@@ -7,6 +7,7 @@
 import { queueOf } from "./boxphoto.js";
 import { MONTHS, diffText, fmtKr, fmtPct, goalsFor, greeting, grossText, progress, sthlmParts, swedishDate, validateGoals } from "./home-goals.js";
 import { clearResume, getResume } from "./resume.js";
+import { ARROW } from "./ui.js";
 
 let d; // beroenden från app.js
 let gen = 0; // senaste renderingen; äldre svar ritas inte
@@ -28,7 +29,7 @@ export function buildTasks(src) {
   for (const f of src.failed ?? []) t.push({ key: `fail:${f}`, n: 1, text: `Kunde inte hämta ${f} – försök igen om en stund`, go: f === "lagret" ? "lager" : f === "annonserna" ? "groups:review" : "ops", level: "bad" });
   if (src.sync?.stale) t.push({ key: "stale", n: 1, text: `Ordrarna kan vara inaktuella. Senaste lyckade hämtning: ${src.sync.stale}`, go: "ops", level: "warn" });
   const l = src.lager ?? {};
-  add("risk", l.risk, `Avpublicera ${plural(l.risk, "annons", "annonser")} – risk för dubbelförsäljning`, "lager:tasks", "bad");
+  add("risk", l.risk, `Ta bort ${plural(l.risk, "såld annons", "sålda annonser")}, annars kan figuren säljas två gånger`, "lager:tasks", "bad");
   add("pack", l.to_pack, `Packa ${plural(l.to_pack, "order", "ordrar")}`, "lager:orders");
   add("unmatched", l.unmatched, `Koppla ${plural(l.unmatched, "Tradera-försäljning", "Tradera-försäljningar")} till lagret`, "lager:tasks");
   const resumeBox = src.resume?.kind === "photo" ? src.resume.box : null;
@@ -66,7 +67,7 @@ function paintSales(h) {
   if (!h?.month_totals) {
     $("h-sales-month").textContent = "–";
     for (const id of ["h-sales-goal", "h-sales-year", "h-sales-stats"]) $(id).textContent = "";
-    for (const id of ["h-bar-month", "h-bar-year", "h-sales-legend"]) $(id).hidden = true;
+    $("h-bar-month").hidden = true;
     return;
   }
   const m = h.month_totals;
@@ -78,7 +79,6 @@ function paintSales(h) {
     el.hidden = !s.goal;
     if (!s.goal) return;
     el.querySelector(".h2-fill").style.width = `${(s.bar * 100).toFixed(1)}%`;
-    el.querySelector(".h2-mark").style.left = `${(s.marker * 100).toFixed(1)}%`;
     el.setAttribute("aria-label", `${label}: ${fmtKr(s.actual)} av ${fmtKr(s.goal)}, plan hittills ${fmtKr(s.plan)}`);
   };
   const g = $("h-sales-goal");
@@ -89,11 +89,9 @@ function paintSales(h) {
   } else g.textContent = "";
   bar("h-bar-month", p.month, `${title} ${h.year}`);
   $("h-sales-year").textContent = p.year.goal ? `${h.year}: ${fmtKr(p.year.actual)} av ${fmtKr(p.year.goal)} · ${fmtPct(p.year.pct)}` : `${h.year}: ${fmtKr(p.year.actual)}`;
-  bar("h-bar-year", p.year, `År ${h.year}`);
-  $("h-sales-legend").hidden = !(p.month.goal || p.year.goal);
   const gross = grossText(m);
   $("h-sales-stats").innerHTML = [
-    `<span>Bruttovinst <b>${gross.value == null ? "–" : fmtKr(gross.value)}</b>${gross.cover ? ` <small>(${gross.cover})</small>` : ""}</span>`,
+    gross.value == null ? "" : `<span>Bruttovinst <b>${fmtKr(gross.value)}</b>${gross.cover ? ` <small>(${gross.cover})</small>` : ""}</span>`,
     `<span><b>${m.units}</b> sålda</span>`,
     `<span><b>${m.orders}</b> ${m.orders === 1 ? "order" : "ordrar"}</span>`,
   ].join("");
@@ -179,12 +177,22 @@ function paintResume(r) {
 
 // ---------- att göra ----------
 const WARN_ICON = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18v.01"/></svg>`;
+// Det första du bör göra får sidans enda stora knapp. Resten ligger under Sedan.
+const NEXT = { pack: "Packa", risk: "Visa annonserna", unmatched: "Koppla", photo: "Fota", expired: "Lägg ut igen", review: "Granska", approved: "Exportera", send: "Skicka", sync: "Koppla igen", ps_failed: "Stäm av", ps_decide: "Besluta", ps_paket: "Bedöm" };
 function paintTasks(tasks) {
   lastTasks = tasks;
+  const [first, ...rest] = tasks;
+  $("h-next").hidden = !first;
+  $("h-next").className = `h2-card ${first?.level ?? ""}`;
+  if (first) {
+    $("h-next-text").textContent = first.text;
+    $("h-next-go").textContent = NEXT[first.key] ?? "Öppna";
+    $("h-next-go").dataset.go = first.go;
+  }
   const card = $("h-todo");
-  card.hidden = !tasks.length;
-  if (!tasks.length) return;
-  const shown = expanded ? tasks : tasks.slice(0, 3);
+  card.hidden = !rest.length;
+  if (!rest.length) return;
+  const shown = expanded ? rest : rest.slice(0, 3);
   $("h-todo-rows").replaceChildren(
     ...shown.map((t) => {
       const b = Object.assign(document.createElement("button"), { type: "button", className: `h2-row h2-task ${t.level}` });
@@ -192,15 +200,14 @@ function paintTasks(tasks) {
       const text = Object.assign(document.createElement("span"), { className: "h2-rowtext" });
       if (t.level) text.innerHTML = WARN_ICON;
       text.append(Object.assign(document.createElement("span"), { textContent: t.text }));
-      const chev = Object.assign(document.createElement("span"), { className: "h2-chev", textContent: "›" });
-      chev.setAttribute("aria-hidden", "true");
-      b.append(text, chev);
+      b.append(text);
+      b.insertAdjacentHTML("beforeend", ARROW);
       return b;
     }),
   );
-  $("h-todo-count").textContent = tasks.length > 3 ? `${tasks.length} st` : "";
-  $("h-todo-all").hidden = tasks.length <= 3;
-  $("h-todo-all").textContent = expanded ? "Visa färre" : `Visa alla (${tasks.length})`;
+  $("h-todo-count").textContent = rest.length > 3 ? `${rest.length} st` : "";
+  $("h-todo-all").hidden = rest.length <= 3;
+  $("h-todo-all").textContent = expanded ? "Visa färre" : `Visa alla (${rest.length})`;
 }
 
 export async function renderHome() {
@@ -225,7 +232,7 @@ export async function renderHome() {
   const [unsent, listings, lagerOn, ops, resume, priceSteps] = await Promise.all([
     d.allGroups().then((g) => g.filter((x) => !x.send).length).catch(() => 0),
     d.homeListings().catch(() => (failed.push("annonserna"), null)),
-    d.lagerEnabled().catch(() => false),
+    d.lagerEnabled().catch(() => (failed.push("lagret"), false)),
     d.marketApi({ action: "tradera_status" }).catch(() => null),
     validResume(),
     d.priceSteps ? d.priceSteps().catch(() => null) : null,
@@ -284,6 +291,7 @@ export function setupHome(deps) {
     const b = e.target.closest("[data-go]");
     if (b) go(b.dataset.go);
   });
+  $("h-next-go").addEventListener("click", (e) => go(e.currentTarget.dataset.go));
   $("h-todo-all").addEventListener("click", () => {
     expanded = !expanded;
     paintTasks(lastTasks);
@@ -317,7 +325,7 @@ export async function renderGoalsEditor() {
   try {
     saved = (await d.marketApi({ action: "books", op: "home", year: goalYear, month: 1, fee: d.fee() })).goal;
   } catch (err) {
-    $("s-goals-note").textContent = `⚠️ ${err.message}`;
+    $("s-goals-note").textContent = `${err.message}`;
   }
   const g = goalsFor(goalYear, saved);
   const months = g?.months ?? Array(12).fill(0);
@@ -359,7 +367,7 @@ export function setupGoalsEditor() {
       await d.marketApi({ action: "books", op: "goal_save", year: goalYear, months, total });
       $("s-goals-note").textContent = "✓ sparat";
     } catch (e) {
-      $("s-goals-sum").textContent = `⚠️ ${e.message}`;
+      $("s-goals-sum").textContent = `${e.message}`;
     }
   });
 }

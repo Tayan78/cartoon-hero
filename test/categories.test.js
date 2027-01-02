@@ -1,4 +1,4 @@
-// Förbättrad inleverans: kategorier, ryttare med smeknamn, ⭐ och utkast (syntetiska data).
+// Förbättrad inleverans: kategorier, ryttare med smeknamn, ★ och utkast (syntetiska data).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -18,12 +18,12 @@ const draft = (f = {}) => ({ v: 3, purchase_id: 1, receipt_id: "R1-test", base_v
 const milla = (n, star = n) => ({ id: "R0013", name: "Milla", cat: "ryttare", n, star });
 const unknown = (n, cat = "ryttare", star = cat === "ryttare" ? n : 0) => ({ id: null, name: null, cat, n, star });
 
-test("En lådrad: summan räknas ur delraderna och ⭐ blir premium för alla figurtyper", () => {
+test("En lådrad: summan räknas ur delraderna och ★ blir premium för alla figurtyper", () => {
   const row = { counts: { hast: 10, fol: 1, bayala_hast: 2, bayala_fol: 1, djur: 3, tillbehor: 4 }, star: { hast: 2, bayala_hast: 1, tillbehor: 9 }, people: [milla(3), { id: "R0020", name: "Siiri", cat: "ryttare", n: 1, star: 0 }, unknown(1), unknown(2, "manniska")] };
   assert.equal(rowTotal(row), 28, "3 Milla, 1 Siiri och 1 oidentifierad är fem ryttare, inte fler");
   const by = (g) => rowLines(row).filter((l) => l.grp === g).reduce((a, l) => a + l.n, 0);
-  assert.deepEqual([by("premium"), by("standard"), by("tillbehor")], [7, 17, 4], "ryttare utan ⭐ är standard, tillbehör kan aldrig vara premium");
-  assert.equal(linesText(rowLines({ counts: { hast: 2, tillbehor: 1 }, star: { hast: 1 }, people: [milla(3), unknown(1)] })), "2 hästar (1 ⭐), 4 ryttare (3 Milla, 1 oidentifierad), 1 tillbehör");
+  assert.deepEqual([by("premium"), by("standard"), by("tillbehor")], [7, 17, 4], "ryttare utan ★ är standard, tillbehör kan aldrig vara premium");
+  assert.equal(linesText(rowLines({ counts: { hast: 2, tillbehor: 1 }, star: { hast: 1 }, people: [milla(3), unknown(1)] })), "2 hästar (1 ★), 4 ryttare (3 Milla, 1 oidentifierad), 1 tillbehör");
 });
 
 test("Tre Milla och en oidentifierad: eget lager-ID var, samma modell, identifiering i efterhand", async () => {
@@ -53,7 +53,7 @@ test("Tre Milla och en oidentifierad: eget lager-ID var, samma modell, identifie
   assert.equal((await inv(db, { op: "photo_queue" })).next.person_name, "Milla");
 });
 
-test("Övriga människor: ridlärare och hästskötare kan identifieras i samma register, utan ⭐ från början", async () => {
+test("Övriga människor: ridlärare och hästskötare kan identifieras i samma register, utan ★ från början", async () => {
   const db = fakeD1();
   buy(db, 1);
   await inv(db, { op: "receive_groups", ...confirmBody(draft({ rows: [{ id: "a", box: "A1", counts: {}, star: {}, people: [{ id: "R0030", name: "Testlärare", cat: "manniska", n: 1, star: 0 }, unknown(1, "manniska"), { id: "R0031", name: "Samlarskötare", cat: "manniska", n: 1, star: 1 }] }] })) });
