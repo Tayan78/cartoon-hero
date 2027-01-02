@@ -28,13 +28,13 @@ async function call(op, body, busy = "Sparar…") {
   try {
     const r = await d.inv(op, body);
     if (r?.blocked) {
-      d.status(`⛔ ${r.error}`);
+      d.status(`${r.error}`);
       return null;
     }
     if (busy) d.status("");
     return r;
   } catch (err) {
-    d.status(`⚠️ ${err.message}`);
+    d.status(`${err.message}`);
     return null;
   }
 }
@@ -49,15 +49,15 @@ export async function loadLarge() {
   const openBuys = (batches?.batches ?? []).filter((b) => !b.closed_at && b.batch_code !== "INGÅENDE-LAGER-2026");
   const articles = [...new Set((parts?.parts ?? []).filter((p) => p.qty > 0).map((p) => p.name))];
   $("l-large").innerHTML = `
-    <p class="hint">Stall och fordon väntar här på genomgång utan att hindra fotograferingen av annat. Först när de är <b>Klar</b> kommer de in i fotokön.</p>
+    <p class="hint">Gå igenom vilka delar som saknas. Det som är <b>klart</b> kan du fota.</p>
     <p class="small" id="lg-counts">${c.ej_kontrollerat} ej kontrollerade · ${c.saknar_delar} saknar delar · ${c.klar} klara${c.unclear ? ` · ${c.unclear} med preliminär fördelning` : ""}</p>
     <datalist id="lg-art">${articles.map((a) => `<option value="${esc(a)}">`).join("")}</datalist>
     <div id="lg-list">${
       q.items
         .map(
           (it) => `<div class="home-card lg-card${open === it.id ? " on" : ""}" data-lid="${esc(it.id)}">
-        <div class="hc-head"><b>${esc(it.id)} · ${esc(it.label)}</b><span class="pill ${it.check_status === "klar" ? "ok" : "wait"}">${CHECK[it.check_status]}</span></div>
-        <div class="small muted">${[it.title || it.model_number ? esc([it.model_number, it.title].filter(Boolean).join(" ")) : "okänd modell", it.location ? `📍 ${esc(it.location)}` : "utan plats", it.opening ? "ingående lager" : esc(it.short_code ?? ""), cost(it)].join(" · ")}</div>
+        <div class="hc-head"><b>${esc(it.label)}</b><span class="pill ${it.check_status === "klar" ? "ok" : "wait"}">${CHECK[it.check_status]}</span></div>
+        <div class="small muted">${[esc(it.id), it.title || it.model_number ? esc([...new Set([it.model_number, it.title].filter(Boolean))].join(" ")) : "okänd modell", it.location ? `${esc(it.location)}` : "utan låda", it.opening ? "ingående lager" : esc(it.short_code ?? ""), cost(it)].join(" · ")}</div>
         ${it.missing.length ? `<div class="small">Saknas: ${esc(it.missing.map((m) => `${m.qty} ${m.name}`).join(", "))}</div>` : ""}
         ${open === it.id ? detail(it) : `<button type="button" class="link" data-lopen="${esc(it.id)}">Öppna</button>`}
       </div>`,
@@ -100,7 +100,7 @@ function detail(it) {
       <p>Kostnad: ${cost(it)} · fördelning: ${RULE[it.alloc_rule] ?? "–"}</p>
       ${it.alloc_rule === "oklar" ? `<button type="button" class="secondary" data-lg="alloc">Fastställ: lika andel som övriga</button>` : ""}
     </div>
-    <div class="l-row"><button type="button" class="primary" data-lg="save">Spara</button>${it.check_status === "klar" ? `<button type="button" class="secondary" data-lg="photo">📷 Fotografera</button>` : ""}<button type="button" class="link" data-lg="closeitem">Stäng</button></div>
+    <div class="l-row"><button type="button" class="primary" data-lg="save">Spara</button>${it.check_status === "klar" ? `<button type="button" class="secondary" data-lg="photo">Fotografera</button>` : ""}<button type="button" class="link" data-lg="closeitem">Stäng</button></div>
   </div>`;
 }
 

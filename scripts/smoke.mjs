@@ -344,9 +344,17 @@ const create = async (pg, what) => {
   await pg.click(`#create-sheet [data-create="${what}"]`, { timeout: 3000 }).catch((e) => fail(`Skapa → ${what} går inte att välja: ${e.message}`));
   await pg.waitForTimeout(200);
 };
-// Hem → Att göra: rad för nyckel (fäller ut "Visa alla" vid behov).
+// Lager: fyra flikar, resten nås från Lådor → Mer.
+const lagerPanel = async (pg, name) => {
+  await pg.click('[data-tab="lager"]'); // leder alltid ut till flikraden
+  if (["boxes", "batches", "orders", "tasks"].includes(name)) return pg.click(`#l-tabs [data-panel="${name}"]`);
+  await pg.click('#l-tabs [data-panel="boxes"]');
+  await pg.click(`#l-more [data-panel="${name}"]`);
+};
+// Hem → Att göra: den stora knappen eller en rad under Sedan (fäller ut "Visa alla" vid behov).
 const homeTask = async (pg, go) => {
-  await pg.waitForSelector("#h-todo-rows .h2-row", { timeout: 4000 }).catch(() => {});
+  await pg.waitForSelector("#h-next-go", { timeout: 4000 }).catch(() => {});
+  if ((await pg.getAttribute("#h-next-go", "data-go")) === go) return pg.click("#h-next-go");
   if (!(await pg.locator(`#h-todo-rows [data-go="${go}"]`).count()) && (await pg.isVisible("#h-todo-all"))) await pg.click("#h-todo-all");
   await pg.click(`#h-todo-rows [data-go="${go}"]`, { timeout: 4000 }).catch(async (e) => fail(`Hem visar inte uppgiften ${go}: ${await pg.textContent("#h-todo").catch(() => "")}`));
 };
@@ -480,7 +488,7 @@ page.on("dialog", (d) => d.accept());
 const waitText = (sel, re, what) =>
   page.waitForFunction(([s, r]) => new RegExp(r, "s").test(document.querySelector(s)?.textContent ?? ""), [sel, re.source], { timeout: 4000 }).catch(async () => fail(`${what}: ${await page.textContent(sel).catch(() => "")}`));
 await page.click('[data-tab="lager"]').catch((e) => fail(`Lager går inte att öppna: ${e.message}`));
-await page.click('#l-tabs [data-panel="batches"]');
+await lagerPanel(page, "batches");
 await page.click('#l-batches [data-pa="new"]');
 await page.fill("#l-new-title", "Låda hästar (test)");
 await page.fill("#l-new-price", "1299");
@@ -506,7 +514,7 @@ await page.waitForTimeout(300);
 await page.reload();
 await page.waitForTimeout(800);
 await page.click('[data-tab="lager"]');
-await page.click('#l-tabs [data-panel="batches"]');
+await lagerPanel(page, "batches");
 await page.click('#l-batches [data-stage="ta_emot"] [data-batch]');
 await waitText("[data-receive]", /^Fortsätt ta emot$/, "den påbörjade mottagningen går inte att fortsätta");
 await page.click("[data-receive]");
@@ -536,8 +544,8 @@ await page.goBack();
 await waitText("#l-batches", /Att fota\s*65 figurer.*Låda hästar \(test\)/, "bakåtsvepet leder inte till listan");
 if (await page.isVisible("#l-batch")) fail("partiet ligger kvar under listan");
 if (!(await page.isVisible("#l-tabs"))) fail("flikraden kommer inte tillbaka i listan");
-await page.click('#l-tabs [data-panel="items"]');
-await waitText("#l-count", /^65 exemplar/, "lagerlistan visar inte 65 exemplar");
+await lagerPanel(page, "items");
+await waitText("#l-count", /^65 figurer/, "lagerlistan visar inte 65 exemplar");
 await page.check('[data-sel="S00001"]');
 await page.check('[data-sel="S00002"]');
 await page.fill("#l-move-to", "a01");
@@ -552,26 +560,26 @@ for (const [ch, ext] of [["tradera", "111"], ["vinted", "222"]]) {
   await page.click('#l-link-form button[type="submit"]');
   await waitText("#l-status", /Kopplade till annonsen/, `kopplingen till ${ch} bekräftas inte`);
 }
-await page.click('#l-tabs [data-panel="orders"]');
+await lagerPanel(page, "orders");
 await page.click("#l-sale summary");
 await page.fill("#l-sale-lines [data-ext]", "111");
 await page.fill("#l-sale-lines [data-price]", "99");
 await page.click('#l-sale-form button[type="submit"]');
-await waitText("#l-status", /Order 1 reserverad · 1 annonser att avpublicera/, "försäljningen reserverar inte eller skapar ingen uppgift");
-await page.click('#l-tabs [data-panel="tasks"]');
-await waitText("#l-tasks", /Avpublicera vinted 222/, "uppgiften att avpublicera Vinted syns inte");
+await waitText("#l-status", /Order 1 reserverad · 1 annons att ta bort/, "försäljningen reserverar inte eller skapar ingen uppgift");
+await lagerPanel(page, "tasks");
+await waitText("#l-tasks", /Ta bort 1 annons.*vinted 222/, "uppgiften att avpublicera Vinted syns inte");
 await page.click("#l-tasks [data-confirm]");
-await waitText("#l-tasks", /Inga öppna uppgifter/, "uppgiften stängs inte efter bekräftelse");
-await page.click('#l-tabs [data-panel="orders"]');
+await waitText("#l-tasks", /Inget att reda ut/, "uppgiften stängs inte efter bekräftelse");
+await lagerPanel(page, "orders");
 await page.click('#l-orders [data-order="1"]').catch((e) => fail(`ordern går inte att öppna: ${e.message}`));
-await waitText("#l-order", /A01 · S00001/, "plocklistan visar inte plats och id");
+await waitText("#l-order", /S00001.*A01/, "plocklistan visar inte plats och id");
 await page.check('#l-order [data-pick="S00001"]');
 await page.waitForTimeout(200);
 await page.click('#l-order [data-ost="skickad"]');
 await waitText("#l-status", /Order 1: skickad/, "ordern markeras inte som skickad");
 if (process.env.SHOT4) await page.screenshot({ path: process.env.SHOT4, fullPage: true, style: SHOT_STYLE });
 // Inventering: utkastet ligger kvar efter omladdning.
-await page.click('#l-tabs [data-panel="count"]');
+await lagerPanel(page, "count");
 await page.fill("#l-count-loc", "a01");
 await page.click("#l-count-load");
 await page.waitForSelector('[data-found="S00002"]', { timeout: 4000 }).catch(() => fail("inventeringen visar inte lådans exemplar"));
@@ -579,7 +587,7 @@ await page.check('[data-found="S00002"]');
 await page.reload();
 await page.waitForTimeout(800);
 await page.click('[data-tab="lager"]');
-await page.click('#l-tabs [data-panel="count"]');
+await lagerPanel(page, "count");
 await page.waitForSelector('[data-found="S00002"]', { timeout: 4000 }).catch(() => fail("inventeringsutkastet överlevde inte omladdningen"));
 if (!(await page.isChecked('[data-found="S00002"]'))) fail("avbockningen i inventeringen försvann vid omladdning");
 await page.click("#l-count-preview");
@@ -590,15 +598,15 @@ const wide = await page.evaluate(() => document.documentElement.scrollWidth > wi
 if (wide) fail("lagervyn ger vågrät rullning i mobilbredd");
 if (process.env.SHOT5) await page.screenshot({ path: process.env.SHOT5, fullPage: true, style: SHOT_STYLE });
 // Startlager från appens annonser: ProLister-annonsen matchas på rubriken och kopplas.
-await page.click('#l-tabs [data-panel="import"]');
+await lagerPanel(page, "import");
 await page.click("#l-ads-preview");
 await waitText("#l-ads", /Hämtas och kopplas: 1/, "förhandsgranskningen av appens annonser visar inte träffen");
 await page.click("#l-ads-apply");
 await waitText("#l-status", /1 exemplar skapade, 1 kopplade/, "appens annonser blir inte exemplar");
 await page.click("#l-ads-place");
-await waitText("#l-items", /Schleich häst 13811/, "det hämtade exemplaret syns inte under Saknar plats");
+await waitText("#l-items", /Schleich häst 13811/, "det hämtade exemplaret syns inte under Utan låda");
 // Övriga Tradera-annonser → Låda för låda → bekräfta antal och låda.
-await page.click('#l-tabs [data-panel="import"]');
+await lagerPanel(page, "import");
 await page.click("#l-trad");
 await waitText("#l-boxes", /Schleich gammal annons 13700/, "övriga Tradera-annonser syns inte i Låda för låda");
 await page.fill('#l-boxes [data-bcount]', "2");
@@ -610,7 +618,7 @@ await waitText("#l-status", /2 exemplar skapade utan låda/, "Lägg in alla utan
 await page.click("#l-boxes #l-ads-place");
 await waitText("#l-items", /Schleich kalv 13798/, "exemplaren utan låda syns inte under Saknar plats");
 // Vinteds dataexport (syntetisk index.html) → Låda för låda.
-await page.click('#l-tabs [data-panel="import"]');
+await lagerPanel(page, "import");
 const cell = (id, title, brand) => `<div class="cell" itemscope><div class="cell-header" itemprop="title"> ${title} </div><span itemprop="brand">${brand}</span><span itemprop="created_at">2026-01-02 10:00:00 +0100</span><span itemprop="order_value">60.0 SEK</span><a href="photos/${id}/1.webp"></a></div>`;
 await page.setInputFiles("#l-vinted-file", { name: "index.html", mimeType: "text/html", buffer: Buffer.from(`<html><body>${cell("6000000001", "Schleich gris 13782", "Schleich")}${cell("6000000002", "Barnbok", "")}</body></html>`) });
 await waitText("#l-vinted", /2 annonser i filen, varav 1 Schleich/, "Vinted-exporten läses inte");
@@ -622,7 +630,7 @@ await waitText("#l-boxes", /Schleich gris 13782/, "Vinted-annonsen syns inte i L
 await page.click('[data-tab="home"]');
 await page.waitForTimeout(300);
 await page.click('[data-tab="lager"]');
-await page.click('#l-tabs [data-panel="batches"]');
+await lagerPanel(page, "batches");
 await page.click('#l-batches [data-pa="new"]');
 await page.fill("#l-new-title", "Blandlåda (test)");
 await page.fill("#l-new-price", "300");
@@ -646,7 +654,7 @@ await waitText("#rc-review", /Kan inte jämföras exakt|Oräknade påsar/, "gran
 await page.click('[data-rc="confirm"]');
 await waitText("#l-batch", /P002: 2 exemplar, 16 räknade delar, 1 oräknad påse, 1 kasserade/, "blandpartiet tas inte emot");
 await page.click('[data-tab="lager"]'); // fliken Lager leder alltid ut till flikraden
-await page.click('#l-tabs [data-panel="parts"]');
+await lagerPanel(page, "parts");
 await page.waitForSelector('[data-bag="P002-1"]', { timeout: 4000 }).catch(() => fail("påsen syns inte under Reservdelar"));
 await page.fill('[data-bag="P002-1"] [data-bart]', "Rött äpple");
 await page.fill('[data-bag="P002-1"] [data-bqty]', "12");
@@ -658,7 +666,7 @@ const wide2 = await page.evaluate(() => document.documentElement.scrollWidth > w
 if (wide2) fail("reservdelsvyn ger vågrät rullning i mobilbredd");
 
 // En låda i taget: "Hästar, ryttare, stall" 1 600 + 99 + 102 kr, okänt antal.
-await page.click('#l-tabs [data-panel="batches"]');
+await lagerPanel(page, "batches");
 await page.click('#l-batches [data-pa="new"]');
 await page.fill("#l-new-title", "Hästar, ryttare, stall");
 await page.fill("#l-new-price", "1600");
@@ -701,7 +709,7 @@ await waitText("#l-status", new RegExp(`Pausat i ${box(1)}`), "pausen bekräftas
 await page.reload();
 await page.waitForTimeout(800);
 await page.click('[data-tab="lager"]');
-await page.click('#l-tabs [data-panel="batches"]');
+await lagerPanel(page, "batches");
 await page.click('#l-batches [data-batch]:has-text("Hästar, ryttare")');
 await waitText("#l-batch", new RegExp(`Påbörjad mottagning: ${box(0)} \\(15\\), ${box(1)} \\(12\\)`), "påbörjad mottagning visar inte lådorna");
 await page.click("[data-receive]");
@@ -725,7 +733,7 @@ await homeTask(page, "lager:photo");
 await waitText("#l-photo", new RegExp(`${box(0)}0 av 15 klara · 15 kvar`), "lådan syns inte i fotokön");
 await page.click(`#l-photo [data-box="${box(0)}"]`);
 await waitText("#bp", /0 av 15 klara · 15 kvar/, "lådan öppnas inte");
-await waitText(".bp-id", /Ryttare ⭐/, "premium kommer inte först");
+await waitText(".bp-id", /Ryttare ★/, "premium kommer inte först");
 await page.click('#bp [data-hand="standard"]');
 await waitText(".bp-id", /Häst/, "valet av grupp i handen styr inte kön");
 // Gemensamt val för lådan: varorna som fotograferas läggs i Vinted-kön.
@@ -775,7 +783,7 @@ await desk.addInitScript(() => localStorage.setItem("token", JSON.stringify("tes
 await desk.goto("http://app.local/");
 await desk.waitForTimeout(800);
 await desk.click('[data-tab="lager"]');
-await desk.click('#l-tabs [data-panel="photo"]');
+await lagerPanel(desk, "photo");
 await desk.waitForFunction((re) => new RegExp(re).test(document.querySelector("#l-photo")?.textContent ?? ""), `${box(0)}2 av 15 klara · 13 kvar`, { timeout: 4000 }).catch(async () => fail(`datorn ser inte samma fotoläge: ${await desk.textContent("#l-photo")}`));
 await desk.click(`#l-photo [data-box="${box(0)}"]`);
 await desk.waitForSelector("#bp", { timeout: 4000 });
@@ -787,7 +795,7 @@ await desk.close();
 await page.click('[data-tab="home"]');
 await page.waitForTimeout(300);
 await page.click('[data-tab="lager"]');
-await page.click('#l-tabs [data-panel="batches"]');
+await lagerPanel(page, "batches");
 await page.click('#l-batches [data-pa="new"]');
 await page.fill("#l-new-title", "Stallparti");
 await page.fill("#l-new-price", "500");
@@ -846,7 +854,7 @@ await deskL.addInitScript(() => localStorage.setItem("token", JSON.stringify("te
 await deskL.goto("http://app.local/");
 await deskL.waitForTimeout(800);
 await deskL.click('[data-tab="lager"]');
-await deskL.click('#l-tabs [data-panel="large"]');
+await lagerPanel(deskL, "large");
 await deskL.waitForFunction(() => /1 ej kontrollerade · 0 saknar delar · 1 klara/.test(document.querySelector("#lg-counts")?.textContent ?? ""), null, { timeout: 4000 }).catch(async () => fail(`datorn ser inte samma stallkö: ${await deskL.textContent("#l-large")}`));
 if (process.env.SHOT_LG_DESK) await deskL.screenshot({ path: process.env.SHOT_LG_DESK, fullPage: true, style: SHOT_STYLE });
 await deskL.close();
@@ -877,11 +885,11 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (!/2027: 4\s850 kr av 100\s000 kr/.test(await pg.textContent("#h-sales-year"))) fail(`Hem ${w}: årets mål saknas`);
   if (!/(Hej|God morgon), Mattias/.test(await pg.textContent("#h-greet"))) fail(`Hem ${w}: hälsningen saknar förnamnet`);
   if (!(await pg.isVisible("#h-recent"))) fail(`Hem ${w}: senaste försäljningar syns inte`);
-  if (await pg.isVisible("#h-caught") && (await pg.isVisible("#h-todo"))) fail(`Hem ${w}: Du är ikapp visas samtidigt som uppgifter`);
+  if (await pg.isVisible("#h-caught") && (await pg.isVisible("#h-next"))) fail(`Hem ${w}: Du är ikapp visas samtidigt som uppgifter`);
   if (await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail(`Hem ${w}: vågrät rullning`);
   // Målet och första uppgiften syns direkt i 390×844.
   if (w === 390) {
-    const below = await pg.evaluate(() => [document.querySelector("#h-sales-goal"), document.querySelector("#h-todo:not([hidden]) .h2-row")].filter(Boolean).some((el) => el.getBoundingClientRect().bottom > window.innerHeight - document.querySelector("#tabbar").offsetHeight));
+    const below = await pg.evaluate(() => [document.querySelector("#h-sales-goal"), document.querySelector("#h-next:not([hidden]) button")].filter(Boolean).some((el) => el.getBoundingClientRect().bottom > window.innerHeight - document.querySelector("#tabbar").offsetHeight));
     if (below) fail("Hem 390: målet eller första uppgiften hamnar under menyn");
   }
   // Menyn täcker aldrig sista raden.
@@ -944,8 +952,9 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
 {
   const pg = await homePage(390, 844, true);
   await pg.waitForTimeout(600);
+  const first = await pg.textContent("#h-next-text").catch(() => "");
   const rows = await pg.textContent("#h-todo-rows").catch(() => "");
-  if (!/utloggat/.test(rows)) fail(`felvyn visar inte synkfelet först: ${rows}`);
+  if (!/utloggat/.test(first)) fail(`felvyn visar inte synkfelet först: ${first}`);
   if (!/Kunde inte hämta lagret/.test(rows)) fail("felvyn visar inte att lagret inte svarade");
   if (await pg.isVisible("#h-caught")) fail("Du är ikapp visas trots fel");
   if (process.env.SHOT_HOME) await pg.screenshot({ path: process.env.SHOT_HOME.replace(".png", "-fel.png"), fullPage: true, style: SHOT_STYLE });
@@ -996,7 +1005,7 @@ for (const [w, h] of [[320, 640], [390, 844], [430, 932], [1280, 800]]) {
   if (process.env.SHOT_PS) await pg.screenshot({ path: process.env.SHOT_PS.replace(".png", "-budget.png"), fullPage: true, style: SHOT_STYLE });
   // Hem visar budgetvarningen som ett beslut.
   await pg.click('[data-tab="home"]');
-  await wt("#h-todo", /Annonsbudget: \d+ av 500/, "Hem visar inte budgetvarningen");
+  await wt("#view-home", /Annonsbudget: \d+ av 500/, "Hem visar inte budgetvarningen");
   // Stoppad regel: läge Godkänn men global paus, och standardregeln avstängd.
   await pricestep(psDb, { op: "settings_save", settings: { mode: "approve", paused: true } });
   await openAuto();

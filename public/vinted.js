@@ -317,7 +317,7 @@ async function prepare(items, { zip = false } = {}) {
     // Bilder som ändrats under körningen: läs om kön så att nästa försök får rätt ordning.
     if (r.failed.some((f) => /ändrades/.test(f.error))) await refreshItems();
   } catch (err) {
-    msg.textContent = `⚠️ Förberedelsen avbröts: ${err.message}`;
+    msg.textContent = `Förberedelsen avbröts: ${err.message}`;
   } finally {
     prepRun = null;
     if (q) {
@@ -385,7 +385,7 @@ async function onPick() {
     await verifyPrepared(it);
     if (cur !== it || !isReady(it)) return;
   } catch (err) {
-    if (cur === it) $("vt-pick-msg").textContent = `⚠️ Kunde inte kontrollera bilderna: ${err.message}. Försök igen.`;
+    if (cur === it) $("vt-pick-msg").textContent = `Kunde inte kontrollera bilderna: ${err.message}. Försök igen.`;
     return;
   } finally {
     if (cur === it) btn.disabled = false;
@@ -414,7 +414,7 @@ async function saveImages() {
   try {
     const { files, failed } = await fetchImages(it, (k) => (msg.textContent = `Hämtar bilder ${k} av ${total} …`));
     if (failed.length) {
-      msg.innerHTML = `⚠️ ${failed.map((f) => `Bild ${f.n + 1} saknas (${esc(f.error)})`).join(", ")}. Inget sparades. <button type="button" class="link" data-act="retry-imgs">Försök igen</button>`;
+      msg.innerHTML = `${failed.map((f) => `Bild ${f.n + 1} saknas (${esc(f.error)})`).join(", ")}. Inget sparades. <button type="button" class="link" data-act="retry-imgs">Försök igen</button>`;
       return;
     }
     if (cur !== it) return; // bytt vara under tiden: blanda aldrig ihop två varor
@@ -424,7 +424,7 @@ async function saveImages() {
     it.images_saved = true;
     msg.textContent = `✓ ${n} av ${total} sparade i ${root.name}\\${folderOf(it)}`;
   } catch (err) {
-    msg.innerHTML = `⚠️ Sparandet avbröts: ${esc(err.message)}. <button type="button" class="link" data-act="retry-imgs">Försök igen</button>`;
+    msg.innerHTML = `Sparandet avbröts: ${esc(err.message)}. <button type="button" class="link" data-act="retry-imgs">Försök igen</button>`;
   } finally {
     btn.disabled = false;
   }
@@ -436,7 +436,7 @@ async function saveZip(prefix = "") {
   msg.textContent = `${prefix}Hämtar bilderna till en ZIP …`;
   const { files, failed } = await fetchImages(it);
   if (failed.length) {
-    msg.innerHTML = `⚠️ ${failed.map((f) => `Bild ${f.n + 1} saknas`).join(", ")}. <button type="button" class="link" data-act="zip">Försök igen</button>`;
+    msg.innerHTML = `${failed.map((f) => `Bild ${f.n + 1} saknas`).join(", ")}. <button type="button" class="link" data-act="zip">Försök igen</button>`;
     return;
   }
   if (cur !== it) return;
@@ -450,7 +450,7 @@ async function saveSingle(n) {
     const r = await d.api({ op: "vq_image", ad_id: it.ad_id, n });
     download(await asJpeg(b64bytes(r.data), r.type), `${folderOf(it)}-${fileName(n)}`);
   } catch (err) {
-    $("vt-img-msg").textContent = `⚠️ Bild ${n + 1}: ${err.message}`;
+    $("vt-img-msg").textContent = `Bild ${n + 1}: ${err.message}`;
   }
 }
 
@@ -493,7 +493,7 @@ async function onCopy(btn) {
   if (kind === "title") {
     const t = finalTitle();
     if (t.conflict) {
-      $("vt-title-preview").innerHTML = `<span class="bad">⚠️ ${esc(t.conflict)}. Kopieringen stoppad.</span>`;
+      $("vt-title-preview").innerHTML = `<span class="bad">${esc(t.conflict)}. Kopieringen stoppad.</span>`;
       return;
     }
     // En dold rad med hela rubriken markeras vid nekad åtkomst.
@@ -540,7 +540,7 @@ async function flushSave() {
     })
     .catch((err) => {
       ok = false;
-      if (cur === it) $("vt-saved").textContent = `⚠️ Inte sparat: ${err.message}`;
+      if (cur === it) $("vt-saved").textContent = `Inte sparat: ${err.message}`;
     });
   await saving;
   return ok;
@@ -551,7 +551,7 @@ function renderTitle() {
   const t = finalTitle();
   $("vt-title-count").textContent = `${t.title.length}/${VINTED_TITLE_MAX}`;
   $("vt-title-preview").innerHTML = t.conflict
-    ? `<span class="bad">⚠️ ${esc(t.conflict)}. Kopieringen stoppad.</span>`
+    ? `<span class="bad">${esc(t.conflict)}. Kopieringen stoppad.</span>`
     : `På Vinted: <b>${esc(t.title)}</b>${t.shortened ? ` <span class="warn">(förkortad för att lager-ID:t ska få plats)</span>` : ""}`;
   document.querySelector('[data-copy="title"]').disabled = Boolean(t.conflict);
 }
@@ -576,7 +576,7 @@ function renderHead() {
   $("vt-progress").textContent = `${pos ? `· Annons ${pos} av ${q.items.length} ` : ""}· ${q.published} av ${q.total} publicerade · ${q.items.length} kvar${q.skipped ? ` (${q.skipped} överhoppade)` : ""}`;
   const n = q.items.length;
   const gn = document.getElementById("g-n-vinted");
-  if (gn) gn.textContent = n ? `(${n})` : "";
+  if (gn) gn.textContent = n ? n : "";
 }
 
 function renderQueue() {
@@ -587,7 +587,7 @@ function renderQueue() {
   const row = (it) => {
     const fl = flagsOf(it);
     return `<li><button type="button" class="vt-qrow${cur?.ad_id === it.ad_id ? " on" : ""}" data-open="${esc(it.ad_id)}">
-      <span class="vt-qthumb">${it.images[0] ? `<img src="${esc(thumbUrl(it.images[0].url))}" alt="" loading="lazy">` : "📷"}</span>
+      <span class="vt-qthumb">${it.images[0] ? `<img src="${esc(thumbUrl(it.images[0].url))}" alt="" loading="lazy">` : ""}</span>
       <span><b>${esc(it.item_id ?? "utan lager-ID")}</b> ${esc(it.title || "(ingen rubrik än)")}<br><span class="muted small">${[it.location ? `Låda ${esc(it.location)}` : "", STATE_TEXT[it.state] ?? "", `${it.images.length} ${it.images.length === 1 ? "bild" : "bilder"}`, it.images.length ? (isReady(it) ? "✓ förberedda" : "ej förberedda") : ""].filter(Boolean).join(" · ")}</span>
       ${fl.length ? `<br>${fl.map(([c, t]) => `<span class="${c} small">${esc(t)}</span>`).join(" · ")}` : ""}</span></button></li>`;
   };
@@ -623,7 +623,7 @@ function renderItem() {
     const elsewhere = q.boxes.reduce((a, b) => a + ((b.location ?? "-") === loc ? 0 : b.left), 0);
     $("vt-done").innerHTML = `<p><b>${q.total ? "Kön är klar." : "Vinted-kön är tom."}</b> ${q.published} publicerade${loc ? ` i ${loc === "-" ? "varor utan låda" : `låda ${esc(loc)}`}` : ""}.</p>
       ${loc && elsewhere ? `<p class="small">${elsewhere} utkast kvar i andra lådor. <button type="button" class="link" data-act="allboxes">Visa alla lådor</button></p>` : ""}
-      <p class="muted small">Lägg till varor: markera <b>Till Vinted</b> när du fotograferar en låda (Lager → Foto), eller tryck <b>Lägg i Vinted-kön</b> på en annons under Granska.</p>`;
+      <p class="muted small">Lägg till varor: markera <b>Till Vinted</b> när du fotograferar en låda (Lager → Fota figurer), eller tryck <b>Lägg i Vinted-kön</b> på en annons under Granska.</p>`;
     return;
   }
   const fl = flagsOf(it);
@@ -671,7 +671,7 @@ function render() {
 
 async function select(it) {
   // Går ändringarna inte att spara stannar du kvar, så att de inte tappas.
-  if (!(await flushSave())) return ($("vt-msg").textContent = "⚠️ Ändringarna är inte sparade. Försök igen innan du byter vara.");
+  if (!(await flushSave())) return ($("vt-msg").textContent = "Ändringarna är inte sparade. Försök igen innan du byter vara.");
   cur = it;
   render();
   shownAt = Date.now();
@@ -691,7 +691,7 @@ async function load(prefer) {
     everything = all ? (await all).items : q.items;
   } catch (err) {
     $("vt-off").hidden = false;
-    $("vt-off").innerHTML = `<p>⚠️ ${esc(err.message)}</p>`;
+    $("vt-off").innerHTML = `<p>${esc(err.message)}</p>`;
     $("vt-card").hidden = true;
     return;
   }
@@ -706,9 +706,9 @@ async function confirmCurrent() {
   if (!cur || confirming) return;
   await flushSave();
   const t = finalTitle();
-  if (t.conflict) return ($("vt-msg").textContent = `⚠️ ${t.conflict}`);
+  if (t.conflict) return ($("vt-msg").textContent = `${t.conflict}`);
   const price = priceText($("vt-price").value);
-  if (!price) return ($("vt-msg").textContent = "⚠️ Ange priset");
+  if (!price) return ($("vt-msg").textContent = "Ange priset");
   confirming = true;
   const spent = Date.now() - shownAt;
   const btn = $("vt-confirm");
@@ -721,7 +721,7 @@ async function confirmCurrent() {
     if (r.blocked) {
       // Läget har ändrats (t.ex. såld på Tradera): läs om kön så att flaggorna stämmer.
       await load(it.ad_id);
-      $("vt-msg").textContent = `⚠️ ${r.error}`;
+      $("vt-msg").textContent = `${r.error}`;
       return;
     }
     const next = q.items[q.items.indexOf(it) + 1]?.ad_id;
@@ -738,7 +738,7 @@ async function confirmCurrent() {
     $("vt-msg").textContent = r.warning ?? (r.repeated ? `${it.item_id} var redan bekräftad – inget registrerades två gånger.` : `✓ ${it.item_id} publicerad${paceText(paces) ? ` (${paceText(paces)})` : ""}.`);
   } catch (err) {
     // Nätverksfel: stanna kvar. Ett nytt tryck ger samma registrering (aldrig två).
-    $("vt-msg").textContent = `⚠️ Inte bekräftad: ${err.message}. Försök igen.`;
+    $("vt-msg").textContent = `Inte bekräftad: ${err.message}. Försök igen.`;
   } finally {
     confirming = false;
     if (cur === it) {
@@ -763,7 +763,7 @@ async function skipCurrent() {
     // Ett sent andra klick får inte hoppa över nästa vara också.
     await new Promise((r) => setTimeout(r, 600));
   } catch (err) {
-    $("vt-msg").textContent = `⚠️ ${err.message}`;
+    $("vt-msg").textContent = `${err.message}`;
   } finally {
     confirming = false;
   }
@@ -785,7 +785,7 @@ export function setupVinted(deps) {
   for (const id of ["vt-title", "vt-desc", "vt-price"]) $(id).addEventListener("input", scheduleSave);
   $("vt-save-imgs").addEventListener("click", saveImages);
   $("vt-zip").addEventListener("click", () => saveZip());
-  const changeRoot = () => pickRoot().then(() => q && render(), (err) => ($("vt-prep-msg").textContent = err.name === "AbortError" ? "" : `⚠️ ${err.message}`));
+  const changeRoot = () => pickRoot().then(() => q && render(), (err) => ($("vt-prep-msg").textContent = err.name === "AbortError" ? "" : `${err.message}`));
   $("vt-root-pick").addEventListener("click", changeRoot);
   $("vt-root-path").value = ls.get("vinted_root_path", "") ?? "";
   $("vt-root-path").addEventListener("input", () => {

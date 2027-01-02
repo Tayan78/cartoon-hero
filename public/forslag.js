@@ -106,7 +106,7 @@ async function act(run) {
     say("");
     await run();
   } catch (err) {
-    say(`⚠️ Sparades inte: ${err.message}`);
+    say(`Sparades inte: ${err.message}`);
   } finally {
     busy = false;
     $("pr-suggest").classList.remove("busy");

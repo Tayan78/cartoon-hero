@@ -100,7 +100,7 @@ async function search(more = false) {
     const exact = r.items.filter((i) => i.exact);
     if (!more && exact.length === 1) await openCard(exact[0].itemId, mine);
   } catch (err) {
-    if (mine === turn) msg(`⚠️ ${err.message}`);
+    if (mine === turn) msg(`${err.message}`);
   }
 }
 
@@ -167,7 +167,7 @@ async function openCard(id, mine = ++turn) {
     $("pr-card").hidden = false;
     renderCard();
   } catch (err) {
-    if (mine === turn) msg(`⚠️ ${err.message}`);
+    if (mine === turn) msg(`${err.message}`);
   }
 }
 
@@ -179,7 +179,7 @@ async function saveTitle(text) {
     renderCard();
     msg(text ? "Titeln är sparad." : "Din titel är borttagen.");
   } catch (err) {
-    msg(`⚠️ Titeln sparades inte: ${err.message}`);
+    msg(`Titeln sparades inte: ${err.message}`);
   }
 }
 
@@ -222,7 +222,7 @@ async function openReview({ pid = null, more = false } = {}) {
     $("pr-review").hidden = false;
     renderReview();
   } catch (err) {
-    if (mine === turn) msg(`⚠️ ${err.message}`);
+    if (mine === turn) msg(`${err.message}`);
   }
 }
 
@@ -251,7 +251,7 @@ async function decide(btn) {
     msg(decision === "reset" ? "Beslutet är ångrat." : "Sparat.");
   } catch (err) {
     btn.disabled = false;
-    msg(`⚠️ Sparades inte: ${err.message}`);
+    msg(`Sparades inte: ${err.message}`);
   }
 }
 
@@ -301,7 +301,7 @@ export async function openProduct({ q = "", use = null } = {}) {
     if (ok && (q || !current)) await search();
     else if (ok) renderCard();
   } catch (err) {
-    msg(`⚠️ ${err.message}`);
+    msg(`${err.message}`);
   }
 }
 
@@ -333,7 +333,7 @@ export function setupProduct(deps) {
       $("pr-key-value").value = r.key;
       $("pr-key-until").textContent = `Gäller till ${new Date(r.expires).toLocaleDateString("sv-SE")}. Den visas bara nu, och en ny nyckel ersätter den här.`;
     } catch (err) {
-      msg(`⚠️ ${err.message}`);
+      msg(`${err.message}`);
     }
   });
   $("pr-key-copy").addEventListener("click", (e) => copy(e.target, $("pr-key-value").value));

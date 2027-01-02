@@ -291,6 +291,7 @@ async function locations(db) {
       `SELECT l.*, (SELECT COUNT(*) FROM inventory_items i WHERE i.location = l.code AND i.status IN ('i_lager', 'saknas', 'retur')) AS items
        FROM locations l WHERE l.active = 1 ORDER BY l.code`,
     ),
+    no_location: (await one(db, "SELECT COUNT(*) AS n FROM inventory_items WHERE location IS NULL AND status = 'i_lager'")).n,
   };
 }
 
@@ -401,14 +402,17 @@ async function listings(db, body) {
     args.push(`%${String(body.q).toLowerCase()}%`);
     where = `(lower(COALESCE(l.title, '')) LIKE ?1 OR l.external_id LIKE ?1)`;
   }
-  if (body.status) {
-    args.push(String(body.status));
-    where += ` AND l.status = ?${args.length}`;
+  for (const k of ["status", "channel"]) {
+    if (!body[k]) continue;
+    args.push(String(body[k]));
+    where += ` AND l.${k} = ?${args.length}`;
   }
   args.push(Math.min(int(body.limit) ?? 100, 500));
   const rows = await all(
     db,
-    `SELECT l.*, (SELECT group_concat(item_id, ',') FROM inv_listing_items WHERE listing_id = l.id) AS item_ids
+    `SELECT l.*, (SELECT group_concat(item_id, ',') FROM inv_listing_items WHERE listing_id = l.id) AS item_ids,
+       (SELECT i.image FROM inv_listing_items x JOIN inventory_items i ON i.id = x.item_id WHERE x.listing_id = l.id AND i.image IS NOT NULL LIMIT 1) AS image,
+       (SELECT i.location FROM inv_listing_items x JOIN inventory_items i ON i.id = x.item_id WHERE x.listing_id = l.id AND i.location IS NOT NULL LIMIT 1) AS location
      FROM inv_listings l WHERE ${where} ORDER BY l.updated_at DESC LIMIT ?${args.length}`,
     ...args,
   );
@@ -525,17 +529,27 @@ async function orderView(db, id) {
   return { order: { ...order, refunds_ore: refunds }, lines, pick_list: picks };
 }
 
+// Öppna ordrar med sin packlista: figur, bild och låda.
 async function orders(db, body) {
   const status = body.status ? String(body.status).split(",") : ["reserverad", "packad"];
-  return {
-    orders: await all(
-      db,
-      `SELECT o.*, (SELECT COUNT(*) FROM inv_order_lines WHERE order_id = o.id) AS lines,
-         (SELECT COUNT(*) FROM inv_order_line_items x JOIN inv_order_lines ol ON ol.id = x.line_id WHERE ol.order_id = o.id) AS items
-       FROM inv_orders o WHERE o.status IN (${inList(status)}) ORDER BY o.sold_at DESC, o.id DESC LIMIT 100`,
-      ...status,
-    ),
-  };
+  const rows = await all(
+    db,
+    `SELECT o.*, (SELECT COUNT(*) FROM inv_order_lines WHERE order_id = o.id) AS lines,
+       (SELECT COUNT(*) FROM inv_order_line_items x JOIN inv_order_lines ol ON ol.id = x.line_id WHERE ol.order_id = o.id) AS items
+     FROM inv_orders o WHERE o.status IN (${inList(status)}) ORDER BY o.sold_at DESC, o.id DESC LIMIT 100`,
+    ...status,
+  );
+  const ids = rows.slice(0, 50).map((o) => o.id);
+  const picks = ids.length
+    ? await all(
+        db,
+        `SELECT ol.order_id, x.item_id, x.picked, ol.title AS listing_title, i.title, i.person_name, i.model_number, i.location, i.image
+         FROM inv_order_line_items x JOIN inv_order_lines ol ON ol.id = x.line_id JOIN inventory_items i ON i.id = x.item_id
+         WHERE ol.order_id IN (${inList(ids)}) ORDER BY COALESCE(i.location, 'ÖÖÖ'), x.item_id`,
+        ...ids,
+      )
+    : [];
+  return { orders: rows.map((o) => ({ ...o, picks: picks.filter((p) => p.order_id === o.id) })) };
 }
 
 async function pick(db, body) {
@@ -645,6 +659,33 @@ async function taskDone(db, body, now) {
   }
   await db.batch(stmts);
   return { ok: true };
+}
+
+// Ett Vinted-köp där mejlet inte sa vilka figurer det gällde: du väljer annonserna.
+// Priset är det köparen betalade, fördelat efter annonsernas priser. Samma source_ref som
+// i syncVintedSales, så att en försäljning aldrig blir två ordrar.
+const SHIP_DAYS = 5;
+async function solveSale(db, body, now) {
+  const t = await one(db, "SELECT * FROM inv_tasks WHERE id = ?1", int(body.task_id));
+  const saleId = Number(/^Vinted-försäljning (\d+):/.exec(t?.note ?? "")?.[1]);
+  if (!saleId) throw new Error("Uppgiften är inte en Vinted-försäljning");
+  const s = await one(db, "SELECT id, sold_at, title, price FROM sales WHERE id = ?1", saleId);
+  if (!s) throw new Error("Försäljningen finns inte kvar");
+  const ids = [...new Set((Array.isArray(body.listing_ids) ? body.listing_ids : []).map(Number).filter(Boolean))].slice(0, 50);
+  if (!ids.length) throw new Error("Välj minst en figur");
+  const found = await all(db, `SELECT id, price_ore FROM inv_listings WHERE channel = 'vinted' AND id IN (${inList(ids)})`, ...ids);
+  if (found.length !== ids.length) throw new Error("En av annonserna finns inte kvar");
+  const total = toOre(s.price);
+  // Saknar någon annons pris delas beloppet lika.
+  const shares = total == null ? null : found.every((l) => l.price_ore > 0) ? splitProportional(total, found.map((l) => l.price_ore)) : splitEven(total, found.length);
+  const r = await sale(db, { channel: "vinted", source_ref: `sales:${s.id}`, sold_at: s.sold_at, note: "Figurerna valda för hand", lines: found.map((l, i) => ({ listing_id: l.id, price_ore: shares?.[i] ?? null })) }, now);
+  // Vinted kräver att du skickar inom fem dagar: äldre köp är redan skickade.
+  const shipBefore = new Date(Date.parse(now) - SHIP_DAYS * 864e5).toISOString().slice(0, 10);
+  const shipped = String(s.sold_at).slice(0, 10) <= shipBefore;
+  if (shipped && ["reserverad", "packad"].includes(r.order.status)) await orderStatus(db, { order_id: r.order_id, status: "skickad" }, now);
+  await taskDone(db, { id: t.id }, now);
+  const other = await one(db, "SELECT COUNT(*) AS n FROM inv_tasks WHERE kind = 'avpublicera' AND status = 'öppen' AND order_id = ?1", r.order_id);
+  return { order_id: r.order_id, items: r.pick_list.length, shipped, to_remove: other.n };
 }
 
 // ---------- partivy och ekonomi ----------
@@ -768,6 +809,7 @@ const TODO = {
   risk: "SELECT COUNT(*) FROM inv_tasks WHERE kind = 'avpublicera' AND status = 'öppen'",
   to_pack: "SELECT COUNT(*) FROM inv_orders WHERE status IN ('reserverad', 'packad')",
   unmatched: "SELECT COUNT(*) FROM inv_tasks WHERE kind = 'utred' AND status = 'öppen' AND note LIKE 'Tradera-order %'",
+  tasks: "SELECT COUNT(*) FROM inv_tasks WHERE status = 'öppen'",
   expired: `SELECT COUNT(*) FROM inventory_items i WHERE ${EXPIRED_ITEM}`,
 };
 const todo = (db) => one(db, `SELECT ${Object.entries(TODO).map(([k, sql]) => `(${sql}) AS ${k}`).join(", ")}`);
@@ -886,7 +928,7 @@ export async function enabled(db) {
 const OPS = {
   receive, close_batch: closeBatch, void_item: voidItem, items, item_update: itemUpdate, move, locations, stocktake, link, unlink, listings,
   sale, order: (db, b) => orderView(db, int(b.order_id)), orders, pick, order_status: orderStatus, return: returnItems, return_check: returnCheck, refund,
-  tasks, task_done: taskDone, batch: batchView, batches, dashboard, history,
+  tasks, task_done: taskDone, solve_sale: solveSale, batch: batchView, batches, dashboard, history,
   ...RECEIVE_OPS,
   ...LARGE_OPS,
 };

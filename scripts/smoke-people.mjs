@@ -10,6 +10,13 @@ import { market } from "../worker/src/market.js";
 import { inventory } from "../worker/src/inventory.js";
 import { purchases } from "../worker/src/purchases.js";
 
+// Lager: fyra flikar, resten nås från Lådor → Mer.
+const lagerPanel = async (pg, name) => {
+  await pg.click('[data-tab="lager"]');
+  await pg.click('#l-tabs [data-panel="boxes"]');
+  await pg.click(`#l-more [data-panel="${name}"]`);
+};
+
 const ROOT = fileURLToPath(new URL("../public/", import.meta.url));
 const avatar = (n) => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 52 52"><rect width="52" height="52" fill="#e9e6df"/><circle cx="26" cy="16" r="7" fill="#e8b994"/><path d="M18 15a8 8 0 0 1 16 0z" fill="hsl(${n * 53} 45% 30%)"/><rect x="18" y="24" width="16" height="14" rx="4" fill="hsl(${n * 97} 60% 50%)"/><path d="M19 37h6l-3 12h-5zM27 37h6l2 12h-5z" fill="hsl(${n * 31} 30% 45%)"/></svg>`;
 
@@ -99,7 +106,7 @@ export async function smokePeople({ browser, handler, fail, errors, shots, style
   await pg.click('#people .pp-foot [data-pp="close"]');
   await wait('[data-g="ryttare"]', /och 3 med namn/, "raden visar inte ryttare med namn");
   if ((await pg.inputValue('[data-num="ryttare"]')) !== "1") fail("Ryttare: den oidentifierade räknas inte i huvudraden");
-  // ⭐ går att ta bort på en ryttare och sätts på nytt.
+  // Stjärnan går att ta bort på en ryttare och sätts på nytt.
   await pg.click('[data-pstar="ryttare|R0013"]');
   await wait('[data-person="ryttare|R0013"]', /☆/, "premium går inte att ta bort på en ryttare");
   await pg.click('[data-pstar="ryttare|R0013"]');
@@ -235,7 +242,7 @@ export async function smokePeople({ browser, handler, fail, errors, shots, style
   await pg.click('[data-tab="lager"]');
 
   // Fotografering: modellen är ifylld, och följer med till annonsen.
-  await pg.click('#l-tabs [data-panel="photo"]');
+  await lagerPanel(pg, "photo");
   await pg.click("#l-photo [data-box]");
   const milla = rows.find((r) => r.person_name === "Milla").id;
   for (const r of rows.slice(0, rows.findIndex((x) => x.id === milla))) await pg.click(`[data-skip="${r.id}"]`);
@@ -254,12 +261,12 @@ export async function smokePeople({ browser, handler, fail, errors, shots, style
   // Identifiera den okända i efterhand, i lagret.
   await pg.goto("https://app.local/");
   await pg.click('[data-tab="lager"]');
-  await pg.click('#l-tabs [data-panel="items"]');
+  await lagerPanel(pg, "items");
   await pg.selectOption("#l-filter", "oidentifierade");
   await pg.waitForFunction(() => document.querySelectorAll("#l-items [data-open]").length === 1, null, { timeout: 4000 }).catch(() => fail("Ryttare: filtret Oidentifierade ger inte ett exemplar"));
   const lost = rows.find((r) => r.category === "ryttare" && !r.person_name).id;
   await pg.click("#l-items [data-open]");
-  await pg.click("#l-items [data-identify]");
+  await pg.click("#l-item [data-identify]");
   await pg.click('#people [data-id="R0020"]');
   await wait("#l-status", new RegExp(`${lost}: Siiri`), "identifieringen bekräftas inte");
   await shot("6-identifierad");

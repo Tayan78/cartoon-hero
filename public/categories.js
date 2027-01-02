@@ -1,8 +1,8 @@
 // Mottagningens kategorier. Används av både appen och workern, så att båda räknar likadant.
 //
-// Kategorin säger vad figuren är. Premium (⭐) är en egenskap för sig. De ekonomiska
+// Kategorin säger vad figuren är. Premium (★) är en egenskap för sig. De ekonomiska
 // grupperna bakom kulisserna är oförändrade och styr klass, fotoordning och prissteg:
-//   premium   = figur med ⭐      standard = figur utan ⭐      tillbehor = tillbehör
+//   premium   = figur med ★      standard = figur utan ★      tillbehor = tillbehör
 export const CATEGORIES = {
   hast: { label: "Häst", one: "häst", many: "hästar" },
   fol: { label: "Föl", one: "föl", many: "föl" },
@@ -27,7 +27,7 @@ export const groupOf = (category, star) => (category === "tillbehor" ? "tillbeho
 const n0 = (v) => Math.max(0, Math.round(Number(v) || 0));
 
 // En lådrad som delrader: { grp, category, person_id, person_name, n }. Samma figur finns
-// bara i en delrad, så summan räknar aldrig något två gånger. ⭐ blir en egen delrad.
+// bara i en delrad, så summan räknar aldrig något två gånger. ★ blir en egen delrad.
 export function rowLines(row) {
   const out = [];
   const add = (category, n, star, person) => {
@@ -45,7 +45,7 @@ export function rowLines(row) {
 export const sumLines = (lines, match = () => true) => lines.reduce((a, l) => a + (match(l) ? l.n : 0), 0);
 export const rowTotal = (row) => sumLines(rowLines(row));
 
-// "13 hästar (3 ⭐), 5 ryttare (3 Milla, 2 oidentifierade)"
+// "13 hästar (3 ★), 5 ryttare (3 Milla, 2 oidentifierade)"
 export function linesText(lines) {
   const bits = [];
   for (const [k, c] of [...Object.entries(LEGACY), ...Object.entries(CATEGORIES)]) {
@@ -58,7 +58,7 @@ export function linesText(lines) {
     const who = [...names].filter(([id]) => id).map(([, p]) => `${p.n} ${p.name}`);
     const unknown = names.get(null)?.n;
     if (who.length && unknown) who.push(`${unknown} oidentifierad${unknown === 1 ? "" : "e"}`);
-    const extra = star ? `${star} ⭐` : who.join(", ");
+    const extra = star ? `${star} ★` : who.join(", ");
     bits.push(`${n} ${n === 1 ? c.one : c.many}${extra ? ` (${extra})` : ""}`);
   }
   return bits.join(", ");

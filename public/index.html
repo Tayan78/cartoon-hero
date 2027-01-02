@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Loppisskannern</title>
-  <meta name="theme-color" content="#14181f">
+  <meta name="theme-color" content="#08090b">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,7 +19,7 @@
   <header class="top">
     <button id="btn-back" class="icon-btn back" aria-label="Tillbaka" hidden>←</button>
     <h1 id="top-title">Loppisskannern</h1>
-    <button id="btn-settings" class="icon-btn" aria-label="Inställningar">⚙︎</button>
+    <button id="btn-settings" class="icon-btn" aria-label="Inställningar"><svg class="ico-in" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
   </header>
 
   <main>
@@ -34,18 +34,12 @@
         </button>
         <button id="h-gear" type="button" class="h2-gear" aria-label="Inställningar, drift och försäljningsmål"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       </header>
-      <button id="h-sales" type="button" class="h2-card h2-sales" aria-describedby="h-sales-legend">
-        <span class="h2-cardhead"><span id="h-sales-title" class="h2-title">Försäljning</span><span class="h2-chev" aria-hidden="true">›</span></span>
-        <span id="h-sales-month" class="h2-big">–</span>
-        <span id="h-sales-goal" class="h2-line"></span>
-        <span id="h-bar-month" class="h2-bar" role="img" aria-label=""><span class="h2-fill"></span><span class="h2-mark"></span></span>
-        <span id="h-sales-year" class="h2-line h2-small"></span>
-        <span id="h-bar-year" class="h2-bar" role="img" aria-label=""><span class="h2-fill"></span><span class="h2-mark"></span></span>
-        <span id="h-sales-stats" class="h2-stats"></span>
-        <span id="h-sales-legend" class="h2-legend">Vit markering = plan hittills i dag</span>
-      </button>
+      <div id="h-next" class="h2-card" hidden>
+        <p id="h-next-text" class="h2-next"></p>
+        <button id="h-next-go" type="button" class="primary big"></button>
+      </div>
       <div id="h-todo" class="h2-card" hidden>
-        <div class="h2-cardhead"><h3 class="h2-title">Att göra</h3><span id="h-todo-count" class="h2-muted"></span></div>
+        <div class="h2-cardhead"><h3 class="h2-title">Sedan</h3><span id="h-todo-count" class="h2-muted"></span></div>
         <div id="h-todo-rows" class="h2-rows"></div>
         <button id="h-todo-all" type="button" class="h2-more" hidden>Visa alla</button>
       </div>
@@ -53,9 +47,17 @@
         <div class="h2-cardhead"><h3 class="h2-title">Fortsätt där du slutade</h3></div>
         <p id="h-resume-text" class="h2-line"></p>
         <p id="h-resume-sub" class="h2-muted"></p>
-        <button id="h-resume-go" type="button" class="primary big h2-go">Fortsätt</button>
+        <button id="h-resume-go" type="button" class="secondary big h2-go">Fortsätt</button>
       </div>
       <p id="h-caught" class="h2-caught" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg><span>Du är ikapp!</span></p>
+      <button id="h-sales" type="button" class="h2-card h2-sales">
+        <span class="h2-cardhead"><span id="h-sales-title" class="h2-title">Försäljning</span><span class="h2-chev" aria-hidden="true">›</span></span>
+        <span id="h-sales-month" class="h2-big">–</span>
+        <span id="h-sales-goal" class="h2-line"></span>
+        <span id="h-bar-month" class="h2-bar" role="img" aria-label=""><span class="h2-fill"></span></span>
+        <span id="h-sales-stats" class="h2-stats"></span>
+        <span id="h-sales-year" class="h2-line h2-small"></span>
+      </button>
       <div id="h-recent" class="h2-card" hidden>
         <div class="h2-cardhead"><h3 class="h2-title">Senaste försäljningar</h3></div>
         <div id="h-recent-rows" class="h2-rows"></div>
@@ -69,12 +71,12 @@
       <label class="camera" id="camera-label">
         <input id="photo" type="file" accept="image/*" capture="environment" hidden>
         <img id="preview" alt="" hidden>
-        <span id="camera-text" class="camera-text">📷<br>Fota föremål</span>
+        <span id="camera-text" class="camera-text">Fota föremål</span>
       </label>
 
       <label id="pick-gallery" class="pick">
         <input id="photo-gallery" type="file" accept="image/*" multiple hidden>
-        <span id="pick-gallery-text">🖼 Välj från bilder</span>
+        <span id="pick-gallery-text">Välj från bilder</span>
       </label>
 
       <div id="angles" class="angles" hidden>
@@ -118,10 +120,10 @@
       <div class="cam-row">
         <div class="cam-left">
           <label class="cam-side" aria-label="Välj från bilder">
-            <input id="c-gallery" type="file" accept="image/*" multiple hidden>🖼
+            <input id="c-gallery" type="file" accept="image/*" multiple hidden><svg class="ico-in" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 16l4.5-4 3.5 3 3-2.5 5 4"/></svg>
           </label>
           <label class="cam-side" aria-label="Telefonens kamera">
-            <input id="c-native" type="file" accept="image/*" capture="environment" hidden>📷
+            <input id="c-native" type="file" accept="image/*" capture="environment" hidden><svg class="ico-in" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
           </label>
         </div>
         <button id="c-shutter" type="button" class="shutter" aria-label="Ta bild"></button>
@@ -132,7 +134,7 @@
         <span>Från inköp</span>
         <select id="c-purchase"></select>
       </label>
-      <p id="c-part-info" class="hint" hidden>Reservdel: fota delen ensam på ljust, enfärgat underlag, snett uppifrån (som bilderna i byggbeskrivningen). Appen föreslår de fem närmaste delarna – ingen AI-kostnad. Du väljer rätt del när du granskar.</p>
+      <p id="c-part-info" class="hint" hidden>Fota delen ensam på ljust underlag, snett uppifrån. Du väljer rätt del när du granskar.</p>
       <div id="c-acc" class="c-acc" hidden>
         <div class="p-grid">
           <label class="field"><span>Typ</span><select id="c-acc-type"></select></label>
@@ -168,10 +170,10 @@
           </span>
         </div>
         <ul id="g-list" class="hist-list"></ul>
-        <p id="g-empty" class="hint" hidden>Inga annonser att skicka – fota med ＋ i mitten.</p>
+        <p id="g-empty" class="hint" hidden>Inga annonser att skicka – fota med plusknappen.</p>
         <button id="g-send" class="primary big" disabled>Skicka till AI</button>
         <p id="g-hint" class="hint"></p>
-        <button id="g-capture" class="secondary big">📷 Fota fler</button>
+        <button id="g-capture" class="secondary big">Fota fler</button>
       </div>
 
       <div id="g-panel-review" class="g-panel" hidden>
@@ -200,13 +202,13 @@
           <button type="button" class="chip" data-pub="api">Tradera API</button>
         </div>
         <div id="g-api" class="g-api" hidden>
-          <p id="g-api-info" class="hint">Läggs ut direkt på Tradera med samma inställningar som exporten: Köp nu i 30 dagar, kategori, skick och frakt från ⚙︎ → Annonser, och annonsens id som referens.</p>
+          <p id="g-api-info" class="hint">Köp nu i 30 dagar. Kategori, skick och frakt från Inställningar.</p>
           <label class="check"><input id="g-api-eu" type="checkbox"><span id="g-api-eu-label">Tillåt köpare i EU</span></label>
-          <button id="g-api-publish" type="button" class="primary big">🚀 Publicera på Tradera</button>
+          <button id="g-api-publish" type="button" class="primary big">Publicera på Tradera</button>
           <p id="g-api-hint" class="hint"></p>
           <ul id="g-api-results" class="flags"></ul>
         </div>
-        <button id="g-export" class="primary big" hidden>📄 Exportera till ProLister</button>
+        <button id="g-export" class="primary big" hidden>Exportera till ProLister</button>
         <label id="g-export-all-label" class="check" hidden>
           <input id="g-export-all" type="checkbox">
           <span>Ta med redan exporterade</span>
@@ -214,15 +216,15 @@
         <p id="g-export-hint" class="hint"></p>
         <ul id="g-export-skipped" class="flags"></ul>
         <div id="g-export-links" class="actions" hidden>
-          <button id="g-export-save" type="button" class="secondary big">💾 Spara / dela filen</button>
+          <button id="g-export-save" type="button" class="secondary big">Spara / dela filen</button>
           <a id="g-export-drive" class="secondary big link-btn" target="_blank" rel="noopener">Öppna i Drive</a>
         </div>
       </div>
 
       <div id="g-panel-exported" class="g-panel" hidden>
-        <button id="g-go-campaign" type="button" class="secondary big">🏷️ Kampanj – sänk priser på Tradera</button>
+        <button id="g-go-campaign" type="button" class="secondary big">Sänk priser på Tradera</button>
         <h3>Senaste exportfiler</h3>
-        <p id="g-files-hint" class="hint">Tryck Hämta och sedan 💾 Spara / dela – för filer du inte sparade direkt.</p>
+        <p id="g-files-hint" class="hint"></p>
         <ul id="g-files" class="hist-list"></ul>
         <p class="hint"><span id="g-exported-count">0</span> exporterade annonser.</p>
         <div id="g-exported" hidden></div>
@@ -373,7 +375,7 @@
         <button id="v-approve" class="primary big">Godkänn</button>
         <button id="v-retry" class="primary big" hidden>Försök igen</button>
         <button id="v-save" class="secondary big">Spara ändringar</button>
-        <button id="v-copy" class="secondary big">📋 Kopiera rubrik och text</button>
+        <button id="v-copy" class="secondary big">Kopiera rubrik och text</button>
         <button id="v-vinted" class="secondary big">Lägg i Vinted-kön</button>
         <button id="v-delete" class="secondary big danger">Ta bort annonsen</button>
       </div>
@@ -511,7 +513,7 @@
 
     <!-- Marknadsdata: bevakade säljare, insamling till Sheet varje natt -->
     <section id="view-market" class="view" hidden>
-      <p class="hint">Bevakade säljare och ditt konto samlas in varje natt kl 03 till databasen – fyra säljare åt gången, bara deras Schleich- och Smurf-annonser (ditt konto: allt). Beskrivningarna hämtas efteråt av annonsdetaljerna, bevakade säljare först.</p>
+      <p class="hint">Samlas in varje natt kl 03.</p>
       <div class="hist-head">
         <h3>Bevakade säljare</h3>
         <span class="acts-inline">
@@ -531,7 +533,7 @@
       <p id="m-db-status" class="hint"></p>
 
       <h3>All Schleich på Tradera</h3>
-      <p class="hint">Varje natt efter säljarna hämtas alla annonser med Schleich, Bayala och Eldrador på hela Tradera – aktiva och avslutade, oavsett säljare – till databasen, märkta med serie (Bayala, Harry Potter, riddare, Snobben …).</p>
+      <p class="hint">Alla Schleich-annonser på Tradera hämtas varje natt.</p>
       <p id="m-sweep-status" class="hint"></p>
       <button id="m-sweep" type="button" class="secondary">Hämta all Schleich nu</button>
 
@@ -540,7 +542,7 @@
         <h3>Förslag från databasen</h3>
         <span class="acts-inline"><button id="m-suggest-refresh" type="button" class="chip">↻</button></span>
       </div>
-      <p class="hint">Säljare som sålt mest Schleich enligt databasen (all Schleich på Tradera sedan nov 2023), även de du inte bevakar. Bevaka för att även samla in resten av deras sortiment.</p>
+      <p class="hint">Sålt mest Schleich på Tradera sedan november 2023.</p>
       <p id="m-suggest-status" class="hint"></p>
       <ul id="m-suggest" class="lego-lots"></ul>
       </div>
@@ -551,8 +553,8 @@
         <button type="button" class="chip on" data-niche="djur">Schleich-djur</button>
         <button type="button" class="chip" data-niche="smurfar">Smurfar</button>
       </div>
-      <p class="hint">Söker igenom aktiva och avslutade annonser i nischen och listar säljare med minst 15 annonser. Insamlingen tar med båda nischerna för alla bevakade säljare.</p>
-      <button id="m-discover" class="secondary big">🔍 Hitta konkurrenter</button>
+      <p class="hint">Listar säljare med minst 15 annonser.</p>
+      <button id="m-discover" class="secondary big">Hitta konkurrenter</button>
       <p id="m-discover-status" class="hint"></p>
       <ul id="m-found" class="lego-lots"></ul>
       </div>
@@ -561,25 +563,37 @@
     <!-- Lager: exemplar, platser, order, uppgifter, partier och import -->
     <section id="view-lager" class="view" hidden>
       <div id="l-tabs" class="chips seg" role="tablist" aria-label="Lager">
-        <button type="button" class="chip on" data-panel="items">Lager</button>
-        <button type="button" class="chip" data-panel="count">Inventera</button>
-        <button type="button" class="chip" data-panel="orders">Order <span id="l-n-orders"></span></button>
-        <button type="button" class="chip" data-panel="tasks">Uppgifter <span id="l-n-tasks"></span></button>
+        <button type="button" class="chip on" data-panel="boxes">Lådor</button>
         <button type="button" class="chip" data-panel="batches">Partier</button>
-        <button type="button" class="chip" data-panel="photo">Foto</button>
-        <button type="button" class="chip" data-panel="large">Stall</button>
-        <button type="button" class="chip" data-panel="parts">Reservdelar</button>
-        <button type="button" class="chip" data-panel="import">Import</button>
+        <button type="button" class="chip" data-panel="orders">Order <span id="l-n-orders"></span></button>
+        <button type="button" class="chip" data-panel="tasks">Reda ut <span id="l-n-tasks"></span></button>
       </div>
+      <button type="button" id="l-back" class="pa-back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="l-back-text">Lager</span></button>
       <p id="l-status" class="hint" role="status"></p>
-      <p id="l-off" class="hint" hidden>Lagret är inte aktiverat än. Databasen behöver migreringen 0022 (se leveransen) innan något kan sparas här.</p>
+      <div id="l-off" class="err-card" hidden><p id="l-off-text"></p><button id="l-retry" type="button" class="primary big">Försök igen</button></div>
 
-      <div id="l-panel-items" class="l-panel">
+      <div id="l-panel-boxes" class="l-panel">
+        <button id="l-find" type="button" class="l-find"><svg class="ico-in" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>Sök figur, modell eller låda</button>
+        <div id="l-boxes2"></div>
+        <div class="card-list" id="l-more">
+          <h3 class="hub-h">Mer</h3>
+          <button type="button" class="pa-row" data-panel="items"><span class="pa-main"><b>Alla figurer</b></span><svg class="pa-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="pa-row" data-panel="photo"><span class="pa-main"><b>Fota figurer</b><span id="l-photo-note" class="muted"></span></span><svg class="pa-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="pa-row" data-panel="count"><span class="pa-main"><b>Inventera</b><span class="muted">Stäm av en låda mot listan</span></span><svg class="pa-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="pa-row" data-panel="large"><span class="pa-main"><b>Stall och fordon</b></span><svg class="pa-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="pa-row" data-panel="parts"><span class="pa-main"><b>Reservdelar</b></span><svg class="pa-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="pa-row" data-panel="import"><span class="pa-main"><b>Importera</b><span class="muted">Från Tradera, Vinted och appen</span></span><svg class="pa-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        </div>
+      </div>
+
+      <div id="l-panel-items" class="l-panel" hidden>
+        <div id="l-items-head" class="pa-head"><h2 id="l-items-h" class="page-h">Alla figurer</h2></div>
+        <div id="l-box-go" class="pa-two" hidden><button id="l-box-photo" type="button" class="primary">Fota</button><button id="l-box-count" type="button" class="secondary">Inventera</button></div>
         <div class="l-search">
-          <input id="l-q" type="search" placeholder="Sök id, modell, namn, parti eller plats" aria-label="Sök i lagret">
+          <input id="l-q" type="search" placeholder="Sök figur, modell eller låda" aria-label="Sök i lagret">
           <select id="l-filter" aria-label="Filter">
-            <option value="">Alla i lager</option>
-            <option value="saknar_plats">Saknar plats</option>
+            <option value="">Alla</option>
+            <option value="saknar_plats">Utan låda</option>
             <option value="utgangna">Utgångna på Tradera</option>
             <option value="opublicerat">Ej publicerade</option>
             <option value="reserverat">Reserverade</option>
@@ -591,20 +605,20 @@
           </select>
         </div>
         <p id="l-count" class="muted small"></p>
-        <div id="l-relist" class="home-card" hidden>
-          <p class="small">De här har löpt ut osålda. Lägg ut dem igen på Tradera, så kopplar appen de nya annonserna till rätt exemplar nästa gång dina annonser hämtas. Behåll rubriken som den är.</p>
-          <a class="primary link-btn" href="https://www.tradera.com/my/listings" target="_blank" rel="noopener">Öppna Mina annonser på Tradera</a>
+        <div id="l-relist" class="err-card" hidden>
+          <p>Osålda på Tradera. Lägg ut dem igen med samma rubrik, så kopplar appen resten.</p>
+          <a class="primary link-btn" href="https://www.tradera.com/my/listings" target="_blank" rel="noopener">Öppna Mina annonser</a>
         </div>
         <div id="l-items" class="l-list"></div>
         <div id="l-actions" class="l-actions" hidden>
           <span id="l-sel" class="small"></span>
           <div class="l-row">
-            <input id="l-move-to" placeholder="Ny plats, t.ex. A04" autocapitalize="characters" aria-label="Flytta till plats">
-            <button id="l-move" type="button" class="primary">Flytta markerade</button>
+            <input id="l-move-to" placeholder="Ny låda, t.ex. A4" autocapitalize="characters" aria-label="Flytta till låda">
+            <button id="l-move" type="button" class="primary">Flytta</button>
           </div>
           <div class="l-row">
-            <button id="l-link-open" type="button" class="secondary">🔗 Koppla annons</button>
-            <button id="l-labels" type="button" class="secondary">🏷️ Etiketter</button>
+            <button id="l-link-open" type="button" class="secondary">Koppla annons</button>
+            <button id="l-labels" type="button" class="secondary">Etiketter</button>
             <button id="l-clear" type="button" class="secondary">Avmarkera</button>
           </div>
           <form id="l-link-form" class="l-form" hidden>
@@ -620,11 +634,13 @@
         </div>
       </div>
 
+      <div id="l-panel-item" class="l-panel" hidden><div id="l-item"></div></div>
+
       <div id="l-panel-count" class="l-panel" hidden>
-        <p class="hint">Skriv lådans platskod, bocka av det du hittar och spara. Utkastet sparas i telefonen tills du sparar eller rensar.</p>
+        <div><h2 class="page-h">Inventera</h2><p class="muted">Skriv lådan, bocka av det du hittar och spara.</p></div>
         <div class="l-row">
-          <input id="l-count-loc" placeholder="Plats, t.ex. A01" autocapitalize="characters" aria-label="Plats att inventera">
-          <button id="l-count-load" type="button" class="primary">Hämta</button>
+          <input id="l-count-loc" placeholder="Låda, t.ex. A1" autocapitalize="characters" aria-label="Låda att inventera">
+          <button id="l-count-load" type="button" class="secondary">Hämta</button>
         </div>
         <div id="l-count-body"></div>
         <div class="l-row">
@@ -640,10 +656,10 @@
       </div>
 
       <div id="l-panel-orders" class="l-panel" hidden>
-        <button id="l-trad-sync" type="button" class="secondary big">🔄 Hämta försäljningar</button>
-        <p class="hint">Tradera hämtas också automatiskt varje natt. Vinted kommer in när du importerar Vinted-mejlen i Verksamheten (rubriken kopplas till annonsen; paketköp blir en uppgift). Samma figur på den andra kanalen får en uppgift om att tas bort.</p>
+        <div class="l-sync"><span id="l-sync-note" class="muted">Hämtas varje natt</span><button id="l-trad-sync" type="button" class="link">Hämta nu</button></div>
+        <div id="l-orders" class="l-orders"></div>
         <details id="l-sale" class="fold">
-          <summary>➕ Registrera försäljning</summary>
+          <summary>Registrera en försäljning själv</summary>
           <form id="l-sale-form" class="l-form">
             <div class="p-grid">
               <label class="field"><span>Kanal</span><select id="l-sale-channel"><option value="tradera">Tradera</option><option value="vinted">Vinted</option><option value="annat">Annat</option></select></label>
@@ -659,13 +675,18 @@
             <button type="submit" class="primary big">Reservera och spara order</button>
           </form>
         </details>
-        <div id="l-orders"></div>
-        <div id="l-order"></div>
       </div>
+      <div id="l-panel-order" class="l-panel" hidden><div id="l-order"></div></div>
 
       <div id="l-panel-tasks" class="l-panel" hidden>
-        <p class="hint">Annonser som måste tas bort hos kanalen eftersom exemplaret sålts någon annanstans. Bocka av först när annonsen faktiskt är borttagen.</p>
-        <div id="l-tasks"></div>
+                <div id="l-tasks"></div>
+      </div>
+      <div id="l-panel-solve" class="l-panel" hidden>
+        <div><h2 id="l-solve-h" class="page-h"></h2><p id="l-solve-sub" class="muted"></p></div>
+        <input id="l-solve-q" type="search" placeholder="Sök bland dina Vinted-annonser" aria-label="Sök bland dina Vinted-annonser">
+        <div id="l-solve-list" class="l-list"></div>
+        <button id="l-solve-skip" type="button" class="link">Jag vet inte vilka det var</button>
+        <div class="l-bar"><button id="l-solve-save" type="button" class="primary big" disabled>Välj figurer</button></div>
       </div>
 
       <div id="l-panel-batches" class="l-panel" hidden>
@@ -694,10 +715,12 @@
         <div id="l-photo"></div>
       </div>
       <div id="l-panel-large" class="l-panel" hidden>
+        <h2 class="page-h">Stall och fordon</h2>
         <div id="l-large"></div>
       </div>
       <div id="l-panel-parts" class="l-panel" hidden>
-        <p class="hint">Reservdelar räknas i antal per artikel och parti. En oräknad påse är en behållare med okänt innehåll: sortera fram delar när du har tid, resten ligger kvar tills du väljer Påsen är tom.</p>
+        <h2 class="page-h">Reservdelar</h2>
+        <p class="hint">Sortera fram delar ur en påse när du har tid. Resten ligger kvar tills du väljer Påsen är tom.</p>
         <label class="field"><span>Sök del</span><input id="l-parts-q" type="search" placeholder="t.ex. äpple, staket"></label>
         <div id="l-utred"></div>
         <div id="l-bags"></div>
@@ -705,27 +728,28 @@
       </div>
 
       <div id="l-panel-import" class="l-panel" hidden>
+        <h2 class="page-h">Importera</h2>
         <h3>Från appens annonser</h3>
-        <p class="hint">Allt du publicerat från appen (Tradera API och ProLister) blir exemplar med titel, modell, bild och inköp. Sålda annonser hoppas över. Exemplaren får ingen plats än, den ger du dem under Lager → Saknar plats.</p>
+        <p class="hint">Det du lagt ut från appen blir figurer i lagret. Lådan väljer du sedan under Utan låda.</p>
         <button id="l-ads-preview" type="button" class="secondary big">Visa vad som hämtas</button>
         <div id="l-ads"></div>
         <h3>Vinteds dataexport</h3>
-        <p class="hint">Begär ut dina uppgifter hos Vinted och packa upp zip-filen. Välj index.html med Annonser och gärna även den med Beställningar (båda på en gång går bra). Dina annonser läggs i Låda för låda nedan, sålda hoppas över. Köparnas namn läses aldrig.</p>
-        <label class="secondary big l-file">📄 Välj index.html från Vinted<input id="l-vinted-file" type="file" accept=".html,.htm,text/html" multiple hidden></label>
+        <p class="hint">Begär ut dina uppgifter hos Vinted, packa upp och välj index.html för Annonser och gärna Beställningar. Köparnas namn läses aldrig.</p>
+        <label class="secondary big l-file">Välj index.html från Vinted<input id="l-vinted-file" type="file" accept=".html,.htm,text/html" multiple hidden></label>
         <div id="l-vinted"></div>
-        <p class="hint">Bilder: välj hela zip-filen från Vinted (den behöver inte packas upp). Exemplar från Vinted som saknar bild får annonsens första bild. Bara de bilderna laddas upp, inget annat ur filen lämnar telefonen. Ligger filen i Drive kan telefonen behöva en stund att hämta den innan något syns; snabbast går det om den ligger på telefonen.</p>
-        <label id="l-vinted-zip-btn" class="secondary big l-file">🖼️ Hämta bilderna ur zip-filen<input id="l-vinted-zip" type="file" accept=".zip,application/zip" hidden></label>
+        <p class="hint">Bilder: välj hela zip-filen. Figurer utan bild får annonsens första, inget annat lämnar telefonen.</p>
+        <label id="l-vinted-zip-btn" class="secondary big l-file">Hämta bilderna ur zip-filen<input id="l-vinted-zip" type="file" accept=".zip,application/zip" hidden></label>
         <div id="l-vinted-img" class="home-card" hidden></div>
         <h3>Bilder från Tradera</h3>
-        <p class="hint">Exemplar från Tradera som saknar bild får första bilden ur sin annons. Bilden kopieras till din bildlagring, så den finns kvar när annonsen är borta.</p>
-        <button id="l-trad-img" type="button" class="secondary big">🖼️ Hämta bilder från Tradera</button>
+        <p class="hint">Figurer utan bild får första bilden ur sin annons.</p>
+        <button id="l-trad-img" type="button" class="secondary big">Hämta bilder från Tradera</button>
         <div id="l-trad-img-box" class="home-card" hidden></div>
         <h3>Exportfil från Tradera och Vinted</h3>
-        <p class="hint">Läs in exporten från Tradera och Vinted (xlsx). Först visas vad som skulle hända. Inget sparas förrän du trycker Importera.</p>
-        <label class="secondary big l-file">📄 Välj exportfil<input id="l-import-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+        <p class="hint">Du ser vad som händer innan något sparas.</p>
+        <label class="secondary big l-file">Välj exportfil<input id="l-import-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
         <div id="l-import-preview"></div>
         <h3>Låda för låda</h3>
-        <p class="hint">Aktiva annonser som ännu saknar exemplar. Bekräfta antal och låda (lådan kan vänta), så skapas exemplar i partiet INGÅENDE-LAGER-2026 (okänd kostnad). Hämta appens annonser ovan först, så kopplas de automatiskt i stället.</p>
+        <p class="hint">Annonser som saknar figur i lagret. Bekräfta antal och låda. Hämta appens annonser först.</p>
         <button id="l-trad" type="button" class="secondary big">Hämta övriga Tradera-annonser</button>
         <input id="l-boxes-q" type="search" placeholder="Sök annons" aria-label="Sök annons">
         <div id="l-boxes"></div>
@@ -750,10 +774,10 @@
           <div class="metric"><span class="metric-label">Lager nu</span><span id="o-stock" class="metric-value"></span><span id="o-stock-note" class="metric-note"></span></div>
         </div>
         <div class="bk-scroll"><table class="bk-table"><thead><tr><th>Månad</th><th class="n">Sålt</th><th class="n">Resultat</th><th class="n">Pengar in/ut</th></tr></thead><tbody id="o-months"></tbody></table></div>
-        <p class="hint">Resultat = försäljning − avgifter − vad de sålda figurerna kostade (snitt per figur) − övriga kostnader. Pengar in/ut räknar i stället hela inköpet den månad du betalade.</p>
+        <p class="hint">Resultat = försäljning minus avgifter, kostnader och vad figurerna kostade. Pengar in/ut räknar hela inköpet den månad du betalade.</p>
 
         <h3>Om det vore ett företag</h3>
-        <p class="hint">Vad skatten skulle bli på årets resultat som enskild firma och som aktiebolag (utan lön, med utdelning).</p>
+        <p class="hint">Skatten på årets resultat som enskild firma och som aktiebolag.</p>
         <div class="p-grid">
           <label class="field"><span>Din lön per år (valfritt)</span><input id="o-salary" type="number" inputmode="numeric" min="0" placeholder="t.ex. 400000"></label>
           <label class="field"><span>AB:s fasta kostnader per år</span><input id="o-abfixed" type="number" inputmode="numeric" min="0"></label>
@@ -778,7 +802,7 @@
         <h3>Försäljning</h3>
       </div>
       <p id="b-summary" class="hint"></p>
-      <p class="hint">Tradera hämtas automatiskt (avgiften räknas med procenten under ⚙︎). Frakten köparen betalar går rakt till fraktbolaget och räknas inte. Markera det som inte hör till verksamheten som <b>privat</b>.</p>
+      <p class="hint">Tradera hämtas automatiskt. Köparens frakt räknas inte. Markera det som inte hör till verksamheten som <b>privat</b>.</p>
       <details class="fold">
         <summary>Ny försäljning (Vinted, Blocket, Marketplace, loppis …)</summary>
         <div class="p-grid">
@@ -794,7 +818,7 @@
         <button id="b-save" type="button" class="primary">Spara försäljning</button>
       </details>
       <details class="fold">
-        <summary>Importera (t.ex. Vinted-mejlen från Claude)</summary>
+        <summary>Importera försäljningar</summary>
         <p class="hint">En rad per försäljning: <code>datum; plattform; pris; rubrik; ref; antal; land</code>, eller en JSON-lista. Samma ref läggs aldrig in två gånger.</p>
         <textarea id="b-import" rows="6" placeholder="2027-01-10; vinted; 95; Schleich sto 13811; gmail:…"></textarea>
         <button id="b-import-go" type="button" class="secondary">Importera</button>
@@ -818,7 +842,7 @@
         </select></label>
         <label class="field"><span>Betalt totalt (kr)</span><input id="p-price" type="number" inputmode="numeric" min="0"></label>
         <label class="field"><span>Väntat antal (valfritt)</span><input id="p-count" type="number" inputmode="numeric" min="0" placeholder="Lämna tomt om du inte vet."></label>
-        <label class="field"><span>Kvitto (valfritt)</span><span class="receipt-pick secondary"><input id="p-receipt" type="file" accept="image/*" hidden><span id="p-receipt-label">📷 Fota kvitto</span></span></label>
+        <label class="field"><span>Kvitto (valfritt)</span><span class="receipt-pick secondary"><input id="p-receipt" type="file" accept="image/*" hidden><span id="p-receipt-label">Fota kvitto</span></span></label>
       </div>
       <details class="fold">
         <summary>Datum, frakt och avgifter</summary>
@@ -833,24 +857,24 @@
       <p id="p-status" class="hint"></p>
 
       <h3>Kostnader i verksamheten</h3>
-      <p class="hint">Allt utom själva inköpen: förpackning, utrustning, appar och sajten, frakt du betalar själv. Fota kvittot om du har ett.</p>
+      <p class="hint">Allt utom inköpen: förpackning, utrustning, appar och egen frakt.</p>
       <div class="p-grid">
         <label class="field"><span>Belopp (kr)</span><input id="e-amount" type="number" inputmode="numeric" min="0"></label>
         <label class="field"><span>Vad</span><select id="e-category">
           <option value="förpackning">Förpackning</option><option value="utrustning">Utrustning</option><option value="app">App och sajt</option><option value="frakt">Frakt</option><option value="annat">Annat</option>
         </select></label>
         <label class="field"><span>Datum</span><input id="e-date" type="date"></label>
-        <label class="field"><span>Kvitto (valfritt)</span><span class="receipt-pick secondary"><input id="e-receipt" type="file" accept="image/*" hidden><span id="e-receipt-label">📷 Fota kvitto</span></span></label>
+        <label class="field"><span>Kvitto (valfritt)</span><span class="receipt-pick secondary"><input id="e-receipt" type="file" accept="image/*" hidden><span id="e-receipt-label">Fota kvitto</span></span></label>
       </div>
       <label class="field"><span>Anteckning (valfritt)</span><input id="e-note" type="text" maxlength="300" placeholder="t.ex. Bubbelplast Biltema"></label>
-      <button id="e-save" type="button" class="primary big">Spara kostnad</button>
+      <button id="e-save" type="button" class="secondary big">Spara kostnad</button>
       <p id="e-status" class="hint"></p>
       <p id="e-opening" class="hint"></p>
       <ul id="e-list" class="lego-lots"></ul>
       <div id="receipt-view" class="receipt-view" hidden><img id="receipt-img" alt="Kvitto"><button id="receipt-close" type="button" class="secondary">Stäng</button></div>
 
       <button id="p-refresh-own" type="button" class="secondary">↻ Uppdatera från ditt Tradera-konto</button>
-      <p id="p-refresh-own-status" class="hint">Hämtar dina annonser och försäljningar nu – t.ex. direkt efter en import i ProLister. Görs annars varje natt.</p>
+      <p id="p-refresh-own-status" class="hint">Görs annars varje natt.</p>
       <div class="hist-head">
         <h3>Dina inköp</h3>
         <span class="acts-inline"><button id="p-legacy" type="button" class="chip">+ Gammalt lager</button></span>
@@ -858,7 +882,7 @@
       <ul id="p-list" class="lego-lots"></ul>
 
       <h3>Ditt Tradera-konto</h3>
-      <p class="hint">Dina egna annonser och försäljningar (<b>Joulupukkin</b>) samlas in varje natt som en bevakad säljare, men räknas inte som konkurrent. Behövs för att koppla försäljningar till inköpen och för "Sålt 7 dagar" på Hem.</p>
+      <p class="hint">Ditt eget konto samlas in varje natt och kopplar försäljningarna till inköpen.</p>
       <p id="p-own-status" class="hint"></p>
       <div id="p-tradera" class="v-market">
         <p class="metric-label vm-head">Exakta försäljningar</p>
@@ -866,7 +890,7 @@
         <button id="p-tradera-connect" type="button" class="primary" hidden>Koppla Tradera-konto</button>
         <button id="p-tradera-done" type="button" class="secondary" hidden>Jag har godkänt i Tradera</button>
         <button id="p-tradera-sync" type="button" class="secondary" hidden>Hämta försäljningar nu</button>
-        <p class="hint">Du loggar in hos Tradera och godkänner appen en gång. Sedan hämtas dina ordrar varje natt med det pris köparen faktiskt betalade – även när du tackat ja till ett prisförslag. Köparens namn och adress sparas aldrig.</p>
+        <p class="hint">Logga in hos Tradera en gång. Sedan hämtas ordrarna varje natt. Köparens namn sparas aldrig.</p>
       </div>
     </section>
 
@@ -933,7 +957,7 @@
         <p class="metric-label">Aktiva annonser som slutar de kommande veckorna</p>
         <div id="bi-upcoming"></div>
       </div>
-      <p class="hint">Alla Schleich-annonser på Tradera i databasen (sökningen ger ca 4 månader bakåt; från och med nu sparas allt). Period räknas på slutdatum. "Såld" för auktioner verifieras med annonsdetaljen (reservpris).</p>
+      <p class="hint">Alla Schleich-annonser på Tradera. Perioden räknas på slutdatum.</p>
     </section>
 
     <!-- Drift: körningar, anrop per dygn och databasen på ett ställe -->
@@ -948,7 +972,7 @@
       <div id="o-runs" class="ops-runs"></div>
 
       <h3>Anrop i dag</h3>
-      <p class="hint">Räknas från och med att översikten byggdes. Tradera: 10 000 per dygn och metod. Databasen (Cloudflare D1, Workers Paid): 50 miljoner skrivna rader per månad; spärr vid 1 miljon per dygn.</p>
+      <p class="hint">Tak: Tradera 10 000 per dygn och metod, databasen 50 miljoner skrivna rader per månad (spärr vid 1 miljon per dygn).</p>
       <div id="o-usage" class="ops-usage"></div>
 
       <h3>Databasen</h3>
@@ -967,7 +991,7 @@
         <h3>Produkter</h3>
         <span class="acts-inline"><button id="o-relink" type="button" class="chip">Koppla nu</button></span>
       </div>
-      <p class="hint">Annonser kopplas till en produkt (t.ex. SCHLEICH-13729) via modellnumret i rubriken eller texten – grunden för statistik per modell. Annonser utan nummer kopplas i ett senare steg (AI). Görs varje natt efter Schleich-insamlingen.</p>
+      <p class="hint">Kopplar annonser till modeller via modellnumret. Görs varje natt.</p>
       <p id="o-products-status" class="hint"></p>
       <div id="o-products" class="metrics"></div>
       <div id="o-top-products" class="ops-breakdown"></div>
@@ -975,7 +999,7 @@
       <h3>Underhåll</h3>
       <div class="actions stack">
         <button id="o-go-market" type="button" class="secondary big">Säljare och insamling</button>
-        <button id="o-go-settings" type="button" class="secondary big">⚙︎ Inställningar</button>
+        <button id="o-go-settings" type="button" class="secondary big">Inställningar</button>
       </div>
     </section>
 
@@ -1165,8 +1189,8 @@
       <div class="hist-head">
         <span id="m-count" class="muted small"></span>
         <span class="m-actions">
-          <button id="m-csv" type="button" class="secondary">⬇ CSV</button>
-          <button id="m-link" type="button" class="secondary">🔗 Sheets</button>
+          <button id="m-csv" type="button" class="secondary">CSV</button>
+          <button id="m-link" type="button" class="secondary">Sheets</button>
         </span>
       </div>
       <p id="m-link-hint" class="hint" hidden></p>
@@ -1176,30 +1200,23 @@
 
     <!-- Analys: startsida över alla analyser, ordnad efter frågor -->
     <section id="view-hub" class="view" hidden>
-      <div class="hub-group">
-        <h3>Mina annonser</h3>
-        <button type="button" class="hub-card" data-go="mydash"><span class="hub-ico">👁</span><span class="hub-text"><strong>Visningar och bevakningar</strong><small>Per kategori – hästar, sadlar &amp; träns, reservdelar …</small></span><span id="hub-k-mydash" class="hub-kpi"></span></button>
-        <button type="button" class="hub-card" data-go="campaign"><span class="hub-ico">🏷️</span><span class="hub-text"><strong>Kampanj – sänk priser</strong><small>Filtrera och sänk direkt på Tradera</small></span><span id="hub-k-campaign" class="hub-kpi"></span></button>
-        <button type="button" class="hub-card" data-go="purchases"><span class="hub-ico">💰</span><span class="hub-text"><strong>Inköp och break-even</strong><small>Hur dina partier betalar sig</small></span><span class="hub-kpi"></span></button>
+      <div class="hub-top">
+        <button type="button" class="hub-big" data-go="mydash"><span class="h2-cardhead"><span class="h2-title">Dina annonser</span><span class="h2-chev" aria-hidden="true">›</span></span><span id="hub-k-mydash" class="hub-kpi">–</span><small id="hub-s-mydash"></small></button>
+        <button type="button" class="hub-big" data-go="books"><span class="h2-cardhead"><span class="h2-title">Sålt i år</span><span class="h2-chev" aria-hidden="true">›</span></span><span id="hub-k-books" class="hub-kpi">–</span><small id="hub-s-books"></small></button>
+        <button type="button" class="hub-big" data-go="site"><span class="h2-cardhead"><span class="h2-title">Lelutalli, 7 dagar</span><span class="h2-chev" aria-hidden="true">›</span></span><span id="hub-k-site" class="hub-kpi">–</span><small id="hub-s-site"></small></button>
       </div>
       <div class="hub-group">
-        <h3>Ekonomi</h3>
-        <button type="button" class="hub-card" data-go="books"><span class="hub-ico">📒</span><span class="hub-text"><strong>Verksamheten</strong><small>Försäljningshistorik, resultat och lager per år</small></span><span class="hub-kpi"></span></button>
-      </div>
-      <div class="hub-group">
-        <h3>Sajten</h3>
-        <button type="button" class="hub-card" data-go="site"><span class="hub-ico">🌸</span><span class="hub-text"><strong>Lelutalli.fi</strong><small>Klick på köpknappen och sålt efter klick</small></span><span id="hub-k-site" class="hub-kpi"></span></button>
+        <h3>Din affär</h3>
+        <button type="button" class="hub-card" data-go="purchases"><span class="hub-text"><strong>Inköp och break-even</strong><small>Hur dina partier betalar sig</small></span></button>
+        <button type="button" class="hub-card" data-go="campaign"><span class="hub-text"><strong>Sänk priser</strong><small>Kampanjer på Tradera</small></span><span id="hub-k-campaign" class="hub-kpi"></span></button>
       </div>
       <div class="hub-group">
         <h3>Marknaden</h3>
-        <button type="button" class="hub-card" data-go="bi"><span class="hub-ico">📈</span><span class="hub-text"><strong>Schleich på Tradera</strong><small>Försäljning, priser och säsong</small></span><span class="hub-kpi"></span></button>
-        <button type="button" class="hub-card" data-go="product"><span class="hub-ico">🐴</span><span class="hub-text"><strong>Produktregister</strong><small>Namn på tre språk och butikspriser i Finland och Nederländerna</small></span><span class="hub-kpi"></span></button>
-        <button type="button" class="hub-card" data-go="models"><span class="hub-ico">📚</span><span class="hub-text"><strong>Modeller</strong><small>Din katalog med försäljningsdata – vad ska man hålla utkik efter?</small></span><span class="hub-kpi"></span></button>
-        <button type="button" class="hub-card" data-go="seller"><span class="hub-ico">👥</span><span class="hub-text"><strong>Konkurrenter</strong><small>Andra säljare och vad de säljer</small></span><span class="hub-kpi"></span></button>
-      </div>
-      <div class="hub-group">
-        <h3>Köpa</h3>
-        <button type="button" class="hub-card" data-go="scout"><span class="hub-ico">🔎</span><span class="hub-text"><strong>Inköparen</strong><small>Granska Schleich-partier från Tradera</small></span><span class="hub-kpi"></span></button>
+        <button type="button" class="hub-card" data-go="scout"><span class="hub-text"><strong>Inköparen</strong><small>Partier att titta på</small></span></button>
+        <button type="button" class="hub-card" data-go="bi"><span class="hub-text"><strong>Schleich på Tradera</strong><small>Försäljning, priser och säsong</small></span></button>
+        <button type="button" class="hub-card" data-go="models"><span class="hub-text"><strong>Modeller</strong><small>Vad som säljer</small></span></button>
+        <button type="button" class="hub-card" data-go="seller"><span class="hub-text"><strong>Konkurrenter</strong><small>Andra säljare</small></span></button>
+        <button type="button" class="hub-card" data-go="product"><span class="hub-text"><strong>Produktregister</strong><small>Namn och butikspriser</small></span></button>
       </div>
     </section>
 
@@ -1214,14 +1231,14 @@
         <div class="metric"><span class="metric-label">Sålda 30 dagar</span><span id="md-m-sold" class="metric-value big-number">–</span><span id="md-m-rev" class="metric-note"></span></div>
       </div>
       <h3>Jämför kategorierna</h3>
-      <div class="md-scroll"><table class="md-table"><thead><tr><th>Kategori</th><th>Aktiva</th><th>👁/annons/dag</th><th>♥/100</th><th>Sålda</th></tr></thead><tbody id="md-rows"></tbody></table></div>
-      <p class="hint">Visningar per annons och dag visar efterfrågan oavsett hur många annonser du har. Bevakningar per 100 visningar visar hur många som vill ha det de ser. Sålda = senaste 30 dagarna, från dina Tradera-ordrar.</p>
+      <div class="md-scroll"><table class="md-table"><thead><tr><th>Kategori</th><th>Aktiva</th><th>Visn. per dag</th><th>Bevakar per 100</th><th>Sålda</th></tr></thead><tbody id="md-rows"></tbody></table></div>
+      <p class="hint">Sålda gäller senaste 30 dagarna på Tradera.</p>
       <div class="k-interest">
         <div><h3>Mest bevakade</h3><ol id="md-top-wish" class="k-top"></ol></div>
         <div><h3>Mest visade senaste 7 dagarna</h3><ol id="md-top-views" class="k-top"></ol></div>
         <div><h3>Visas men ingen bevakar</h3><ol id="md-top-cold" class="k-top"></ol></div>
       </div>
-      <button id="md-to-campaign" type="button" class="primary big">🏷️ Öppna urvalet i Kampanj</button>
+      <button id="md-to-campaign" type="button" class="primary big">Öppna urvalet i Kampanj</button>
     </section>
 
     <!-- Sajten (Lelutalli): klick på köpknappen och sålt efter klick -->
@@ -1254,12 +1271,12 @@
         <div><h3>Mest klickade</h3><ol id="st-top" class="k-top"></ol></div>
         <div><h3>Sålda efter klick</h3><ol id="st-sold" class="k-top"></ol></div>
       </div>
-      <p class="hint">Ett klick räknas när någon trycker på köpknappen på lelutalli.fi och skickas till Tradera. "Sålda efter klick" är figurer som sålts efter att någon klickat på dem på sajten, en uppskattning, inte exakt. Ett besök räknas när någon kommer till sajten utifrån; sidvisningar är alla sidor de tittar på. Stad och land är ungefärliga, utifrån besökarens nät. Inga cookies och inget som identifierar besökaren; robotar, datacenter och dina markerade enheter räknas inte.</p>
+      <p class="hint">Ett klick är ett tryck på köpknappen. Sålda efter klick, stad och land är uppskattningar. Inga cookies.</p>
       <div class="st-links">
-        <a class="primary big" href="https://lelutalli.fi/fi/" target="_blank" rel="noopener">🌸 Öppna lelutalli.fi</a>
-        <a class="secondary big" href="https://search.google.com/search-console?resource_id=sc-domain:lelutalli.fi" target="_blank" rel="noopener">🔎 Search Console</a>
+        <a class="primary big" href="https://lelutalli.fi/fi/" target="_blank" rel="noopener">Öppna lelutalli.fi</a>
+        <a class="secondary big" href="https://search.google.com/search-console?resource_id=sc-domain:lelutalli.fi" target="_blank" rel="noopener">Search Console</a>
       </div>
-      <p class="hint">Dina egna klick: öppna <a href="https://lelutalli.fi/fi/?mina=1" target="_blank" rel="noopener">lelutalli.fi/fi/?mina=1</a> en gång i varje webbläsare du använder (telefon och dator). Då räknas inte dina klick på köpknappen. Med <code>?mina=0</code> tar du bort markeringen.</p>
+      <p class="hint">Räkna bort dina egna klick: öppna <a href="https://lelutalli.fi/fi/?mina=1" target="_blank" rel="noopener">lelutalli.fi/fi/?mina=1</a> en gång i varje webbläsare. Ångra med <code>?mina=0</code>.</p>
     </section>
 
     <!-- Kampanjverktyget: sänk priser på dina Tradera-annonser -->
@@ -1379,7 +1396,7 @@
         <button type="button" class="chip on" data-type="4">Butik</button>
         <button type="button" class="chip on" data-type="1">Auktion</button>
       </div>
-      <label class="field"><span>🏷️ Kampanjprodukter (ligger redan på kampanjpris)</span><select id="k-campf">
+      <label class="field"><span>Redan på kampanjpris</span><select id="k-campf">
         <option value="skip">Hoppa över, sänk inte igen</option>
         <option value="all">Ta med</option>
         <option value="only">Bara kampanjprodukter</option>
@@ -1469,11 +1486,11 @@
       </label>
       <p class="hint">Från din egen ProLister-export (kolumnerna category, skick och shipping). Lämna tomt för att sätta i ProLister.</p>
       <h3>Köpare i EU (publicering via Tradera API)</h3>
-      <p class="hint">Traderas egen frakt (DHL, PostNord, DSV) räknar själv ut priset för köparens land, t.ex. 115 kr till Finland. Välj per publicering i Klara.</p>
+      <p class="hint">Tradera räknar ut frakten till köparens land.</p>
       <label class="check"><input id="s-eu-default" type="checkbox"><span>Tillåt köpare i EU som standard (alla nya annonser via API)</span></label>
 
       <h3>Budget (startsidan)</h3>
-      <p class="hint">Google visar inte saldot via API. Skriv in vad Google Cloud visar, så räknar appen med allt som körts efter avläsningen.</p>
+      <p class="hint">Skriv in vad Google Cloud visar, så räknar appen vidare därifrån.</p>
       <label class="field">
         <span>Google Cloud: saldo (kr)</span>
         <input id="s-google-limit" type="number" inputmode="decimal" min="0" step="any" placeholder="50">
@@ -1485,7 +1502,7 @@
       <p id="s-google-at" class="hint"></p>
 
       <h3>Köpregler</h3>
-      <p class="hint">Vinst = netto efter avgift och frakt − inköp. Multipel = netto / inköp. Grön kräver vinst ≥ minsta vinst och (multipel ≥ minsta multipel eller inköp ≥ stort köp). Osäkert pris ger högst gul.</p>
+      <p class="hint">Vinst = netto minus inköp. Multipel = netto / inköp. Grön kräver vinst ≥ minsta vinst och (multipel ≥ minsta multipel eller inköp ≥ stort köp). Osäkert pris ger högst gul.</p>
       <div id="s-rules" class="rules"></div>
 
       <h3>Avgifter och frakt per plattform</h3>

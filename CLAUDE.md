@@ -44,4 +44,5 @@ Hooks i `.claude/hooks/vakt.mjs` bevakar reglerna om `VERSION` och gamla migrati
 - `docs/LAGER.md`, `docs/PRISSTEGE.md`, `docs/VINTED.md`: lager, prissänkningar och Vinted.
 - `docs/GALLRING.md`, `docs/ANALYSKO.md`, `docs/BILDANALYS.md`, `docs/EXTERNA-KALLOR.md`, `docs/PARTIFORSOK.md`: Inköparen.
 - `docs/BEVAKNING.md`, `docs/NOTISER.md`, `docs/KOPNOTISER.md`: bevakning och notiser.
+- `docs/UTSEENDE.md`: färger, knappar, flikar och texter. Läs före ändringar i `public/`.
 - `docs/SNABBVARDERA.md`, `docs/HEM.md`, `docs/ALPHA-v1.md`: Snabbvärdera, Hem och första versionens flöden.

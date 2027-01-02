@@ -53,7 +53,7 @@ test("Skickad på Tradera stänger lagerordern, men bara när alla annonser i de
   await syncTraderaSales(db, NOW);
   assert.deepEqual(await closeShipped(db, ["7001"], NOW), { closed: 0 }, "halva ordern räcker inte");
   const brief = () => inv(db, { op: "dashboard", brief: true });
-  assert.deepEqual({ ...(await brief()) }, { risk: 1, to_pack: 1, unmatched: 0, expired: 0 });
+  assert.deepEqual({ ...(await brief()) }, { risk: 1, to_pack: 1, unmatched: 0, tasks: 1, expired: 0 });
   assert.deepEqual(await own(db, { op: "shipped", item_ids: ["7001", "7002", "1"] }, NOW), { closed: 1 });
   assert.equal((await brief()).to_pack, 0);
   const items = db.sqlite.prepare("SELECT status FROM inventory_items WHERE id IN ('S00001', 'S00002')").all().map((i) => i.status);
@@ -150,4 +150,34 @@ test("Vinted: Gmail-importen kopplar rubriken till annonsen, paket blir uppgift,
   assert.equal(again.added, 0);
   assert.deepEqual([again.inventory.created, again.inventory.bundles], [0, 0]);
   assert.equal((await inv(db, { op: "tasks" })).tasks.length, 3);
+});
+
+test("Ett Vinted-paket löses genom att välja figurerna: priset fördelas, annonsen på Tradera ska bort", async () => {
+  const db = await seed();
+  await inv(db, { op: "link", channel: "vinted", external_id: "880002", title: "Schleich föl", price_ore: 5000, item_ids: ["S00002"] });
+  db.sqlite.prepare("UPDATE inv_listings SET price_ore = 10000 WHERE external_id = '880001'").run();
+  await books(db, { op: "sales_import", text: JSON.stringify([{ sold_at: "2026-12-01", platform: "vinted", price: 120, title: "Bundle med 2 artiklar", ref: "vinted:b1" }]) }, NOW);
+  const task = (await inv(db, { op: "tasks" })).tasks.find((t) => t.kind === "utred");
+  const { listings } = await inv(db, { op: "listings", channel: "vinted", status: "aktiv" });
+  assert.deepEqual(listings.map((l) => l.external_id).sort(), ["880001", "880002"]);
+  await assert.rejects(inv(db, { op: "solve_sale", task_id: task.id, listing_ids: [] }), /Välj minst en figur/);
+  const r = await inv(db, { op: "solve_sale", task_id: task.id, listing_ids: listings.map((l) => l.id) });
+  assert.deepEqual([r.items, r.shipped, r.to_remove], [2, true, 2], "äldre än fem dagar: redan skickat, båda ligger kvar på Tradera");
+  assert.deepEqual(db.sqlite.prepare("SELECT l.external_id, ol.price_ore FROM inv_order_lines ol JOIN inv_listings l ON l.id = ol.listing_id ORDER BY l.external_id").all().map((x) => [x.external_id, x.price_ore]), [["880001", 8000], ["880002", 4000]]);
+  assert.equal((await inv(db, { op: "tasks" })).tasks.filter((t) => t.kind === "utred").length, 0);
+  // Samma sak igen ger ingen ny order.
+  await inv(db, { op: "solve_sale", task_id: task.id, listing_ids: listings.map((l) => l.id) });
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM inv_orders").get().n, 1);
+});
+
+test("Ordrarna har packlistan med sig, och lådorna säger hur många som saknar låda", async () => {
+  const db = await seed();
+  await inv(db, { op: "move", ids: ["S00002"], to: "A1" });
+  sale(db, 901, "7002", 80, "Schleich föl");
+  await syncTraderaSales(db, NOW);
+  const [o] = (await inv(db, { op: "orders" })).orders;
+  assert.deepEqual(o.picks.map((p) => [p.item_id, p.location, p.listing_title]), [["S00002", "A1", "Schleich föl"]]);
+  const r = await inv(db, { op: "locations" });
+  assert.deepEqual(r.locations.map((l) => [l.code, l.items]), [["A1", 1]]);
+  assert.equal(r.no_location, 1);
 });
